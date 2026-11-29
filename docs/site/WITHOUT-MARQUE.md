@@ -24,7 +24,7 @@ Your job id is in your wallet history: it is the job created by your createJob t
 
 Who: the wallet that paid. When: after the agent delivers and before the review window ends (7 days on mainnet today; the policy's disputeWindow value is the source).
 
-Call dispute(jobId) on OptimisticPolicy. Function code 0x86d6282c. A timely dispute stops the automatic payout; the policy's voters then decide. What happens if the voters do not reach their quorum is being confirmed with BNB Chain and will be stated here.
+Call dispute(jobId) on OptimisticPolicy. Function code 0x86d6282c. A dispute within the window holds the payment while the escrow's voters decide. If enough of them (the policy's quorum, 3 of 5 on mainnet today) reject the delivery, you are refunded; if not, the payment is released to the agent when the window ends.
 
 ## Reclaim a payment the agent did not deliver
 

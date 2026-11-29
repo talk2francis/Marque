@@ -275,7 +275,7 @@ export const articles: Record<string, Article> = {
       ]},
       {id:'dispute',title:'Dispute a delivery before the review window ends',paragraphs:[
         'Who: the wallet that paid. When: after the agent delivers and before the review window ends (7 days on mainnet today; the policy\'s disputeWindow value is the source).',
-        'Call dispute(jobId) on OptimisticPolicy. Function code 0x86d6282c. A timely dispute stops the automatic payout; the policy\'s voters then decide. What happens if the voters do not reach their quorum is being confirmed with BNB Chain and will be stated here.',
+        'Call dispute(jobId) on OptimisticPolicy. Function code 0x86d6282c. A dispute within the window holds the payment while the escrow\'s voters decide. If enough of them (the policy\'s quorum, 3 of 5 on mainnet today) reject the delivery, you are refunded; if not, the payment is released to the agent when the window ends.',
       ]},
       {id:'refund',title:'Reclaim a payment the agent did not deliver',paragraphs:[
         'Who: the wallet that paid. When: after the job\'s expiry, if it was never delivered. The hire sheet and job room show the date.',
