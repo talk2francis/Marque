@@ -197,7 +197,7 @@ A review of the server after disk and restart alerts found ordinary internet bac
 
 ## Reporting
 
-Security contact: the address in `README.md`. First-party observations (probe
+Security contact: security@marque.trade (also in `/.well-known/security.txt`); legal notices: legal@marque.trade. First-party observations (probe
 history, conformance results, run artifacts, seals) are **append-only by
 policy**; there is no code path that deletes one, which also means an attacker
 who got write access could not quietly rewrite a track record without it showing

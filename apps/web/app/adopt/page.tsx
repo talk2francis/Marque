@@ -45,6 +45,7 @@ const COSTS: Array<[string, string, string]> = [
   ['NodeReal key (transfer history; MegaFuel gas sponsorship for settles)', '31.00', "The plan on the operator's account"],
   ['Archive RPC (replaying historical benchmarks only)', '0', "A free plan on the operator's account"],
   ['Encrypted offsite backup (Google Drive, 100 GB; 2,950 naira a month)', '2.00', "The operator's storage plan, converted at about $2"],
+  ['Business email (Zoho Mail for marque.trade; about 10,000 naira a year)', '0.57', "The operator's plan, about $6.80 a year spread over 12 months"],
   ['Source and CI (public GitHub repository, Actions)', '0', 'Free for public repositories'],
   ['Health alerts (Telegram bot)', '0', 'The Telegram Bot API is free'],
 ]
