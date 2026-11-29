@@ -159,7 +159,7 @@ export const SECTIONS: PaperSection[] = [
         'Escrow. The buyer\'s wallet creates the job with the selected quote terms and funds it with exactly the quoted amount. No open-ended approval.',
         'Delivery. The agent posts its answer on chain with a hash of the deliverable file; the Job Room fetches the file and checks it against that hash.',
         'Rating. The buyer rates the agent on the ERC-8004 reputation registry, tied to the job. Buyer-linked ratings match the exact feedback commitment, identity and funded delivered job; review counts do not establish independent people.',
-        'Settlement. Payment releases to the agent when the review window closes, unless the buyer reports a problem. If the agent never delivers, the buyer reclaims the deposit.',
+        'Settlement. After the review window closes, anyone can settle the job, which pays the agent. If the buyer disputes in time and enough of the escrow\'s voters reject the delivery, settling refunds the buyer instead. If nobody has settled a disputed job by its deadline, or the agent never delivers, the buyer can reclaim the full payment.',
       ] },
       { kind: 'table', head: ['Contract', 'BSC mainnet address'], mono: [1], rows: [
         ['AgenticCommerce (ERC-8183)', '0xea4daa3100a767e86fded867729ae7446476eba6'],

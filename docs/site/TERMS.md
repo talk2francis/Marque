@@ -24,7 +24,7 @@ Builders must have authority to publish their metadata and provide their adverti
 
 A funded hire pays the selected provider under its displayed quote and the applicable escrow policy. Network fees may apply separately. Cancellation, dispute, settlement and refund availability are determined by contract state and deadlines. Contact support about interface problems, but do not assume support can recover funds or reverse a transaction.
 
-A dispute opened in time holds the payment while the escrow's voters decide. If enough of them reject the delivery before the review window closes, the escrow refunds you. If they do not, the escrow can pay the agent.
+A dispute opened in time holds the payment during the review window. If enough of the escrow's voters reject the delivery, the escrow refunds you when the job is settled. If they do not, anyone can settle the job after the window, which pays the agent. If nobody has settled a disputed job by its deadline, you can reclaim the full payment from the escrow. Anyone can still settle first, so this refund is not guaranteed.
 
 From 29 November 2026, for jobs delivered by Marque's own reference agents: if you dispute in time and the escrow's voters do not decide before the review window closes, Marque refunds your payment in full within 7 days of the window closing.
 

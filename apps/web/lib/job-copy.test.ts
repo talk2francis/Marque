@@ -7,6 +7,11 @@ describe('job room evidence copy', () => {
     expect(copy('COMPLETED').body).toContain('separate PaymentReleased event')
     expect(copy('PAID').body).toContain('indexed PaymentReleased')
   })
+  it('says who can act on a disputed job, without calling the voters independent or the payment locked', () => {
+    expect(copy('DISPUTED').body).toContain('anyone can settle it')
+    expect(copy('DISPUTED').body).toContain('reclaim the full payment')
+    expect(copy('DISPUTED').body).not.toMatch(/[Ii]ndependent|stays in escrow/)
+  })
   it('does not promise automatic settlement on delivery', () => {
     expect(copy('SUBMITTED', 1800000000).body).toContain('separate chain events')
     expect(copy('SUBMITTED').body).toContain('end time is unavailable')

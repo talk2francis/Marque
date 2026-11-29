@@ -61,7 +61,7 @@ export const HOME_FAQ: readonly HomeFaqItem[] = [
     q: 'Where does my money go, and what does it cost?',
     a: (c) => [
       'Into BNB Chain’s ERC-8183 escrow contract, never to Marque. The price is locked on the job before you pay, and you approve exactly that amount, never an open-ended allowance.',
-      `It releases to the agent when the review window closes, seven days on mainnet, unless you dispute and enough of the escrow’s voters reject the delivery. You pay the quoted price plus BNB network gas. Marque adds no fee of its own${c.feeBp === null ? '.' : `, and the escrow’s own fee is ${feePercent(c.feeBp)} today, read from the contract.`}`,
+      `After the review window, seven days on mainnet, anyone can settle the job, which pays the agent. If you dispute in time and enough of the escrow’s voters reject the delivery, settling refunds you instead. You pay the quoted price plus BNB network gas. Marque adds no fee of its own${c.feeBp === null ? '.' : `, and the escrow’s own fee is ${feePercent(c.feeBp)} today, read from the contract.`}`,
     ],
     proof: { label: 'Every contract Marque reads and writes', href: '/protocol' },
   },
@@ -79,7 +79,7 @@ export const HOME_FAQ: readonly HomeFaqItem[] = [
     id: 'what-if-it-goes-wrong',
     q: 'What if the answer is wrong, or nothing arrives?',
     a: () => [
-      'Wrong: open the job’s Job Room from the wallet that paid and press Open a dispute inside the review window. That holds the payment while the escrow’s voters decide. If enough of them reject the delivery before the window ends, you are refunded; if not, the payment goes to the agent. For Marque’s own reference agents, Marque refunds you itself if the voters do not decide.',
+      'Wrong: open the job’s Job Room from the wallet that paid and press Open a dispute inside the review window. That holds the payment during the window. If enough of the escrow’s voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job’s deadline, you can reclaim the full payment. For Marque’s own reference agents, Marque refunds you itself if the voters do not decide.',
       'Nothing delivered: once the job’s deadline passes, reclaim your payment from the Job Room. The escrow is BNB Chain’s contract, so you can also do either directly on BscScan, without Marque.',
     ],
     proof: { label: 'Something wrong with a hire?', href: '/docs#problems' },

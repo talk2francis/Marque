@@ -36,6 +36,22 @@ describe('job state machine: every legal path', () => {
   it('claimRefund straight from funded (no JobExpired event)', () => {
     expect(projectJob([created(), ev('JobFunded'), ev('Refunded')]).state).toBe('REFUNDED')
   })
+  it('disputed, never settled, then claimRefund after expiry (Refunded before JobExpired in one transaction)', () => {
+    const before = [created(), ev('JobFunded', { amount: 3n }), ev('JobSubmitted'), ev('Disputed')]
+    const refunded = { ...ev('Refunded', { amount: 3n }), blockNumber: 9_000, logIndex: 1 }
+    const expired = { ...ev('JobExpired'), blockNumber: 9_000, logIndex: 2 }
+    for (const events of [[...before, refunded, expired], [...before, refunded]]) {
+      const p = projectJob(events)
+      expect(p).toMatchObject({ state: 'REFUNDED', refundedRaw: '3', anomalies: [] })
+    }
+    const reversed = projectJob([...before, { ...expired, logIndex: 1 }, { ...refunded, logIndex: 2 }])
+    expect(reversed).toMatchObject({ state: 'REFUNDED', anomalies: [] })
+  })
+  it('a disputed job is refundable only from its expiry, and a delivered job without a dispute is not offered a refund', () => {
+    expect(timeline({ state: 'DISPUTED', expiredAt: 10_000 }, 8_000, 900, 9_999).refundable).toBe(false)
+    expect(timeline({ state: 'DISPUTED', expiredAt: 10_000 }, 8_000, 900, 10_000).refundable).toBe(true)
+    for (const state of ['SUBMITTED', 'COMPLETED', 'PAID'] as const) expect(timeline({ state, expiredAt: 10_000 }, 8_000, 900, 20_000).refundable).toBe(false)
+  })
   it('dispute, then rejected and refunded', () => {
     expect(projectJob([created(), ev('JobFunded'), ev('JobSubmitted'), ev('Disputed')]).state).toBe('DISPUTED')
     expect(projectJob([created(), ev('JobFunded'), ev('JobSubmitted'), ev('Disputed'), ev('JobSettled'), ev('JobRejected'), ev('Refunded')]).state).toBe('REFUNDED')

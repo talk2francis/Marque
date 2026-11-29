@@ -9,7 +9,7 @@
  *    │ submit
  *    ▼
  *   SUBMITTED ── dispute ──▶ DISPUTED ── settle(reject) ──▶ REJECTED ──▶ REFUNDED
- *    │ window passes, settle
+ *    │ window passes, settle (anyone)   └── no settle by expiry, claimRefund ──▶ REFUNDED
  *    ▼
  *   COMPLETED ──▶ PAID (PaymentReleased)
  */
@@ -72,8 +72,9 @@ const TRANSITIONS: Record<JobEventName, Partial<Record<JobState | 'NONE', JobSta
   PaymentReleased: { COMPLETED: 'PAID' },
   JobRejected: { OPEN: 'CANCELLED', FUNDED: 'REJECTED', SUBMITTED: 'REJECTED', DISPUTED: 'REJECTED' },
   // claimRefund emits Refunded BEFORE JobExpired in the same tx (testnet job 1350), so both orders are legal.
-  JobExpired: { FUNDED: 'EXPIRED', SUBMITTED: 'EXPIRED', REFUNDED: 'REFUNDED' },
-  Refunded: { REJECTED: 'REFUNDED', EXPIRED: 'REFUNDED', FUNDED: 'REFUNDED' },
+  // A delivered or disputed job that nobody has settled by its expiry can also be refunded this way (fork test, 29 Nov).
+  JobExpired: { FUNDED: 'EXPIRED', SUBMITTED: 'EXPIRED', DISPUTED: 'EXPIRED', REFUNDED: 'REFUNDED' },
+  Refunded: { REJECTED: 'REFUNDED', EXPIRED: 'REFUNDED', FUNDED: 'REFUNDED', SUBMITTED: 'REFUNDED', DISPUTED: 'REFUNDED' },
 }
 
 const str = (v: unknown): string | null => (v === undefined || v === null ? null : typeof v === 'bigint' ? v.toString() : String(v))
@@ -130,7 +131,7 @@ export function timeline(p: Pick<JobProjection, 'state' | 'expiredAt'>, submitte
     reviewEndsAt,
     /** Funded, and the agent can no longer deliver in time. */
     awaitingExpiry: p.state === 'FUNDED' && submitDeadline !== null && nowSeconds > submitDeadline,
-    refundable: (p.state === 'FUNDED' || p.state === 'EXPIRED') && refundFrom !== null && nowSeconds >= refundFrom,
+    refundable: (p.state === 'FUNDED' || p.state === 'EXPIRED' || p.state === 'DISPUTED') && refundFrom !== null && nowSeconds >= refundFrom,
     settleable: (p.state === 'SUBMITTED') && reviewEndsAt !== null && nowSeconds >= reviewEndsAt,
     disputable: p.state === 'SUBMITTED' && reviewEndsAt !== null && nowSeconds < reviewEndsAt,
     cancellable: p.state === 'OPEN',

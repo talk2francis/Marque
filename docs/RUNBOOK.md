@@ -152,7 +152,9 @@ escrow's voters do not decide is refunded in full by Marque within 7 days of the
 It is paid by Marque, not by the escrow, and does not cover agents run by anyone else.
 
 **"Do not decide"** means the policy's reject quorum was not reached. Voters can only vote to reject
-(`VoteCast` and `QuorumReached` carry reject votes only), so without a quorum the escrow pays the agent.
+(`VoteCast` and `QuorumReached` carry reject votes only). Without a quorum, the result depends on who
+acts first: after the window anyone can settle, which pays the agent. If nobody has settled when the job
+expires, the buyer can call `claimRefund` and the escrow refunds them in full (fork test, 29 Nov 2026).
 
 **Find them.** There is no automatic alert yet: run this every day until there is one. The addresses are
 the owners in `config/first-party.json`; update them here whenever a seller wallet is rotated, and keep
@@ -165,7 +167,8 @@ with d as (
   select chain_id, job_id, min(block_time) as delivered_at from commerce_event where name = 'JobSubmitted' group by 1, 2
 )
 select j.chain_id, j.job_id, j.client as refund_to, j.token, j.budget_raw, j.state, s.delivered_at, d.disputed_at,
-       exists (select 1 from commerce_event p where p.chain_id = j.chain_id and p.job_id = j.job_id and p.name = 'PaymentReleased') as paid_to_agent
+       exists (select 1 from commerce_event p where p.chain_id = j.chain_id and p.job_id = j.job_id and p.name = 'PaymentReleased') as paid_to_agent,
+       exists (select 1 from commerce_event r where r.chain_id = j.chain_id and r.job_id = j.job_id and r.name = 'Refunded') as refunded_by_escrow
 from d join commerce_job j using (chain_id, job_id) left join s using (chain_id, job_id)
 where lower(j.provider) in (
   '0x5b1c9fbc684a1722bb5c66c0b22f149da69768d6', '0x5aaf7b5b2170986c59279682bd714c475ae8c718',
@@ -181,10 +184,12 @@ order by d.disputed_at;
    in a block before then. The refund is due 7 days after the window closes. Write both dates down.
 2. If `QuorumReached` was emitted for the job, the voters decided. The escrow refunds the buyer when
    the job settles, so **Marque pays nothing**. Check that settlement happened and stop here.
-3. Otherwise, once the window has closed, wait until the job has settled (anyone can call `settle` on
-   the EvaluatorRouter). Confirm `PaymentReleased` in the transaction. Never refund before this: the
-   escrow could still refund the buyer, and they would be paid twice. If the job has not settled two
-   days before the due date, tell Francis.
+3. Otherwise, read the job on chain again, then check its events:
+   - **`Refunded`:** the escrow has already refunded the buyer. **Marque pays nothing.** Record it and stop.
+   - **`PaymentReleased`:** the agent was paid. Confirm it in the transaction, then go to step 4.
+   - **Neither:** do not pay. The buyer could still be refunded by the escrow after expiry (`expiredAt` in
+     `getJob(jobId)`) and would be paid twice. Tell Francis at once, with the expiry and the refund due date.
+     He decides what to do; check again every day.
 4. Check that this job has not been refunded already, in the private refund log and in token transfers
    to the buyer.
 5. Francis sends the refund from a team wallet: the same token, the full `budget_raw`, to the job's
