@@ -98,6 +98,9 @@ export async function refreshRegistryServices(): Promise<{ attempted: number; re
   const deadline = Date.now() + 30_000
   const result = { attempted: 0, refreshed: 0, failed: 0, queuedChanges }
   const seen = new Set<string>()
+  // Agents registered together sit together in the walk, often all on IPFS. After three failed IPFS reads in a row,
+  // leave the gateway alone until the next pass so it cannot use up the time the other agents need.
+  let ipfsFailures = 0
   for (const a of [...active, ...rolling, ...empty]) {
     if (Date.now() >= deadline) break
     const agentId = String(a.id)
@@ -110,7 +113,11 @@ export async function refreshRegistryServices(): Promise<{ attempted: number; re
           const c = chainClient(Number(a.chain_id) as 56 | 97)
           const blockNumber = await c.getBlockNumber({ cacheTime: 0 })
           const uri = await c.readContract({ address: String(a.contract_address) as `0x${string}`, abi, functionName: 'tokenURI', args: [BigInt(String(a.token_id))], blockNumber })
-          return { blockNumber, metadata: await readRegistrationMetadata(uri) }
+          if (!uri.startsWith('ipfs://')) return { blockNumber, metadata: await readRegistrationMetadata(uri) }
+          if (ipfsFailures >= 3) throw new Error('ipfs paused for this pass')
+          const metadata = await readRegistrationMetadata(uri, { ipfs: true })
+          ipfsFailures = metadata ? 0 : ipfsFailures + 1
+          return { blockNumber, metadata }
         }
         const snapshot = await readWithDeadline(read)
         const { blockNumber, metadata } = snapshot

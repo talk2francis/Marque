@@ -397,9 +397,8 @@ net for a short spike, not permission to run unbounded concurrent builds.
   was root-compromised in early September 2026 before the hardening; the entry
   route was not established, because authentication logs from that time were not
   kept. The recovery and the eradication are in `docs/DEVIATIONS.md`
-  (REC-01..06). Hostile processes appeared again on 8 and 9 September and were
-  stopped by the watchdog; none has been seen since 9 September. SSH has been
-  key-only since 27 November 2026.
+  (REC-01..06).
+  After the rebuild on 7 September, hostile code returned to the new server that evening and again on 8 and 9 September. It was removed, and a watchdog stopped later attempts; nothing has been seen since 9 September. SSH has been key-only since 27 November 2026.
 
 ---
 

@@ -160,6 +160,11 @@ say "commit $SHA; live :$LIVE, deploying to :$IDLE; log $LOG"
 
 # Reject source/build mismatches before a candidate process or upstream is touched.
 git diff --quiet HEAD -- || { say "tracked source is dirty; commit and verify it first"; exit 1; }
+# A release directory is never overwritten. Refuse before the 40-minute build, not after it.
+require_new_release() {
+  [ ! -e "$REL/$SHA" ] && [ ! -e "$REL/$SHA.tmp" ] || { say "release $SHA already exists; preserve it. Deploy a new commit, or use --rollback if appropriate"; exit 1; }
+}
+require_new_release
 STANDALONE_SOURCE="$WEB/.next-verify/standalone"
 if [ "${1:-}" = "--prepared" ]; then
   [ "$#" = 2 ] || { say "usage: --prepared DIRECTORY"; exit 64; }
@@ -183,7 +188,7 @@ else
 fi
 
 say "staging release $SHA"
-[ ! -e "$REL/$SHA" ] && [ ! -e "$REL/$SHA.tmp" ] || { say "release already exists; preserve it and use --rollback if appropriate"; exit 1; }
+require_new_release
 cp -a "$STANDALONE_SOURCE" "$REL/$SHA.tmp"
 # Cached HTML and already-open tabs still request the previous content-hashed
 # files after a switch. Retain only public static files; new bytes always win.

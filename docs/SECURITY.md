@@ -131,6 +131,7 @@ single documented run (`docs/pancakeswap-proof.json`, `docs/DEVIATIONS.md` D9b).
   (`docs/DEVIATIONS.md` D10.5C-05). The compromise post-mortem and the current
   hardening (fail2ban, ufw default-deny, key-only SSH since 27 November 2026, immutable
   `ld.so.preload`, a 20s watchdog service) are in `docs/RUNBOOK.md`.
+  After the rebuild on 7 September, hostile code returned to the new server that evening and again on 8 and 9 September. It was removed, and a watchdog stopped later attempts; nothing has been seen since 9 September. SSH has been key-only since 27 November 2026.
 
 ---
 
