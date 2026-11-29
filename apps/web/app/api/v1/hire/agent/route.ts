@@ -6,6 +6,8 @@ import { hireError } from '../../../../../lib/hire-api'
 import { withDeadline } from '../../../../../lib/deadline'
 import { registryImageUrl } from '../../../../../lib/avatar-source'
 import { platformFeeBp } from '../../../../../lib/escrow-fee'
+import { marketplaceAgents } from '../../../../../lib/marketplace'
+import { hireFacts } from '../../../../../lib/hire-facts'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,7 +47,12 @@ export async function GET(req: NextRequest) {
     // The same agent on the other network (same owner, same name): the sheet offers it as a network choice, so the
     // marketplace can list one card per agent rather than one per chain.
     const twin = await withDeadline(twinOf(agentId, agent.owner, agent.name), 1500).catch(() => null)
-    return NextResponse.json({ ...agent, imageUrl, reviewWindowSeconds, platformFeeBP, reviewWindowChainId: chainId, twin }, { headers: { 'Cache-Control': 'no-store' } })
+    // 04.1: registration, the latest scoped test and the delivery record, kept apart, from the same evaluator the
+    // marketplace badges use. A slow read gives "unknown", which the sheet treats like untested (the buyer confirms).
+    const testnet = agentId.startsWith('97:')
+    const row = await withDeadline(marketplaceAgents({ agentIds: [agentId], lane: testnet ? 'practice' : 'mainnet', includeUnclassified: true }).then((r) => r.rows.find((x) => x.agentId === agentId) ?? null), 3000).catch(() => null)
+    const facts = hireFacts(row, agent.registryChainId ?? (testnet ? 97 : 56), agent.tokenId ?? null)
+    return NextResponse.json({ ...agent, imageUrl, reviewWindowSeconds, platformFeeBP, reviewWindowChainId: chainId, twin, facts }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (err) {
     return hireError(err, 'agent')
   }

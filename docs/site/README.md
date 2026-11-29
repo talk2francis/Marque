@@ -12,4 +12,5 @@ Everything written on [marque.trade](https://marque.trade) for people, as Markdo
 | [CHANGELOG.md](CHANGELOG.md) | What changed, and why. |
 | [RISKS.md](RISKS.md) | Know the risks before you sign. |
 | [TERMS.md](TERMS.md) | Terms of use. |
+| [WITHOUT-MARQUE.md](WITHOUT-MARQUE.md) | Use your job and your Charters without Marque. |
 | [PRIVACY.md](PRIVACY.md) | Privacy, in plain language. |

@@ -9,6 +9,7 @@ export const LIBRARY: Array<{ slug: string; href: string; label: string }> = [
   { slug: 'delivery-status', href: '/docs/delivery-status', label: 'V3 delivery status' },
   { slug: 'changelog', href: '/docs/changelog', label: 'Changelog' },
   { slug: 'risks', href: '/docs/risks', label: 'Risk disclosure' },
+  { slug: 'without-marque', href: '/docs/without-marque', label: 'Without Marque' },
   { slug: 'terms', href: '/docs/terms', label: 'Terms of use' },
   { slug: 'privacy', href: '/docs/privacy', label: 'Privacy' },
 ]
