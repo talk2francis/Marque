@@ -22,14 +22,23 @@ export interface HireFacts {
 
 type Row = Pick<MarketRow, 'agentId' | 'tokenId' | 'warrant' | 'standing' | 'track'>
 
+/** Postgres timestamps ("2026-11-28 22:48:28.11+01") are not ISO; Safari cannot parse them. Normalise on the server. */
+const iso = (x: string | null | undefined): string | null => {
+  if (!x) return null
+  const t = Date.parse(x)
+  if (Number.isFinite(t)) return new Date(t).toISOString()
+  const fixed = Date.parse(x.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00'))
+  return Number.isFinite(fixed) ? new Date(fixed).toISOString() : null
+}
+
 export function hireFacts(row: Row | null, chainId: number, tokenId: string | null): HireFacts {
   if (!row) return { registered: { chainId, tokenId }, tested: { state: 'unknown', at: null, testId: null, onMainnet: false }, delivered: null, pulled: null, needsAck: true }
   const s = row.standing
   let tested: HireFacts['tested']
-  if (s?.warranted) tested = { state: 'warranted', at: s.warranted.at, testId: s.warranted.testId, onMainnet: s.warranted.onMainnet }
-  else if (s?.checked) tested = { state: 'checked', at: s.checked.at, testId: s.checked.via === 'test' ? s.checked.ref : null, onMainnet: s.checked.onMainnet }
-  else if (row.warrant.status === 'failed') tested = { state: 'failed', at: row.warrant.date, testId: row.warrant.testId, onMainnet: false }
-  else if (row.warrant.date) tested = { state: 'stale', at: row.warrant.date, testId: row.warrant.testId, onMainnet: false }
+  if (s?.warranted) tested = { state: 'warranted', at: iso(s.warranted.at), testId: s.warranted.testId, onMainnet: s.warranted.onMainnet }
+  else if (s?.checked) tested = { state: 'checked', at: iso(s.checked.at), testId: s.checked.via === 'test' ? s.checked.ref : null, onMainnet: s.checked.onMainnet }
+  else if (row.warrant.status === 'failed') tested = { state: 'failed', at: iso(row.warrant.date), testId: row.warrant.testId, onMainnet: false }
+  else if (row.warrant.date) tested = { state: 'stale', at: iso(row.warrant.date), testId: row.warrant.testId, onMainnet: false }
   else tested = { state: 'untested', at: null, testId: null, onMainnet: false }
   const j = row.track?.jobs
   const delivered = j ? { funded: j.funded, delivered: j.delivered, refunded: j.refunded, outsideDelivered: j.outsideDelivered ?? 0 } : null

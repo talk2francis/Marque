@@ -99,3 +99,10 @@
   .line { grid-template-columns: 1fr; gap: 2px; }
   .line dd { text-align: left; }
 }
+
+/* 02.1 (29 Nov): what can go wrong, acknowledged before the wallet opens. */
+.risks { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--deck-rule); color: var(--deck-ink); border-radius: 10px; font-size: 13.5px; line-height: 1.45; }
+.risksTitle { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+.risks ul { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 4px; }
+.ack { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; cursor: pointer; }
+.ack input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--brass-lit); }

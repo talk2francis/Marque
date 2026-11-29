@@ -16,6 +16,8 @@ import { CHAIN_NAME, FixtureNote, WhoBar, ago, promptWords, useWho } from './Bui
 import { Seal } from './Seal'
 import { useGrantSteps } from './useGrantSteps'
 import styles from './builder.module.css'
+import { useBetaLimits } from './useBetaLimits'
+import { risksFor } from '../../../lib/charter-risks'
 
 /**
  * Range Keeper builder (11_EXPERIENCE): the range band. The position NFT moves into the owner's own keeper contract
@@ -82,8 +84,10 @@ export function RangeBuilder({ initialChain, initialAccount, initialPosition, de
   const pair = pos ? `${pos.pool.baseSymbol.replace(/^W/, '')}/${pos.pool.quoteSymbol}` : 'the pair'
   const factory = V2[chainId].rangeFactory
 
+  const beta = useBetaLimits('range', chainId, who.isOwner ? account : null, 0)
   const blocker = (() => {
     if (!factory) return { words: `Range Keeper is not on ${CHAIN_NAME[chainId]} yet.` }
+    if (beta.refusal) return { words: beta.refusal }
     if (load !== 'ok' || quote?.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Reading your PancakeSwap positions.' }
     if (!pos) return { words: quote?.positionsOnReviewedPools.length ? 'Every position here is full range, so it is always in range: there is nothing for a keeper to do.' : `No PancakeSwap v3 position with liquidity on a reviewed pool was found for this address on ${CHAIN_NAME[chainId]}.` }
     if (twap === null) return { words: 'This pool has no 10-minute history to read yet.' }
@@ -247,6 +251,7 @@ export function RangeBuilder({ initialChain, initialAccount, initialPosition, de
             {blocker ? <p className={styles.blocker} role="status">{blocker.words}{blocker.action ? <> <button type="button" className={styles.link} onClick={blocker.action.run}>{blocker.action.label}</button></> : null}</p>
               : <p className={styles.fine}>{promptWords(who.pass, 1, 'sending the position NFT')}</p>}
             {grant.preError ? <p className={styles.error} role="alert">{grant.preError}</p> : null}
+            <p className={styles.fine} role="note">{beta.note}</p>
           </div>
         </aside>
       </div>
@@ -256,7 +261,7 @@ export function RangeBuilder({ initialChain, initialAccount, initialPosition, de
           <button type="button" className={styles.primary} disabled={Boolean(blocker) || grant.checking} onClick={() => void start()}>Grant a charter</button>
         </div>
       ) : null}
-      <Seal open={grant.grant !== null} phase={grant.phase} lines={lines} steps={grant.steps}
+      <Seal risks={risksFor('range')} open={grant.grant !== null} phase={grant.phase} lines={lines} steps={grant.steps}
         wallet={{ pass: who.pass, words: 'Your wallet shows this as sending an NFT. That is the grant: it becomes your keeper’s in the same transaction.' }}
         primary={grant.phase === 'sealed' || grant.phase === 'signing' ? null : grant.phase === 'failed' ? 'Try again' : who.pass ? 'Seal with your fingerprint' : 'Open your wallet'}
         onPrimary={() => void grant.sign()} onClose={grant.close} error={grant.error} note={grant.note}

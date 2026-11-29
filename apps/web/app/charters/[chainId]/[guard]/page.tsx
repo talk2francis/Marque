@@ -40,7 +40,7 @@ export async function generateMetadata(p: Params) {
   const d = r.v1!
   const t = (v: string) => (Number(BigInt(v) / 10n ** 14n) / 10_000).toFixed(2)
   return {
-    title: `Loan Guard ${d.guard.address.slice(0, 6)}…${d.guard.address.slice(-4)}`,
+    title: `Loan Guard v1 (legacy) ${d.guard.address.slice(0, 6)}…${d.guard.address.slice(-4)}`,
     description: `Guards a ${d.guard.symbol} loan on Venus. Acts below ${t(d.guard.trigger)}, lifts back to ${t(d.guard.target)}. Every action is on chain.`,
     robots: { index: false },
   }
@@ -73,7 +73,8 @@ export default async function CharterPage(p: Params) {
     <>
       <SiteHeader />
       <main className={styles.page}>
-        <nav className={styles.crumbs} aria-label="Breadcrumb"><a href="/charters">Charters</a><span aria-hidden="true">/</span><span aria-current="page">Loan Guard</span></nav>
+        <nav className={styles.crumbs} aria-label="Breadcrumb"><a href="/charters">Charters</a><span aria-hidden="true">/</span><span aria-current="page">Loan Guard v1 (legacy)</span></nav>
+        <p className={styles.lede} role="note">Loan Guard v1 is the legacy version. New Loan Guards use v2; this one keeps working until it ends or expires, and end() stays available to its owner.</p>
         <CharterView initial={JSON.parse(JSON.stringify(d))} teamOwner={team} />
       </main>
       <SiteFooter slim />
