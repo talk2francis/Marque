@@ -34,4 +34,4 @@ Material changes will be reflected in these documents and the changelog.
 
 Legal notices: legal@marque.trade. Security reports: security@marque.trade. Support: support@marque.trade or the official Telegram group. Never post sensitive information in a public issue or group.
 
-[Email legal notices](https://marque.trademailto:legal@marque.trade) · [Report a security issue](https://marque.trademailto:security@marque.trade) · [Contact the team](https://t.me/marque_marketplace) · [Privacy policy](https://marque.trade/docs/privacy)
+[Email legal notices](mailto:legal@marque.trade) · [Report a security issue](mailto:security@marque.trade) · [Contact the team](https://t.me/marque_marketplace) · [Privacy policy](https://marque.trade/docs/privacy)
