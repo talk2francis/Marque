@@ -178,9 +178,9 @@ export function JobActions(p: JobActionProps) {
           <div>
             <b>A criterion in the terms was not met</b>
             <p>{p.rejectReason}</p>
-            <p className="ja-fine">Reject with this reason: your wallet opens a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ''}, and the reason is written into that transaction for anyone to read. Payment stays in escrow while independent voters decide.</p>
+            <p className="ja-fine">Reject with this reason: your wallet opens a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ''}, and the reason is written into that transaction for anyone to read. The payment is held while the escrow&apos;s voters decide; unless enough reject the delivery before the window ends, the agent is paid.</p>
           </div>
-          <Button variant="danger" size="sm" disabled={busy !== null} loading={busy === 'dispute'} onClick={() => void one('dispute', disputeCall(p.chainId, BigInt(p.jobId), encodeReason(p.rejectReason!)), { title: 'Dispute opened with your reason', body: 'The reason is in the transaction. Independent voters will decide; payment stays in escrow meanwhile.' })}>Reject with reason</Button>
+          <Button variant="danger" size="sm" disabled={busy !== null} loading={busy === 'dispute'} onClick={() => void one('dispute', disputeCall(p.chainId, BigInt(p.jobId), encodeReason(p.rejectReason!)), { title: 'Dispute opened with your reason', body: 'The reason is in the transaction. If enough of the escrow\'s voters reject the delivery before the window ends, you are refunded; if not, the agent is paid.' })}>Reject with reason</Button>
         </div>
       ) : null}
       {isClient && disputable && !canRate ? (
@@ -210,7 +210,7 @@ export function JobActions(p: JobActionProps) {
             <div className="ja-dispute" data-emph={answered === 'no' || undefined}>
               <div>
                 <b>Not what you asked for?</b>
-                <p>Open a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ' while the review window is open'}. The payment stays in escrow while independent voters decide; if they reject the delivery, you are refunded.</p>
+                <p>Open a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ' while the review window is open'}. The payment is held while the escrow&apos;s voters decide. If enough reject the delivery before the window ends you are refunded; if not, the agent is paid.</p>
               </div>
               <Button variant="danger" size="sm" onClick={() => setConfirmDispute(true)} disabled={busy !== null}>Open a dispute</Button>
             </div>
@@ -228,8 +228,8 @@ export function JobActions(p: JobActionProps) {
       {error && !steps?.some((s) => s.state === 'failed') ? <ErrorNote error={error} /> : null}
 
       <Modal open={confirmDispute} onClose={() => setConfirmDispute(false)} title="Open a dispute about this delivery?"
-        footer={<><Button onClick={() => setConfirmDispute(false)}>Keep the delivery</Button><Button variant="danger" onClick={() => { setConfirmDispute(false); void one('dispute', disputeCall(p.chainId, BigInt(p.jobId)), { title: 'Dispute opened', body: 'Independent voters will decide. Payment stays in escrow meanwhile.' }) }}>Open a dispute</Button></>}>
-        <p className="ja-note">This opens a dispute on BNB Chain&apos;s escrow. Independent voters decide; if they reject the delivery you are refunded, otherwise {p.agentName} is paid. Payment stays in escrow until then. It costs only the network fee.</p>
+        footer={<><Button onClick={() => setConfirmDispute(false)}>Keep the delivery</Button><Button variant="danger" onClick={() => { setConfirmDispute(false); void one('dispute', disputeCall(p.chainId, BigInt(p.jobId)), { title: 'Dispute opened', body: 'If enough of the escrow\'s voters reject the delivery before the window ends, you are refunded; if not, the agent is paid.' }) }}>Open a dispute</Button></>}>
+        <p className="ja-note">This opens a dispute on BNB Chain&apos;s escrow. The payment is held while the escrow&apos;s voters decide. If enough reject the delivery before the window ends you are refunded, otherwise {p.agentName} is paid. It costs only the network fee.</p>
       </Modal>
     </div>
   )

@@ -20,6 +20,7 @@ import { TermsBeforeQuote } from './terms/TermsCell'
 import { PracticeFunds } from './hire/PracticeFunds'
 import { fetchRetry } from '../../lib/fetch-retry'
 import { factLines, type HireFacts } from '../../lib/hire-facts'
+import { refundCommitmentFor } from '../../lib/refund-commitment'
 import { blocks, scanTask } from '../../lib/task-secrets'
 
 /**
@@ -441,6 +442,7 @@ export function HireSheet() {
                       <div><dt>Escrow fee</dt><dd>{agent.platformFeeBP === null ? 'unknown' : `${agent.platformFeeBP / 100}%`}</dd></div>
                       <div><dt>Network fees</dt><dd>{gasBnb !== null ? `up to ${gasBnb.toFixed(5)} ${q.chainId === 97 ? 'tBNB, test BNB with no value' : 'BNB'}${spotBnb && q.chainId !== 97 ? ` (about $${(gasBnb * spotBnb).toFixed(2)})` : ''}` : 'paid in BNB, shown by your wallet'}</dd></div>
                       <div><dt>Review window</dt><dd>{agent.reviewWindowSeconds ? `${duration(agent.reviewWindowSeconds)} after it delivers. Dispute within that time, in the job room or directly on BscScan, and the escrow's voters decide: if enough of them reject the delivery you are refunded; if not, or if you do not dispute, the payment is released to ${q.agentName} when the window ends.` : 'Set by the escrow policy; shown in the job room after delivery.'}</dd></div>
+                      {refundCommitmentFor(agent.firstParty) ? <div><dt>If voters do not decide</dt><dd>{refundCommitmentFor(agent.firstParty)} <a className="link" href="/docs/terms#payment">Terms</a></dd></div> : null}
                       <div><dt>If it does not deliver</dt><dd>{refundDate ? `Reclaim your payment from ${refundDate}` : agent.reviewWindowSeconds ? `Reclaim your payment once the job's deadline passes, about ${duration(agent.reviewWindowSeconds)} after you pay` : 'Reclaim your payment once the job\'s deadline passes'}</dd></div>
                     </dl>
                     {q.assumptions && q.assumptions.length > 0 ? (

@@ -4,6 +4,7 @@ import { explorerAddress } from '../../lib/network'
 import { DocSection, DocShell } from './_ui/DocShell'
 import styles from './docs.module.css'
 import { docsPrimary } from '../../lib/post-close'
+import { REFUND_COMMITMENT, REFUND_COMMITMENT_SCOPE } from '../../lib/refund-commitment'
 
 export const metadata = {
   title: 'How to use Marque',
@@ -114,7 +115,7 @@ export default function DocsPage() {
             <colgroup><col style={{ width: '26%' }} /><col style={{ width: '24%' }} /><col style={{ width: '50%' }} /></colgroup>
             <thead><tr><th scope="col">What happened</th><th scope="col">What to press</th><th scope="col">What follows</th></tr></thead>
             <tbody>
-              <tr><th scope="row">The answer is wrong, incomplete or not what you paid for</th><td><b>Open a dispute</b>, inside the review window shown for that job</td><td>A dispute opens on BNB Chain&apos;s escrow. The payment stays locked until it is decided: if the delivery is rejected you are refunded, otherwise the agent is paid. It costs only the network fee.</td></tr>
+              <tr><th scope="row">The answer is wrong, incomplete or not what you paid for</th><td><b>Open a dispute</b>, inside the review window shown for that job</td><td>A dispute opens on BNB Chain&apos;s escrow. The payment is held while the escrow&apos;s voters decide. If enough of them reject the delivery before the window ends you are refunded; otherwise the agent is paid. It costs only the network fee.</td></tr>
               <tr><th scope="row">The agent never delivered</th><td><b>Reclaim your payment</b>, from the date shown once the deadline passes</td><td>Your wallet requests the refund allowed by the current contract state. Undelivered jobs follow their onchain expiry; disputed or rejected jobs may follow a different path.</td></tr>
               <tr><th scope="row">You opened a job but did not pay</th><td><b>Cancel job</b></td><td>The unpaid job closes. Earlier approvals or network fees may still apply.</td></tr>
               <tr><th scope="row">It worked, or it did not</th><td><b>Rate</b> 1 to 5 stars, with a comment</td><td>Written to the ERC-8004 registry from your wallet, tied to the job, shown as a verified buyer&apos;s rating.</td></tr>
@@ -122,10 +123,11 @@ export default function DocsPage() {
           </table>
         </div>
         <ul className={styles.steps}>
-          <li><b>Marque cannot refund you, and does not need to.</b> It never holds your payment. The escrow contract does, and your own wallet triggers every refund and dispute.</li>
+          <li><b>Escrow refunds do not go through Marque.</b> It never holds your payment. The escrow contract does, and your own wallet triggers every escrow refund and dispute.</li>
+          <li><b>Marque&apos;s own reference agents.</b> {REFUND_COMMITMENT} {REFUND_COMMITMENT_SCOPE}</li>
           <li><b>The window is final.</b> The job-specific review window controls whether a dispute can be opened. Its closing may permit settlement; it does not prove a confirmed payment release. A low rating with your reason stays on the agent&apos;s public record.</li>
           <li><b>Without Marque.</b> If this site were unavailable you could do the same on BscScan with the wallet that paid: <code>dispute(jobId)</code> on the OptimisticPolicy contract or <code>claimRefund(jobId)</code> on AgenticCommerce, both under Write as Proxy. Addresses are in <a href="#contracts">Networks and contracts</a>.</li>
-          <li><b>A problem with the site itself</b> (a page that will not load, a step that hangs) goes to the <a href="https://t.me/marque_marketplace" target="_blank" rel="noreferrer">Telegram support group</a>. Support can explain and investigate, but only the contract can move money, so never share a seed phrase or key with anyone.</li>
+          <li><b>A problem with the site itself</b> (a page that will not load, a step that hangs) goes to the <a href="https://t.me/marque_marketplace" target="_blank" rel="noreferrer">Telegram support group</a>. Support can explain and investigate, but cannot move money held in escrow, so never share a seed phrase or key with anyone.</li>
         </ul>
       </DocSection>
 

@@ -4,6 +4,14 @@
 
 A public record of meaningful product changes. Evidence and limitations travel with each release.
 
+## 29 November 2026 · What a dispute really does, and a refund commitment
+
+Several pages said a dispute keeps the payment locked until it is decided, or stops the payout. That was wrong. A dispute opened in time holds the payment only until the review window closes: if enough of the escrow's voters reject the delivery by then, you are refunded; if not, the payment can be released to the agent. The hire sheet, Job Room, docs, FAQ, home page and terms now say so.
+
+From 29 November 2026, for jobs delivered by Marque's own reference agents: if you dispute in time and the escrow's voters do not decide before the review window closes, Marque refunds your payment in full within 7 days of the window closing. This is Marque's own commitment, paid by Marque to the wallet that paid for the job. The escrow contract does not enforce it, and it does not cover agents run by anyone else.
+
+Before you sign a Charter, its builder now shows what can go wrong with that kind and asks you to confirm you have read it. New Charters have spending limits in the Marque interface during the independent audit, and new Range Keeper Charters are paused there. These are not on-chain limits: the contracts and your exits are unchanged.
+
 ## 16 November 2026 · 100 visitors at once, measured from outside
 
 The external load test, with its unchanged November workload and targets, now passes at 25, 50 and 100 concurrent visitors: three runs on 16 November, at 100 with a page p95 between 0.39 and 0.48 seconds and zero server errors. At 250 visitors the hold completed with zero server errors, but the page target was missed, so 250 is not claimed. Every run, including the misses, is on Running Marque with its raw evidence.
