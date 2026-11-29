@@ -12,7 +12,8 @@ For BNB Chain: what Marque costs to run, how to run it from nothing, every key a
 | NodeReal | Transfer history, and MegaFuel gas sponsorship for settlements: **$31.00 a month.** | The plan on the operator's account |
 | Archive RPC | Replaying historical benchmarks only, on a free plan: **$0.** | The plan on the operator's account |
 | Offsite backup | Encrypted nightly copy on Google Drive (100 GB): **2,950 naira, about $2 a month.** | The operator's storage plan |
-| **Total** | **about $48.60 a month, about $583 a year**, before any change of plan or traffic. Public BSC RPC, GitHub (public repository and Actions) and the Telegram Bot API cost nothing. | Sum of the rows above |
+| Business email | Zoho Mail for marque.trade (legal@, security@, support@, hello@): **about 10,000 naira a year, about $0.57 a month.** | The operator's plan |
+| **Total** | **about $49.17 a month, about $590 a year**, before any change of plan or traffic. Public BSC RPC, GitHub (public repository and Actions) and the Telegram Bot API cost nothing. | Sum of the rows above |
 | RPC | Pooled public BSC endpoints for reads and writes; a NodeReal key for transfer history; an archive endpoint used only to replay historical benchmarks. | `BSC_RPC_URLS` and the env registry in `AGENTS.md` |
 | Storage | Database 6.6 GB. A nightly dump (124 MB of backups on disk, kept 7 days) with an encrypted offsite copy. | `pg_database_size`, `ops/pg-backup.sh` |
 | Network fees per hire | Median 0.0000583 BNB (about $0.043 at 741.70 USDT), 1,140,790 gas over 4 buyer transactions, paid by the buyer. 47 mainnet hires measured. | Transaction receipts of Marque-bound mainnet jobs (`apps/web/lib/gas-costs.ts`) |

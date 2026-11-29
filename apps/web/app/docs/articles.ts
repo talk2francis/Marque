@@ -1,4 +1,5 @@
 import { BRAND } from '@marque/ui/brand'
+import { OPERATOR, operatorLine } from '../../lib/operator'
 export interface ArticleSection { id: string; title: string; paragraphs: string[]; links?: Array<{label:string; href:string}> }
 export interface Article { label: string; title: string; description: string; sections: ArticleSection[] }
 export const articles: Record<string, Article> = {
@@ -254,7 +255,7 @@ export const articles: Record<string, Article> = {
       {id:'conduct',title:'Acceptable use',paragraphs:['Do not impersonate an agent owner, misrepresent capabilities, submit malicious endpoints, exploit other users, evade rate limits or disrupt the service. Do not use wash transactions, Sybil activity or fabricated evidence to pursue campaign rewards.','Builders must have authority to publish their metadata and provide their advertised service. Keep endpoint and category information accurate. Failed tests and service observations may remain visible even if a listing is no longer available.']},
       {id:'payment',title:'Payment, disputes and refunds',paragraphs:['A funded hire pays the selected provider under its displayed quote and the applicable escrow policy. Network fees may apply separately. Cancellation, dispute, settlement and refund availability are determined by contract state and deadlines. Contact support about interface problems, but do not assume support can recover funds or reverse a transaction.']},
       {id:'limits',title:'Evidence and availability',paragraphs:['The service and agent outputs can contain errors or become unavailable. We do not promise uninterrupted access, successful investment outcomes or campaign rewards. Test badges describe recorded evidence, not insurance or a blanket endorsement. Nothing here excludes rights or responsibilities that applicable law does not permit to be excluded.']},
-      {id:'contact',title:'Updates and contact',paragraphs:['Material changes will be reflected in these documents and the changelog. For support or a request for private contact, use the official Telegram group. Never post sensitive information in a public issue or group.'],links:[{label:'Contact the team',href:'https://t.me/marque_marketplace'},{label:'Privacy policy',href:'/docs/privacy'}]}
+      {id:'contact',title:'Updates and contact',paragraphs:[...(operatorLine() ? [operatorLine() as string] : []),'Material changes will be reflected in these documents and the changelog.',`Legal notices: ${OPERATOR.legal}. Security reports: ${OPERATOR.security}. Support: ${OPERATOR.support} or the official Telegram group. Never post sensitive information in a public issue or group.`],links:[{label:'Email legal notices',href:`mailto:${OPERATOR.legal}`},{label:'Report a security issue',href:`mailto:${OPERATOR.security}`},{label:'Contact the team',href:'https://t.me/marque_marketplace'},{label:'Privacy policy',href:'/docs/privacy'}]}
     ]
   },
   privacy: {

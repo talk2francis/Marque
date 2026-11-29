@@ -9,7 +9,7 @@ import { articles } from '../app/docs/articles'
 import { PAPER, ROADMAP, ROADMAP_CHECKED, SECTIONS, type Block, type Horizon } from '../app/docs/whitepaper'
 
 const SITE = 'https://marque.trade'
-const abs = (href: string) => (href.startsWith('http') ? href : `${SITE}${href}`)
+const abs = (href: string) => (/^(https?:|mailto:)/.test(href) ? href : `${SITE}${href}`)
 const head = (title: string, path: string, note?: string) => [
   `# ${title}`, '',
   `> Mirrors [${SITE}${path}](${SITE}${path}). Generated from the same source as the page (\`pnpm site-docs\`); a test keeps the two identical.${note ? ` ${note}` : ''}`, '',
