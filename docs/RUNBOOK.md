@@ -144,6 +144,59 @@ To replace the media: unpack the new pack into the directory (old files can stay
 requested once the manifest moves on), commit the new manifest, deploy, then run the check above.
 The files are not first-party observations; the pack they came from is the backup.
 
+## 2c. Refund commitment for reference agents (D1, 29 Nov 2026)
+
+**The promise** (`apps/web/lib/refund-commitment.ts`, shown in the terms, docs, FAQ and hire sheet):
+from 29 November 2026, for jobs delivered by Marque's own reference agents, a timely dispute that the
+escrow's voters do not decide is refunded in full by Marque within 7 days of the review window closing.
+It is paid by Marque, not by the escrow, and does not cover agents run by anyone else.
+
+**"Do not decide"** means the policy's reject quorum was not reached. Voters can only vote to reject
+(`VoteCast` and `QuorumReached` carry reject votes only), so without a quorum the escrow pays the agent.
+
+**Find them.** There is no automatic alert yet: run this every day until there is one. The addresses are
+the owners in `config/first-party.json`; update them here whenever a seller wallet is rotated, and keep
+the old address until its last job has settled.
+
+```sql
+with d as (
+  select chain_id, job_id, min(block_time) as disputed_at from commerce_event where name = 'Disputed' group by 1, 2
+), s as (
+  select chain_id, job_id, min(block_time) as delivered_at from commerce_event where name = 'JobSubmitted' group by 1, 2
+)
+select j.chain_id, j.job_id, j.client as refund_to, j.token, j.budget_raw, j.state, s.delivered_at, d.disputed_at,
+       exists (select 1 from commerce_event p where p.chain_id = j.chain_id and p.job_id = j.job_id and p.name = 'PaymentReleased') as paid_to_agent
+from d join commerce_job j using (chain_id, job_id) left join s using (chain_id, job_id)
+where lower(j.provider) in (
+  '0x5b1c9fbc684a1722bb5c66c0b22f149da69768d6', '0x5aaf7b5b2170986c59279682bd714c475ae8c718',
+  '0x253f7ad5d52099c4a2293418a661e9974dfb5e84', '0xdf1074a272c53a1a10b96fa0201eb58bbbaafe00',
+  '0x1f0d0ef5a279888e3b86c8a99a8a99f19fcec587', '0x8122991297dc98dc5c735fde90a501528922afdc')
+order by d.disputed_at;
+```
+
+**For each row disputed on or after 29 November 2026:**
+
+1. Read the chain, not only the database. On the OptimisticPolicy for that network, `disputed(jobId)`
+   must be true. The window closes at `submittedAt(jobId) + disputeWindow()`, and `Disputed` must be
+   in a block before then. The refund is due 7 days after the window closes. Write both dates down.
+2. If `QuorumReached` was emitted for the job, the voters decided. The escrow refunds the buyer when
+   the job settles, so **Marque pays nothing**. Check that settlement happened and stop here.
+3. Otherwise, once the window has closed, wait until the job has settled (anyone can call `settle` on
+   the EvaluatorRouter). Confirm `PaymentReleased` in the transaction. Never refund before this: the
+   escrow could still refund the buyer, and they would be paid twice. If the job has not settled two
+   days before the due date, tell Francis.
+4. Check that this job has not been refunded already, in the private refund log and in token transfers
+   to the buyer.
+5. Francis sends the refund from a team wallet: the same token, the full `budget_raw`, to the job's
+   `client` address, on the same network. Read all three from `getJob(jobId)` on AgenticCommerce. Never
+   use an address from a message. No script or worker sends refunds, and the backup maintainer never
+   signs one. A mainnet refund needs Francis's written approval for that exact payment.
+6. Record the job id, dispute, settlement and refund transactions, amount and dates in the private
+   refund log. If the buyer contacted Marque, reply with the refund transaction.
+
+If Francis is unreachable, the backup maintainer gathers steps 1 to 4 and posts them with the due date
+in Marque Ops. They do not pay it.
+
 ## 3. Backups and restore
 
 **Nightly** (cron, 03:17 server local time, Europe/Berlin): `ops/pg-backup.sh`
@@ -344,9 +397,8 @@ net for a short spike, not permission to run unbounded concurrent builds.
   was root-compromised in early September 2026 before the hardening; the entry
   route was not established, because authentication logs from that time were not
   kept. The recovery and the eradication are in `docs/DEVIATIONS.md`
-  (REC-01..06). Hostile processes appeared again on 8 and 9 September and were
-  stopped by the watchdog; none has been seen since 9 September. SSH has been
-  key-only since 27 November 2026.
+  (REC-01..06).
+  After the rebuild on 7 September, hostile code returned to the new server that evening and again on 8 and 9 September. It was removed, and a watchdog stopped later attempts; nothing has been seen since 9 September. SSH has been key-only since 27 November 2026.
 
 ---
 

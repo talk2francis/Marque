@@ -152,6 +152,23 @@ const testnetApps = REFERENCE_AGENTS.map(({ name, port }) => ({
   error_file: `/root/.pm2/logs/marque-${name}-testnet-err.log`,
 }))
 
+/**
+ * Database pool per process: [main, charters]. Postgres allows 100 connections and keeps 3 for superusers. Without
+ * these, every process could open 10 (plus 4 for Charters), and a deploy runs both web slots (8 processes) at once.
+ * On 29 Nov 2026 the slots ran out during a deploy. ops/db-pools.check.mjs keeps the worst case, with room for the
+ * backup, under the limit. Sellers and the edge cache open no database connection; marque-alerts sets its own (2).
+ */
+const DB_POOLS = {
+  'marque-web': [5, 2], 'marque-web-b': [5, 2], 'marque-mcp': [2, 1],
+  'marque-probe': [4, 1], 'marque-ingest': [2, 1], 'marque-indexer': [2, 1], 'marque-quotes': [2, 1],
+  'marque-classify': [2, 1], 'marque-pancake-watch': [2, 1], 'marque-keeper': [2, 1], 'marque-campaign': [2, 1],
+  'marque-conform': [2, 1], 'marque-charters-worker': [2, 2], 'marque-charters-keys': [2, 1], 'charters-fixture-mm': [2, 1],
+}
+const withPool = (app) => {
+  const pool = DB_POOLS[app.name]
+  return pool ? { ...app, env: { ...app.env, PGPOOL_MAX: String(pool[0]), CHARTERS_PGPOOL_MAX: String(pool[1]) } } : app
+}
+
 module.exports = {
   apps: [
     {
@@ -472,5 +489,5 @@ module.exports = {
       out_file: '/root/.pm2/logs/marque-health-out.log',
       error_file: '/root/.pm2/logs/marque-health-err.log',
     },
-  ],
+  ].map(withPool),
 }

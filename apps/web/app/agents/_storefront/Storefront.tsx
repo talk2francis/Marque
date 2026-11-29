@@ -511,7 +511,7 @@ function Terms({ d, net }: { d: Data; net: string }) {
         <div><dt>What you approve</dt><dd>Exactly the quoted amount, into BNB Chain’s ERC-8183 escrow. Never an open-ended allowance.</dd></div>
         <div><dt>Review window</dt><dd>{d.disputeWindowSeconds ? `After delivery you have ${days(d.disputeWindowSeconds)} to report a problem before payment is released, read from the escrow policy.` : 'Read from BNB Chain’s escrow policy when you hire.'}</dd></div>
         <div><dt>If it does not deliver</dt><dd>Each job carries a deadline set when you open it. If nothing is delivered by then, you reclaim the full payment from the escrow contract.</dd></div>
-        <div><dt>Refund rule</dt><dd>Refunds come from the escrow contract to the wallet that paid. {BRAND.name} never holds the payment.</dd></div>
+        <div><dt>Refund rule</dt><dd>Escrow refunds go from the escrow contract to the wallet that paid. {BRAND.name} never holds the payment. The one refund {BRAND.name} pays itself is for its own reference agents; see the <a href="/docs/terms#payment">terms</a>.</dd></div>
       </dl>
       <p className={styles.perm} style={{ marginTop: 'var(--s-5)' }}><KeyRound aria-hidden="true" />Service fee only. No access to your wallet. It reads public chain data and answers; it cannot move anything you hold.</p>
     </section>
