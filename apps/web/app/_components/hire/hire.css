@@ -120,3 +120,15 @@
   .taskform-ex-item:hover { color: var(--ink); }
   .taskform-ex-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 }
+
+/* 04.1 and 04.3 (29 Nov): the three facts, the secret check and the confirmations before paying. */
+@layer components {
+  .hs-facts--three > div[data-state='untested'] dd, .hs-facts--three > div[data-state='stale'] dd,
+  .hs-facts--three > div[data-state='failed'] dd, .hs-facts--three > div[data-state='unknown'] dd { color: var(--amber); }
+  .hs-secret { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 10px; font-size: 13.5px; }
+  .hs-secret[data-level='block'] { border-color: var(--danger); }
+  .hs-secret ul { margin: 0 0 6px; padding-left: 18px; }
+  .hs-acks { display: grid; gap: 8px; margin: 12px 0; }
+  .hs-ack { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 13.5px; line-height: 1.45; cursor: pointer; }
+  .hs-ack input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--ink); }
+}

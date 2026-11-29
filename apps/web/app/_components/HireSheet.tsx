@@ -19,6 +19,8 @@ import { DeliverableView } from '../jobs/[chainId]/[jobId]/Deliverable'
 import { TermsBeforeQuote } from './terms/TermsCell'
 import { PracticeFunds } from './hire/PracticeFunds'
 import { fetchRetry } from '../../lib/fetch-retry'
+import { factLines, type HireFacts } from '../../lib/hire-facts'
+import { blocks, scanTask } from '../../lib/task-secrets'
 
 /**
  * The hire sheet (DESIGN-SYSTEM.md 8.5). Opens over any page from `?hire=<agentKey>`,
@@ -41,6 +43,8 @@ interface SheetAgent {
   taskGuide?: PaidTaskGuide | null
   /** The same agent on the other network, offered as a network choice. */
   twin?: { agentId: string; chainId: 56 | 97 } | null
+  /** 04.1: registration, latest scoped test and delivery record, kept apart. */
+  facts?: HireFacts
 }
 
 /** What a free run returned: the agent's own answer, never graded here. */
@@ -112,6 +116,15 @@ export function HireSheet() {
   const [trying, setTrying] = useState(false)
   const [tryError, setTryError] = useState<string | null>(null)
   const announced = useRef<string | null>(null)
+  // 04.1 and 04.3: what the buyer confirms before paying, reset whenever the agent or the quote changes.
+  const [ackUntested, setAckUntested] = useState(false)
+  const [ackPublic, setAckPublic] = useState(false)
+  const [ackWarn, setAckWarn] = useState(false)
+  const [bip39, setBip39] = useState<readonly string[] | undefined>(undefined)
+  useEffect(() => { let live = true; void import('viem/accounts').then((m) => { if (live) setBip39(m.english) }).catch(() => {}); return () => { live = false } }, [])
+  const findings = useMemo(() => scanTask(task.task, bip39), [task.task, bip39])
+  const secretBlocked = blocks(findings)
+  const warned = findings.some((f) => f.level === 'warn')
 
   /** Run the task on the agent's free face: no wallet, no quote, nothing on chain. */
   const runFree = useCallback(async () => {
@@ -188,6 +201,7 @@ export function HireSheet() {
   }, [params, pathname])
 
   const q = state.quote
+  useEffect(() => { setAckUntested(false); setAckPublic(false); setAckWarn(false) }, [agentId, q?.quoteId])
   // Balances and batch support are read as soon as there is a price and a wallet: before any signature.
   useEffect(() => { if (q && address) void precheck() }, [q?.quoteId, address, walletChain]) // precheck reads the latest state
 
@@ -242,14 +256,14 @@ export function HireSheet() {
       // Try-first mode leads with the free run until there is an answer; after it, the price.
       if (((tryFirst && !free) || !sells) && agent.firstParty) {
         return (
-          <Button variant="primary" block disabled={!task.ready || trying} loading={trying} onClick={runFree}>
+          <Button variant="primary" block disabled={!task.ready || trying || secretBlocked} loading={trying} onClick={runFree}>
             {free ? 'Run it free again' : 'Run it free'}
           </Button>
         )
       }
       return (
-        <Button variant="primary" block disabled={!sells || !task.ready || state.phase === 'quoting'} loading={state.phase === 'quoting'} onClick={() => getQuote(agent.agentId, task.task, agent.serviceId, task.structured)}>
-          Get a live price
+        <Button variant="primary" block disabled={!sells || !task.ready || state.phase === 'quoting' || secretBlocked || (warned && !ackWarn)} loading={state.phase === 'quoting'} onClick={() => getQuote(agent.agentId, task.task, agent.serviceId, task.structured)}>
+          {secretBlocked ? 'Remove the secret from your task' : warned && !ackWarn ? 'Confirm the note under your task' : 'Get a live price'}
         </Button>
       )
     }
@@ -262,6 +276,10 @@ export function HireSheet() {
     if (signing) return <Button variant="primary" block loading>{state.phase === 'checking' && wrongChain ? `Approve the switch to ${NET[q.chainId]} in your wallet` : 'Continue in wallet'}</Button>
     if (state.jobId && state.phase === 'error') return <Button variant="primary" block onClick={() => start()}>Continue the hire</Button>
     if (short?.token || short?.gas) return <Button variant="primary" block onClick={() => precheck()}>Check my balance again</Button>
+    const needUntested = Boolean(agent.facts?.needsAck ?? true) && !ackUntested
+    if (secretBlocked || !ackPublic || needUntested) return (
+      <Button variant="primary" block disabled>{secretBlocked ? 'Remove the secret from your task' : 'Confirm the points above to hire'}</Button>
+    )
     return (
       <Button variant="primary" block onClick={() => start()}>
         {wrongChain ? `Switch to ${NET[q.chainId]} and hire` : `Hire ${q.agentName} for ${q.priceLabel}`}
@@ -353,6 +371,15 @@ export function HireSheet() {
                 ) : (
                   <TaskForm category={agent.category} agentName={agent.name} onChange={setTask} disabled={state.phase === 'quoting'} taskExample={agent.taskExample} taskGuide={agent.taskGuide} />
                 )}
+                {findings.length ? (
+                  <div className="hs-secret" role="alert" data-level={secretBlocked ? 'block' : 'warn'}>
+                    <ul>{findings.map((f) => <li key={f.kind}>{f.text}</li>)}</ul>
+                    {!secretBlocked && !q ? (
+                      <label className="hs-ack"><input type="checkbox" checked={ackWarn} onChange={(e) => setAckWarn(e.target.checked)} /> I checked: nothing here is private.</label>
+                    ) : null}
+                  </div>
+                ) : null}
+                <p className="hs-fine">Your task goes to {agent.name} and is written into the job&apos;s record on BNB Chain, where anyone can read it, permanently. Include only what the job needs.</p>
               </section>
 
               {(free || trying || tryError) && !q ? (
@@ -378,6 +405,21 @@ export function HireSheet() {
                 </section>
               ) : null}
 
+              {agent.facts ? (() => {
+                const lines = factLines(agent.facts)
+                return (
+                  <section className="hs-block" aria-labelledby="hs-facts">
+                    <h3 id="hs-facts" className="hs-h"><span className="hs-n hs-n--free">i</span>What is known about {agent.name}</h3>
+                    <dl className="hs-facts hs-facts--three">
+                      <div><dt>Registered</dt><dd>{lines.registered}</dd></div>
+                      <div data-state={agent.facts.tested.state}><dt>Tested</dt><dd>{lines.tested}</dd></div>
+                      <div><dt>Delivered</dt><dd>{lines.delivered}</dd></div>
+                    </dl>
+                    {agent.facts.pulled ? <p className="hs-lane" role="note">Taken off the Ready list: {agent.facts.pulled}.</p> : null}
+                  </section>
+                )
+              })() : null}
+
               {agent.sellsJobs === false ? null : (
               <section className="hs-block" aria-labelledby="hs-2">
                 <h3 id="hs-2" className="hs-h"><span className="hs-n">2</span>Price</h3>
@@ -398,6 +440,7 @@ export function HireSheet() {
                     <dl className="hs-facts">
                       <div><dt>Escrow fee</dt><dd>{agent.platformFeeBP === null ? 'unknown' : `${agent.platformFeeBP / 100}%`}</dd></div>
                       <div><dt>Network fees</dt><dd>{gasBnb !== null ? `up to ${gasBnb.toFixed(5)} ${q.chainId === 97 ? 'tBNB, test BNB with no value' : 'BNB'}${spotBnb && q.chainId !== 97 ? ` (about $${(gasBnb * spotBnb).toFixed(2)})` : ''}` : 'paid in BNB, shown by your wallet'}</dd></div>
+                      <div><dt>Review window</dt><dd>{agent.reviewWindowSeconds ? `${duration(agent.reviewWindowSeconds)} after it delivers. To stop the payment, dispute within that time, in the job room or directly on BscScan; after it ends, the payment is released to ${q.agentName}.` : 'Set by the escrow policy; shown in the job room after delivery.'}</dd></div>
                       <div><dt>If it does not deliver</dt><dd>{refundDate ? `Reclaim your payment from ${refundDate}` : agent.reviewWindowSeconds ? `Reclaim your payment once the job's deadline passes, about ${duration(agent.reviewWindowSeconds)} after you pay` : 'Reclaim your payment once the job\'s deadline passes'}</dd></div>
                     </dl>
                     {q.assumptions && q.assumptions.length > 0 ? (
@@ -446,6 +489,20 @@ export function HireSheet() {
                   {short?.gas && q.chainId !== 97 ? (
                     <ErrorNote error={{ title: 'Add a little BNB for network fees.', action: `This hire needs up to ${gasBnb?.toFixed(5) ?? 'a little'} BNB on ${NET[q.chainId]}. Send some to this wallet, then check again.` }} />
                   ) : null}
+                  {!state.jobId ? (
+                    <div className="hs-acks">
+                      {agent.facts?.needsAck ?? true ? (
+                        <label className="hs-ack" data-warn="">
+                          <input type="checkbox" checked={ackUntested} onChange={(e) => setAckUntested(e.target.checked)} />
+                          <span>{agent.facts?.tested.state === 'failed' ? `${q.agentName} failed its latest test.` : agent.facts?.tested.state === 'stale' ? `${q.agentName}'s last test result is too old to count.` : agent.facts?.tested.state === 'unknown' || !agent.facts ? `${q.agentName}'s test status could not be read.` : `${q.agentName} has not been tested by Marque.`}{agent.facts?.pulled ? ' It is also off the Ready list.' : ''} I understand there is no current passing result, and I may lose the payment if the answer is wrong.</span>
+                        </label>
+                      ) : null}
+                      <label className="hs-ack">
+                        <input type="checkbox" checked={ackPublic} onChange={(e) => setAckPublic(e.target.checked)} />
+                        <span>I agree that my task is sent to {q.agentName} and published on BNB Chain permanently, as part of the job&apos;s record.</span>
+                      </label>
+                    </div>
+                  ) : null}
                   <TxStepper steps={steps} label="Hire steps" onRetry={() => start()} />
                   {state.error && !state.steps.some((s) => s.status === 'failed') ? <ErrorNote error={state.error} /> : null}
                   {state.error && state.steps.some((s) => s.status === 'failed') ? <p className="hs-note">{state.error.title} {state.error.action}</p> : null}
@@ -455,7 +512,7 @@ export function HireSheet() {
                       <li>The money sits in BNB Chain&apos;s ERC-8183 escrow contract <AddressChip value={NETWORKS[q.chainId].commerce} chainId={q.chainId} />, not with Marque.</li>
                       <li>Until you pay, you can cancel the job; it costs only the network fee.</li>
                       <li>If {q.agentName} does not deliver, you reclaim the payment after the deadline{refundDate ? ` (${refundDate})` : ''}.</li>
-                      <li>After delivery you have a review window to report a problem before payment is released.</li>
+                      <li>After delivery you have {agent.reviewWindowSeconds ? duration(agent.reviewWindowSeconds) : 'a review window'} to dispute before payment is released. You can dispute without Marque, on BscScan: see <a className="link" href="/docs/without-marque">Using your job without Marque</a>.</li>
                       <li>You can revoke any leftover allowance to zero in <a className="link" href="/me#controls">My Marque</a>. Money already in escrow is not affected.</li>
                     </ul>
                   </Disclosure>

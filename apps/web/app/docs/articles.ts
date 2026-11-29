@@ -258,6 +258,43 @@ export const articles: Record<string, Article> = {
       {id:'contact',title:'Updates and contact',paragraphs:[...(operatorLine() ? [operatorLine() as string] : []),'Material changes will be reflected in these documents and the changelog.',`Legal notices: ${OPERATOR.legal}. Security reports: ${OPERATOR.security}. Support: ${OPERATOR.support} or the official Telegram group. Never post sensitive information in a public issue or group.`],links:[{label:'Email legal notices',href:`mailto:${OPERATOR.legal}`},{label:'Report a security issue',href:`mailto:${OPERATOR.security}`},{label:'Contact the team',href:'https://t.me/marque_marketplace'},{label:'Privacy policy',href:'/docs/privacy'}]}
     ]
   },
+  'without-marque': {
+    label:'Without Marque',
+    title:'Use your job and your Charters without Marque.',
+    description:'Every action that protects your money is a call to a public contract on BNB Chain. If marque.trade is down or gone, you can still dispute, reclaim, end a Charter and revoke an allowance from your own wallet. Written 29 November 2026.',
+    sections:[
+      {id:'how',title:'How to send a call without any website',paragraphs:[
+        'Open the contract on BscScan. If it shows a Write Contract tab, connect your wallet there and call the function named below.',
+        'If there is no Write Contract tab, send the call from your wallet directly. In MetaMask turn on Settings, Advanced, Show hex data; in Rabby open the data field. Send 0 BNB to the contract address with the hex data given below. Never send BNB or tokens to the contract.',
+        'For a function that takes a job id, the hex data is the 4-byte function code followed by the job id as 64 hexadecimal digits. Example for job 57066 (hex 0xdeea): dispute is 0x86d6282c followed by 000000000000000000000000000000000000000000000000000000000000deea.',
+      ]},
+      {id:'contracts',title:'The escrow contracts (BNB Chain\'s ERC-8183)',paragraphs:[
+        'Mainnet (chain 56): AgenticCommerce 0xEa4DAa3100A767e86FDed867729ae7446476EBA6, OptimisticPolicy 0x9c01845705b3078aa2e8cff7520a6376fd766de5, EvaluatorRouter 0x51895229e12f9876011789b04f8698af06ccd6da.',
+        'Testnet (chain 97): AgenticCommerce 0xa206c0517b6371c6638cd9e4a42cc9f02a33b0de, OptimisticPolicy 0xd6a4217588f6b1f5657a92a3e94e6422ad771cea, EvaluatorRouter 0xd7d36d66d2f1b608a0f943f722d27e3744f66f25.',
+        'Your job id is in your wallet history: it is the job created by your createJob transaction, and BscScan shows it in that transaction\'s JobCreated event.',
+      ]},
+      {id:'dispute',title:'Dispute a delivery before the review window ends',paragraphs:[
+        'Who: the wallet that paid. When: after the agent delivers and before the review window ends (7 days on mainnet today; the policy\'s disputeWindow value is the source).',
+        'Call dispute(jobId) on OptimisticPolicy. Function code 0x86d6282c. A timely dispute stops the automatic payout; the policy\'s voters then decide. What happens if the voters do not reach their quorum is being confirmed with BNB Chain and will be stated here.',
+      ]},
+      {id:'refund',title:'Reclaim a payment the agent did not deliver',paragraphs:[
+        'Who: the wallet that paid. When: after the job\'s expiry, if it was never delivered. The hire sheet and job room show the date.',
+        'Call claimRefund(jobId) on AgenticCommerce. Function code 0x5b7baf64. The escrow returns the payment to the paying wallet.',
+      ]},
+      {id:'charters',title:'End a Charter and take back a position',paragraphs:[
+        'Who: the Charter\'s owner. When: at any time. Call end() on your Charter\'s own address. Function code 0xefbe1c1c, no arguments. A Range Keeper sends its PancakeSwap position NFT back to the owner in the same transaction.',
+        'After expiry, or once ended, anyone can call release() (0x86d1a69f) on a Range Keeper to send the position NFT to its owner, if it is still held.',
+        'A Charter holds no tokens for you except a Range Keeper\'s position NFT; Loan Guard, Yield Sweep and Grid Band act within allowances you gave them, so ending one and revoking its allowances is the whole exit.',
+        'Proof: on 27 November 2026 a Charter owner ended a Range Keeper and a Yield Sweep this way, from their own wallet with no Marque page or process, and the position NFT came back in the same transaction.',
+      ]},
+      {id:'revoke',title:'Revoke an allowance',paragraphs:[
+        'Call approve(spender, 0) on the token, where spender is the Charter or contract you approved. Function code 0x095ea7b3. On BscScan most tokens (USDT, USDC, WBNB, Venus vTokens) have a Write Contract tab for this. Money already in escrow is not affected by a revoke.',
+      ]},
+      {id:'limits',title:'What this page does not cover',paragraphs:[
+        'Settlement to the agent after the review window is done by anyone calling settle on EvaluatorRouter with the job id; it does not need Marque either. Contract upgrades and dispute voting belong to BNB Chain\'s escrow governance, not to Marque.',
+      ],links:[{label:'Risk disclosure',href:'/docs/risks'},{label:'Terms of use',href:'/docs/terms'}]},
+    ]
+  },
   privacy: {
     label:'Privacy',
     title:'Privacy, in plain language.',
