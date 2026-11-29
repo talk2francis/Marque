@@ -440,7 +440,7 @@ export function HireSheet() {
                     <dl className="hs-facts">
                       <div><dt>Escrow fee</dt><dd>{agent.platformFeeBP === null ? 'unknown' : `${agent.platformFeeBP / 100}%`}</dd></div>
                       <div><dt>Network fees</dt><dd>{gasBnb !== null ? `up to ${gasBnb.toFixed(5)} ${q.chainId === 97 ? 'tBNB, test BNB with no value' : 'BNB'}${spotBnb && q.chainId !== 97 ? ` (about $${(gasBnb * spotBnb).toFixed(2)})` : ''}` : 'paid in BNB, shown by your wallet'}</dd></div>
-                      <div><dt>Review window</dt><dd>{agent.reviewWindowSeconds ? `${duration(agent.reviewWindowSeconds)} after it delivers. To stop the payment, dispute within that time, in the job room or directly on BscScan; after it ends, the payment is released to ${q.agentName}.` : 'Set by the escrow policy; shown in the job room after delivery.'}</dd></div>
+                      <div><dt>Review window</dt><dd>{agent.reviewWindowSeconds ? `${duration(agent.reviewWindowSeconds)} after it delivers. Dispute within that time, in the job room or directly on BscScan, and the escrow's voters decide: if enough of them reject the delivery you are refunded; if not, or if you do not dispute, the payment is released to ${q.agentName} when the window ends.` : 'Set by the escrow policy; shown in the job room after delivery.'}</dd></div>
                       <div><dt>If it does not deliver</dt><dd>{refundDate ? `Reclaim your payment from ${refundDate}` : agent.reviewWindowSeconds ? `Reclaim your payment once the job's deadline passes, about ${duration(agent.reviewWindowSeconds)} after you pay` : 'Reclaim your payment once the job\'s deadline passes'}</dd></div>
                     </dl>
                     {q.assumptions && q.assumptions.length > 0 ? (
@@ -512,7 +512,7 @@ export function HireSheet() {
                       <li>The money sits in BNB Chain&apos;s ERC-8183 escrow contract <AddressChip value={NETWORKS[q.chainId].commerce} chainId={q.chainId} />, not with Marque.</li>
                       <li>Until you pay, you can cancel the job; it costs only the network fee.</li>
                       <li>If {q.agentName} does not deliver, you reclaim the payment after the deadline{refundDate ? ` (${refundDate})` : ''}.</li>
-                      <li>After delivery you have {agent.reviewWindowSeconds ? duration(agent.reviewWindowSeconds) : 'a review window'} to dispute before payment is released. You can dispute without Marque, on BscScan: see <a className="link" href="/docs/without-marque">Using your job without Marque</a>.</li>
+                      <li>After delivery you have {agent.reviewWindowSeconds ? duration(agent.reviewWindowSeconds) : 'a review window'} to dispute before payment is released; a dispute is decided by the escrow's voters. You can dispute without Marque, on BscScan: see <a className="link" href="/docs/without-marque">Using your job without Marque</a>.</li>
                       <li>You can revoke any leftover allowance to zero in <a className="link" href="/me#controls">My Marque</a>. Money already in escrow is not affected.</li>
                     </ul>
                   </Disclosure>

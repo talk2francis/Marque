@@ -18,6 +18,8 @@ import { HealthRule } from './HealthRule'
 import { StormTest } from './StormTest'
 import { Seal } from './Seal'
 import { checkPending, tipBudgetOf, useGrant } from './useGrant'
+import { useBetaLimits } from './useBetaLimits'
+import { risksFor } from '../../../lib/charter-risks'
 import { minRepayFor } from '../../../lib/charters-builder-v2'
 import styles from './builder.module.css'
 
@@ -175,11 +177,13 @@ export function Builder({ initialChain, initialAccount, initialMarket, demo }: {
   // Why the Grant button cannot be pressed, in the words of section 5; null when it can.
   const factory = V2[chainId].loanFactory ?? CHARTER_CHAINS[chainId].factory
   const isOwner = Boolean(wallet && wallet.toLowerCase() === account.toLowerCase())
+  const beta = useBetaLimits('loan', chainId, wallet ?? null, budgetUnits !== null ? Number(budgetUnits + tipBudgetOf(tipUnits)) / 10 ** decimals : 0)
   const blocker: { words: string; action?: { label: string; run: () => void } } | null = (() => {
     if (!factory) return { words: `Loan Guard is not on ${CHAIN_NAME[chainId]} yet. You can draw and test a charter here; granting opens when the guard is live on this network.` }
     if (!quote || !rule || quote.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Reading the loan.' }
     if (quote.noLoan) return { words: `No Venus loan found for this address on ${CHAIN_NAME[chainId]}.` }
     if (!debtMarket) return { words: 'Automatic repayment is not available for this debt yet. Stablecoin loans first.' }
+    if (beta.refusal && isOwner) return { words: beta.refusal }
     if (!wallet) return { words: 'Connect the wallet that owns this loan to grant a charter. You can explore everything without one.', action: openConnectModal ? { label: 'Connect', run: openConnectModal } : undefined }
     if (!isOwner) return { words: `This loan belongs to ${short(account)}. Switch to that wallet to grant a charter for it.`, action: { label: 'Show my own loan', run: () => setChosen(null) } }
     if (walletChain !== chainId) return { words: `This loan is on ${CHAIN_NAME[chainId]}. Your wallet is on ${walletChain === 56 || walletChain === 97 ? CHAIN_NAME[walletChain] : 'another network'}.`, action: { label: 'Switch network', run: () => { void switchChain(config, { chainId }).catch(() => undefined) } } }
@@ -432,6 +436,7 @@ export function Builder({ initialChain, initialAccount, initialMarket, demo }: {
               <p className={styles.blocker} role="status">{blocker.words}{blocker.action ? <> <button type="button" className={styles.link} onClick={blocker.action.run}>{blocker.action.label}</button></> : null}</p>
             ) : <p className={styles.fine}>{walletWords} The wallet pays the network fee in {coin}.</p>}
             {grant.preError ? <p className={styles.error} role="alert">{grant.preError}</p> : null}
+            <p className={styles.fine} role="note">{beta.note}</p>
           </div>
         </aside>
       </div>
@@ -444,6 +449,7 @@ export function Builder({ initialChain, initialAccount, initialMarket, demo }: {
       ) : null}
 
       <Seal
+        risks={risksFor('loan')}
         open={grant.prep !== null}
         phase={grant.phase}
         lines={lines}

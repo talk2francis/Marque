@@ -14,6 +14,8 @@ import { checkStartingFunds } from '../../../lib/charter-funding'
 import { Seal } from './Seal'
 import { useGrantSteps } from './useGrantSteps'
 import styles from './builder.module.css'
+import { useBetaLimits } from './useBetaLimits'
+import { risksFor } from '../../../lib/charter-risks'
 
 /**
  * Yield Sweep builder (11_EXPERIENCE): the wallet band. Keeps the owner's wallet between a floor and a ceiling and
@@ -98,10 +100,12 @@ export function YieldBuilder({ initialChain, initialAccount, demo }: { initialCh
   const spendAct = yieldNow(afterSpend > 0n ? afterSpend : 0n, { floor, ceiling })
 
   const factory = V2[chainId].yieldFactory
+  const beta = useBetaLimits('yield', chainId, who.isOwner ? account : null, Number(capU) / 10 ** d)
   const blocker = (() => {
     if (!factory) return { words: `Yield Sweep is not on ${CHAIN_NAME[chainId]} yet.` }
     if (load !== 'ok' || quote?.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Read your wallet successfully before granting.' }
     if (!m || !band) return { words: 'Reading your wallet and Venus.' }
+    if (beta.refusal && who.isOwner) return { words: beta.refusal }
     if (balance < minA || balance === 0n) return { words: `Add ${sym} to this wallet before granting a sweep, then read it again. A new sweep has no Venus supply of its own to withdraw.` }
     if (m.collateralMember && !collateralMode) return { words: `You ${m.borrows ? 'borrow' : 'use'} ${sym} on Venus, so Venus counts ${sym} you supply as collateral: liquidators could take it, and taking it out would lower your loan health. Use another stablecoin, or turn on collateral mode below.` }
     if (collateralMode && (Number(minHealth) < healthFloor || !minHealth)) return { words: `Set the lowest health a withdrawal may leave: at least ${healthFloor.toFixed(2)}${guardTarget !== null ? ' (your Loan Guard target plus 0.20)' : ''}.` }
@@ -256,6 +260,7 @@ export function YieldBuilder({ initialChain, initialAccount, demo }: { initialCh
             {blocker ? <p className={styles.blocker} role="status">{blocker.words}{blocker.action ? <> <button type="button" className={styles.link} onClick={blocker.action.run}>{blocker.action.label}</button></> : null}</p>
               : <p className={styles.fine}>{promptWords(who.pass, 3, `the ${sym} allowance, the v${sym} allowance, then the sweep`)} The wallet pays the network fee in {chainId === 97 ? 'tBNB' : 'BNB'}.</p>}
             {grant.preError ? <p className={styles.error} role="alert">{grant.preError}</p> : null}
+            <p className={styles.fine} role="note">{beta.note}</p>
           </div>
         </aside>
       </div>
@@ -265,7 +270,7 @@ export function YieldBuilder({ initialChain, initialAccount, demo }: { initialCh
           <button type="button" className={styles.primary} disabled={Boolean(blocker) || grant.checking} onClick={() => void start()}>Grant a charter</button>
         </div>
       ) : null}
-      <Seal open={grant.grant !== null} phase={grant.phase} lines={lines} steps={grant.steps}
+      <Seal risks={risksFor('yield')} open={grant.grant !== null} phase={grant.phase} lines={lines} steps={grant.steps}
         wallet={{ pass: who.pass, words: who.pass ? 'One touch signs all three steps.' : 'Your wallet opens with the two allowances and the sweep, in that order.' }}
         primary={grant.phase === 'sealed' || grant.phase === 'signing' ? null : grant.phase === 'failed' ? 'Try again' : who.pass ? 'Seal with your fingerprint' : 'Open your wallet'}
         onPrimary={() => void grant.sign()} onClose={grant.close} error={grant.error} note={grant.note}

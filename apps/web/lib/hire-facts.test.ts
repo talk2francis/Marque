@@ -40,3 +40,10 @@ describe('hire facts', () => {
     expect(factLines(f).registered).toContain('#9 on BSC testnet')
   })
 })
+
+describe('hire facts dates', () => {
+  it('normalises a Postgres timestamp to ISO', () => {
+    const f = hireFacts({ ...base!, standing: { pulled: null, checked: null, warranted: { at: '2026-11-28 22:48:28.111576+01', testId: 'MCS-REB-1', onMainnet: false } } }, 56, '1')
+    expect(f.tested.at).toBe('2026-11-28T21:48:28.111Z')
+  })
+})

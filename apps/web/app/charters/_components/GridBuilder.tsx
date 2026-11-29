@@ -18,6 +18,8 @@ import { checkStartingFunds, gridStartingFunds } from '../../../lib/charter-fund
 import { Seal } from './Seal'
 import { useGrantSteps } from './useGrantSteps'
 import styles from './builder.module.css'
+import { useBetaLimits } from './useBetaLimits'
+import { risksFor } from '../../../lib/charter-risks'
 
 /**
  * Grid Band builder (11_EXPERIENCE): the price ladder. Buys a fixed order at each level as the price falls and sells
@@ -87,9 +89,11 @@ export function GridBuilder({ initialChain, initialAccount, demo }: { initialCha
   const factory = V2[chainId].gridFactory
   const minOrder = chainId === 56 ? 5 : 1
 
+  const beta = useBetaLimits('grid', chainId, who.isOwner ? account : null, Number(buyCapU) / 1e18)
   const blocker = (() => {
     if (load !== 'ok' || quote?.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Read your wallet successfully before granting.' }
     if (!factory) return { words: `Grid Band is not on ${CHAIN_NAME[chainId]} yet.` }
+    if (beta.refusal && who.isOwner) return { words: beta.refusal }
     if (!pool || !plan || price === null) return { words: pool && pool.twapTick300 === null ? 'This pool has no 5-minute history to read yet.' : 'Reading the pool.' }
     if (Number(order) < minOrder) return { words: `Use an order of at least ${minOrder} ${pool.quoteSymbol}: below that, the caller's gas outweighs the trade.` }
     if (buyCapU < orderU) return { words: 'The buy limit must cover at least one order.' }
@@ -238,6 +242,7 @@ export function GridBuilder({ initialChain, initialAccount, demo }: { initialCha
             {blocker ? <p className={styles.blocker} role="status">{blocker.words}{blocker.action ? <> <button type="button" className={styles.link} onClick={blocker.action.run}>{blocker.action.label}</button></> : null}</p>
               : <p className={styles.fine}>{promptWords(who.pass, wrapNeed > 0n ? 4 : 3, `${wrapNeed > 0n ? 'the wrap, ' : ''}the two allowances, then the grid`)}</p>}
             {grant.preError ? <p className={styles.error} role="alert">{grant.preError}</p> : null}
+            <p className={styles.fine} role="note">{beta.note}</p>
           </div>
         </aside>
       </div>
@@ -247,7 +252,7 @@ export function GridBuilder({ initialChain, initialAccount, demo }: { initialCha
           <button type="button" className={styles.primary} disabled={Boolean(blocker) || grant.checking} onClick={() => void start()}>Grant a charter</button>
         </div>
       ) : null}
-      <Seal open={grant.grant !== null} phase={grant.phase} lines={lines} steps={grant.steps}
+      <Seal risks={risksFor('grid')} open={grant.grant !== null} phase={grant.phase} lines={lines} steps={grant.steps}
         wallet={{ pass: who.pass, words: who.pass ? 'One touch signs every step.' : 'Your wallet opens with each step in order. Trades go straight from and to your wallet.' }}
         primary={grant.phase === 'sealed' || grant.phase === 'signing' ? null : grant.phase === 'failed' ? 'Try again' : who.pass ? 'Seal with your fingerprint' : 'Open your wallet'}
         onPrimary={() => void grant.sign()} onClose={grant.close} error={grant.error} note={grant.note}

@@ -43,7 +43,7 @@ function Typed({ text, reduced }: { text: string; reduced: boolean }) {
 const STEP_WORDS: Record<StepState, string> = { waiting: 'Next', signing: 'Waiting for your signature', pending: 'Confirming on chain', done: 'Confirmed', failed: 'Did not complete' }
 
 export function Seal({
-  open, phase, lines, steps, wallet, primary, onPrimary, onClose, error, note, explorerTx, done,
+  open, phase, lines, steps, wallet, primary, onPrimary, onClose, error, note, explorerTx, done, risks,
 }: {
   open: boolean
   phase: SealPhase
@@ -60,12 +60,17 @@ export function Seal({
   note: string | null
   explorerTx: (hash: string) => string
   done: { href: string; label: string } | null
+  /** 02.1: what can go wrong with this kind. The owner ticks a box before the wallet opens. */
+  risks?: readonly string[]
 }) {
   const reduced = useReducedMotion()
   const doc = useRef<HTMLDivElement>(null)
   const signing = phase === 'signing'
   useFocusTrap(doc, open, () => { if (!signing) onClose() })
   const [composed, setComposed] = useState(false)
+  const [understood, setUnderstood] = useState(false)
+  useEffect(() => { if (!open) setUnderstood(false) }, [open])
+  const mustAck = Boolean(risks?.length) && phase === 'review' && !understood
   useEffect(() => {
     if (!open) { setComposed(false); return }
     const t = setTimeout(() => setComposed(true), reduced ? 0 : 260)
@@ -109,6 +114,19 @@ export function Seal({
           <span className={styles.markText}>{pressed ? 'Granted' : signing ? 'Writing to the chain' : phase === 'failed' ? 'Not granted yet' : 'Not yet signed'}</span>
         </div>
 
+        {risks?.length && (phase === 'review' || phase === 'failed') ? (
+          <section className={styles.risks} aria-labelledby="seal-risks">
+            <h3 id="seal-risks" className={styles.risksTitle}>What can go wrong</h3>
+            <ul>{risks.map((r) => <li key={r}>{r}</li>)}</ul>
+            {phase === 'review' ? (
+              <label className={styles.ack}>
+                <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+                <span>I have read what can go wrong, and I accept that this Charter can lose the amounts I allow.</span>
+              </label>
+            ) : null}
+          </section>
+        ) : null}
+
         {phase === 'review' ? (
           <p className={styles.wallet}>{wallet.pass ? <Fingerprint className={styles.print} aria-hidden="true" /> : null}<span>{wallet.words}</span></p>
         ) : null}
@@ -117,7 +135,7 @@ export function Seal({
 
         <div className={styles.actions}>
           {done ? <a className={styles.primary} href={done.href} data-autofocus="">{done.label}</a> : null}
-          {primary ? <button type="button" className={styles.primary} onClick={onPrimary} disabled={signing} data-autofocus="">{primary}</button> : null}
+          {primary ? <button type="button" className={styles.primary} onClick={onPrimary} disabled={signing || mustAck} data-autofocus="">{mustAck ? 'Tick the box above to continue' : primary}</button> : null}
           {phase !== 'signing' && !done ? <button type="button" className={styles.secondary} onClick={onClose}>{phase === 'failed' ? 'Close' : 'Not now'}</button> : null}
         </div>
       </div>
