@@ -422,7 +422,7 @@ export default async function StatusPage() {
           </table>
           {keeper && Object.entries(keeper.chains).map(([c, k]) => (
             <p key={c} className={styles.note}>
-              Keeper <span className="mono">{keeper.keeper}</span> on chain {c}: {k.submittedBound} delivered Marque jobs in their review window, {k.due} due to settle,{' '}
+              Keeper <span className="mono">{keeper.keeper}</span> on chain {c}: {k.submittedBound} delivered or disputed Marque jobs not settled yet, {k.due} due to settle,{' '}
               {keeper.settlesLastHour} settled in the last hour (cap {keeper.capPerHour}); balance {k.balanceBnb ?? 'unreadable'} BNB, alarm below {k.floorBnb}. Last run {keeper.at}.
             </p>
           ))}

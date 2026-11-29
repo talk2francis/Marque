@@ -92,7 +92,7 @@ export function cancelCall(chainId: ChainId, jobId: bigint): Call {
 export function claimRefundCall(chainId: ChainId, jobId: bigint): Call {
   const n = network(chainId)
   return { step: 'claimRefund', chainId, to: n.commerce, abi: agenticCommerceAbi as unknown as Abi, functionName: 'claimRefund', args: [jobId],
-    label: 'Reclaim your payment', detail: 'Returns the escrowed payment to your wallet because the agent did not deliver in time.' }
+    label: 'Reclaim your payment', detail: 'Returns the escrowed payment to your wallet now that the job has expired.' }
 }
 
 export function disputeCall(chainId: ChainId, jobId: bigint, reason?: `0x${string}`): Call {

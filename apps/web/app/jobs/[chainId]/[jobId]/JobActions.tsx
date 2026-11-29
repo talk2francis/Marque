@@ -168,7 +168,7 @@ export function JobActions(p: JobActionProps) {
 
       {isClient && refundable ? (
         <div className="ja-row">
-          <Button variant="primary" loading={busy === 'refund'} disabled={busy !== null} onClick={() => one('refund', claimRefundCall(p.chainId, BigInt(p.jobId)), { title: 'Payment reclaimed', body: `${p.priceLabel ?? 'Your payment'} is back in your wallet.` })}>Reclaim {p.priceLabel ?? 'your payment'}</Button>
+          <Button variant="primary" loading={busy === 'refund'} disabled={busy !== null} onClick={() => one('refund', claimRefundCall(p.chainId, BigInt(p.jobId)), { title: 'Payment reclaimed', body: `${p.priceLabel ?? 'Your payment'} is back in your wallet.` })}>Refund {p.priceLabel ?? 'your payment'}</Button>
         </div>
       ) : null}
       {p.state === 'DISPUTED' && p.refundFrom ? (

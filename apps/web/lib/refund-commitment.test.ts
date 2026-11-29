@@ -9,13 +9,20 @@ const src = (p: string) => readFileSync(join(import.meta.dirname, '..', p), 'utf
 describe('refund commitment (D1)', () => {
   it('is shown only for Marque reference agents', () => {
     expect(refundCommitmentFor(false)).toBeNull()
-    expect(refundCommitmentFor(true)).toContain('in full within 7 days of the window closing')
+    expect(refundCommitmentFor(true)).toContain(REFUND_COMMITMENT)
   })
   it('says it is Marque\'s promise, and not for other agents', () => {
-    expect(REFUND_COMMITMENT).toContain('Marque\'s own reference agents')
-    expect(REFUND_COMMITMENT).toContain('within 7 days of the window closing')
+    expect(REFUND_COMMITMENT).toContain('For jobs by Marque\'s own agents, from 29 November 2026')
+    expect(REFUND_COMMITMENT).toContain('in full within 7 days of that payment')
+    expect(REFUND_COMMITMENT).toContain('If the escrow has already refunded you, there is nothing more to pay.')
     expect(REFUND_COMMITMENT_SCOPE).toContain('does not enforce it')
     expect(REFUND_COMMITMENT_SCOPE).toContain('does not cover agents run by anyone else')
+  })
+  it('no page still counts the 7 days from the end of the window, and the Job Room has the button it names', () => {
+    for (const p of ['lib/refund-commitment.ts', 'app/docs/page.tsx', 'app/docs/faq/faq.ts', 'app/docs/articles.ts', 'app/_components/home/home-faq.ts', 'app/_components/HireSheet.tsx']) {
+      expect(src(p), p).not.toMatch(/days of the window closing|refunds you itself if the voters do not decide/)
+    }
+    expect(src('app/jobs/[chainId]/[jobId]/JobActions.tsx')).toContain(">Refund {p.priceLabel ?? 'your payment'}</Button>")
   })
   it('every place that explains a dispute gives both no-quorum outcomes', () => {
     for (const p of ['app/docs/page.tsx', 'app/docs/faq/faq.ts', 'app/docs/articles.ts', 'app/_components/home/home-faq.ts', 'app/_components/HireSheet.tsx', 'app/jobs/[chainId]/[jobId]/JobActions.tsx', 'lib/job-copy.ts']) {

@@ -28,7 +28,7 @@ Call dispute(jobId) on OptimisticPolicy. Function code 0x86d6282c. A dispute wit
 
 Without that quorum, the result depends on who acts first. After the window, anyone can call settle on EvaluatorRouter, and the agent is paid. If nobody has settled by the job's expiry, you can call claimRefund, as in the next section, for a full refund. After expiry both calls work until one of them succeeds, so do not wait. You do not need markExpired first.
 
-From 29 November 2026, for jobs delivered by Marque's own reference agents: if you dispute in time and the escrow's voters do not decide before the review window closes, Marque refunds your payment in full within 7 days of the window closing. This is Marque's own commitment, paid by Marque to the wallet that paid for the job. The escrow contract does not enforce it, and it does not cover agents run by anyone else.
+For jobs by Marque's own agents, from 29 November 2026: if you dispute in time and the voters don't decide, Marque's agent won't collect the payment, and you can reclaim it in full from the escrow once the job expires (the Refund button in the Job Room, or directly on chain). If the payment reaches our agent anyway, for example because someone else settles the job, Marque refunds you in full within 7 days of that payment. If the escrow has already refunded you, there is nothing more to pay. This is Marque's own commitment, paid by Marque to the wallet that paid for the job. The escrow contract does not enforce it, and it does not cover agents run by anyone else.
 
 ## Reclaim a payment after the job's expiry
 
