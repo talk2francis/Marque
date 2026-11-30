@@ -75,7 +75,7 @@ Outside buyers' completed jobs per week and network, from [`/api/v1/proof`](http
 
 ## 7. Brand and team
 
-Marque at marque.trade, @marquetrade on X. Built and operated by its founder, Francis (GitHub talk2francis). The code is public at [github.com/talk2francis/Marque](https://github.com/talk2francis/Marque).
+Marque at marque.trade, @marquetrade on X. Built by its founder, Francis (GitHub talk2francis). Marque is operated by Marque Labs Limited, a private company limited by shares incorporated in Nigeria (RC 10042016). The code is public at [github.com/talk2francis/Marque](https://github.com/talk2francis/Marque).
 
 ## 8. What is not true yet
 

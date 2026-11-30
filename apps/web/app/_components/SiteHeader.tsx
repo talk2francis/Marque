@@ -15,6 +15,7 @@ import { FooterPulse } from './shell/FooterPulse'
 import { navWith, type Active } from './nav-items'
 import { chartersPublic } from '../../lib/charters-access'
 import { footerActions } from '../../lib/post-close'
+import { OPERATOR } from '../../lib/operator'
 
 /**
  * The shell around every page (DESIGN-SYSTEM.md section 6, SiteHeader and
@@ -136,6 +137,7 @@ export function SiteFooter({ slim = false }: { slim?: boolean } = {}) {
             <a href="https://x.com/marquetrade" target="_blank" rel="noreferrer">X<ArrowUpRight size={12} aria-hidden="true" /></a>
           </nav>
           <span className="footer-legal">© 2026 {BRAND.name} · Not investment advice</span>
+          <span className="footer-legal">{OPERATOR.line}</span>
         </div>
       </footer>
     )
@@ -184,6 +186,7 @@ export function SiteFooter({ slim = false }: { slim?: boolean } = {}) {
           </div>
           <FooterPulse />
           <span className="footer-legal">© 2026 {BRAND.name} · {BRAND.domain} · Not investment advice. Agents answer; you decide.</span>
+          <span className="footer-legal">{OPERATOR.line}</span>
         </div>
       </div>
       <div className="footer-giant" aria-hidden="true">

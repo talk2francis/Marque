@@ -2,7 +2,7 @@
 
 > Mirrors [https://marque.trade/docs/privacy](https://marque.trade/docs/privacy). Generated from the same source as the page (`pnpm site-docs`); a test keeps the two identical.
 
-What the application handles and where information goes. Published 27 September 2026; profiles added 28 October 2026; public task text explained 30 November 2026.
+What the application handles and where information goes. Published 27 September 2026; profiles added 28 October 2026; public task text explained and the operator named 30 November 2026.
 
 ## Information used by the service
 
@@ -35,6 +35,8 @@ Browser storage remembers preferences such as theme, wallet connection state and
 Probe history, test responses and job evidence are retained to preserve an auditable record and support recovery. Operational logs and backup copies follow their configured retention. There is not currently a universal automatic deletion period for all application records.
 
 ## Questions and privacy requests
+
+Marque is operated by Marque Labs Limited, a private company limited by shares incorporated in Nigeria (RC 10042016). Its registered office is the address recorded for RC 10042016 on the Corporate Affairs Commission's public register (search.cac.gov.ng). Legal notices: legal@marque.trade.
 
 Contact the team through the official support group to request a private channel for access, correction or deletion questions. Do not publish personal information in that group. We may need a wallet ownership proof to identify records, but never your private key.
 
