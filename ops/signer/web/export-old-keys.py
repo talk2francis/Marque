@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Run on the web server:   python3 -I export-old-keys.py LIST SIGNING_HOST_SSH_PUBLIC_KEY OUTPUT
+"""Run on the web server:   python3 -I export-old-keys.py LIST RECIPIENT_FILE OUTPUT
 
-Encrypts the listed old keys so that only the signing host can open them. LIST has one "name folder" per line. From each
-folder it takes the one password line and the one encrypted keystore, and nothing else. The data goes straight from
-memory to age: no unencrypted copy is saved, and nothing secret is printed or passed as an argument.
+Encrypts the listed old keys to the age key of the signing host's old-key store. That key is used for nothing else.
+RECIPIENT_FILE holds its public half (age1...). LIST has one "name folder" per line. From each folder it takes the one
+password line and the one encrypted keystore, and nothing else. "charters-session-master FILE" takes only that one
+setting from FILE. The data goes straight from memory to age: no unencrypted copy is saved, and nothing secret is
+printed or passed as an argument.
 """
 import io, json, os, re, subprocess, sys, tarfile
 
 def stop(m):
     print(f'FAIL: {m}'); sys.exit(1)
 
-if len(sys.argv) != 4: stop('usage: export-old-keys.py LIST PUBLIC_KEY OUTPUT')
+if len(sys.argv) != 4: stop('usage: export-old-keys.py LIST RECIPIENT_FILE OUTPUT')
 listing, recipient, out = sys.argv[1:]
 if os.path.exists(out): stop(f'{out} already exists')
 pub = open(recipient).read().strip()
-if not re.fullmatch(r'ssh-ed25519 [A-Za-z0-9+/=]+( .*)?', pub): stop('the public key is not one ssh-ed25519 key')
+if not re.fullmatch(r'age1[02-9ac-hj-np-z]{58}', pub): stop('the recipient is not one age public key')
 os.umask(0o077)
 files, names = [], []
 for line in open(listing):
@@ -23,6 +25,12 @@ for line in open(listing):
     m = re.fullmatch(r'([a-z][a-z0-9-]{1,40}) (/\S+)', line)
     if not m or m[1] in names: stop('the list has a bad or repeated line')
     name, d = m[1], m[2]
+    if name == 'charters-session-master':
+        hits = re.findall(r'^CHARTERS_SESSION_MASTER=(0x[0-9a-fA-F]{64})$', open(d).read(), re.M)
+        if len(hits) != 1: stop('expected exactly one Charter session master')
+        names.append(name); files.append((f'{name}/secret', (hits[0] + '\n').encode()))
+        print(f'  {name} secret')
+        continue
     env = [l for l in open(f'{d}/.env.local').read().splitlines() if re.match(r'WALLET_PASSWORD=.+', l)]
     if len(env) != 1: stop(f'{name}: expected exactly one password line')
     ks = [f for f in os.listdir(f'{d}/wallets') if f.endswith('.json')]

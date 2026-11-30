@@ -1,0 +1,4 @@
+# Copy to old-keys.expected beside setup.sh. One "name address" line for each old key; only public addresses.
+# The Charter session master is not a wallet, so its line is "charters-session-master secret".
+keel 0x0000000000000000000000000000000000000000
+charters-session-master secret

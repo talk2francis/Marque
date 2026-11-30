@@ -20,7 +20,7 @@ else
   R="$(find /root -maxdepth 1 -name 'signer-check-*.txt' -mmin -60 | sort | tail -1)"
   [ -n "$R" ] && [ "$(tail -1 "$R")" = "ALL CHECKS PASSED" ] || die "run check.sh first: its newest report must say ALL CHECKS PASSED and be less than an hour old"
 fi
-for f in approved-commit backup-recipient network.conf keeper.env; do [ -s "$HERE/$f" ] || die "$f is missing from this folder"; done
+for f in approved-commit backup-recipient network.conf keeper.env old-keys.expected; do [ -s "$HERE/$f" ] || die "$f is missing from this folder"; done
 grep -qE '^[0-9a-f]{40}$' "$HERE/approved-commit" || die "approved-commit is not a full commit ID"
 grep -qE '^age1[02-9ac-hj-np-z]{58}$' "$HERE/backup-recipient" || die "backup-recipient is not an age public key"
 
@@ -66,6 +66,8 @@ install -m 644 -o root -g root "$HERE/lib.sh" "$OPT/admin/lib.sh"
 install -m 755 -o root -g root "$HERE"/bin/marque-signer-* /usr/local/sbin/
 install -m 755 -o root -g root "$HERE/login-alert.sh" "$HERE/run-seller.sh" "$HERE/run-worker.sh" "$OPT/admin/"
 grep -qE '^DATABASE_URL=postgres://signer_keeper:[A-Za-z0-9_-]{40,}@10\.77\.0\.1:5433/[a-z_]+$' "$HERE/keeper.env" && [ "$(grep -c . "$HERE/keeper.env")" = 1 ] || die "keeper.env must hold only the keeper's database address"
+grep -vE '^\s*(#|$)' "$HERE/old-keys.expected" | grep -qvE '^([a-z][a-z0-9-]{1,40} 0x[0-9a-fA-F]{40}|charters-session-master secret)$' && die "old-keys.expected has a line that is not valid"
+install -m 644 -o root -g root "$HERE/old-keys.expected" "$ETC/old-keys.expected"
 install -m 600 -o root -g root "$HERE/keeper.env" "$ETC/keeper.env"
 [ -e "$ETC/common.env" ] || install -m 600 -o root -g root /dev/null "$ETC/common.env"
 chown root:root "$ETC/common.env"; chmod 600 "$ETC/common.env"
@@ -74,6 +76,10 @@ step "Creating one user for each service, one for builds, and the operator"
 mkdir -p "$VAR/keys" "$VAR/work" "$VAR/home"; chown root:root "$VAR" "$VAR/keys" "$VAR/work" "$VAR/home"; chmod 711 "$VAR" "$VAR/keys" "$VAR/work" "$VAR/home"
 add_user() { id "$1" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir "$VAR/home/$1" --shell /usr/sbin/nologin "$1"; install -d -m 700 -o "$1" -g "$1" "$VAR/home/$1"; }
 while read -r u; do add_user "$u"; done < <(services 2 | sort -u)
+# The store for old keys. No service runs as this user. Its age key opens the old keys and is used for nothing else.
+add_user signer-retiring; install -d -m 700 -o signer-retiring -g signer-retiring "$VAR/retiring"
+if [ ! -e "$VAR/retiring/age.key" ]; then as_user signer-retiring sh -c 'umask 377; age-keygen -o "$1" 2>/dev/null' _ "$VAR/retiring/age.key"; fi
+[ "$(stat -c '%U %a' "$VAR/retiring/age.key")" = "signer-retiring 400" ] || die "the old-key store's key has the wrong owner or mode"
 add_user signer-builder; install -d -m 700 -o signer-builder -g signer-builder "$VAR/build"
 # Ubuntu already has a system group named "operator", so this user gets a group of its own instead.
 getent group signer-operator >/dev/null || groupadd signer-operator
@@ -271,7 +277,9 @@ P="$(mktemp -d /var/lib/marque-signer/keys/.probe.XXXXXX)"; echo test > "$P/file
 O() { setpriv --reuid=operator --regid=signer-operator --init-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/operator "$@" </dev/null >/dev/null 2>&1; }
 fails=0; must_fail() { if O "$@"; then echo "  FAIL  the operator could run: $*"; fails=1; fi; }
 [ "$(as_user signer-keel cat "$P/file")" = test ] || { echo "  FAIL  the probe file is not readable by its own user"; fails=1; }
-must_fail cat "$P/file"; must_fail ls "$VAR/keys"
+must_fail cat "$P/file"; must_fail ls "$VAR/keys"; must_fail cat "$VAR/retiring/age.key"
+while read -r u; do as_user "$u" cat "$VAR/retiring/age.key" >/dev/null 2>&1 && { echo "  FAIL  $u could read the old-key store"; fails=1; }; done < <({ services 2; echo signer-builder; } | sort -u)
+[ "$(as_user signer-retiring head -c 1 "$VAR/retiring/age.key")" = "#" ] || { echo "  FAIL  signer-retiring cannot read its own key"; fails=1; }
 while read -r k; do must_fail ls "$VAR/keys/$k"; done < <(services 6 | sort -u)
 must_fail cat "$ETC/common.env"; must_fail touch "$ETC/approved-commit"; must_fail touch "$OPT/current/ops/signer/keygen.mjs"; must_fail touch /usr/local/sbin/marque-signer-ctl
 C=/usr/local/sbin/marque-signer
@@ -290,4 +298,5 @@ rm -f -- "$P/file"; rmdir "$P"
 [ "${MARQUE_SIGNER_TEST:-}" = 1 ] || touch "$ETC/setup-complete"
 trap - ERR
 echo "This server's public link key (safe to share): $(wg pubkey < /etc/wireguard/wg-marque.key)"
+echo "Public key for encrypting the old keys (safe to share): $(as_user signer-retiring age-keygen -y "$VAR/retiring/age.key")"
 echo "PASS: setup is finished. No signing key was made and no seller was started."
