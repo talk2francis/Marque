@@ -1,0 +1,42 @@
+#!/bin/bash -p
+# Installs exactly the commit that root wrote in /etc/marque-signer/approved-commit. Takes no options and restarts nothing.
+# Downloads and builds run as "signer-builder", which can read no key. Root only copies the finished files.
+set -euo pipefail
+. /opt/marque-signer/admin/lib.sh
+[ $# = 0 ] || die "this command takes no options"
+exec 9>"$ETC/.update.lock"; flock -n 9 || die "another update is in progress"
+F="$ETC/approved-commit"
+[ "$(stat -c '%U %a' "$F" 2>/dev/null)" = "root 644" ] || die "$F is missing, or not owned by root with mode 644"
+SHA="$(tr -d '[:space:]' < "$F")"; [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "the approved commit is not a full 40-character ID"
+REL="$OPT/releases/$SHA"
+if [ -d "$REL" ]; then
+  [ "$(cat "$REL/.complete" 2>/dev/null)" = "$SHA" ] || die "$REL is incomplete; remove it by hand and try again"
+else
+  B="$VAR/build"; W="$B/$SHA"
+  [ "$(stat -c '%U %a' "$B")" = "signer-builder 700" ] || die "the build folder has the wrong owner or mode"
+  [ ! -e "$W" ] || die "$W is left over from an earlier run; remove it by hand and try again"
+  b() { as_user signer-builder "$@"; }
+  echo "Downloading the repository"
+  b git -c core.hooksPath=/dev/null clone -q --no-checkout https://github.com/talk2francis/Marque.git "$W" || die "the download failed"
+  b git -C "$W" cat-file -e "$SHA^{commit}" 2>/dev/null || die "the approved commit is not in the repository"
+  b git -C "$W" merge-base --is-ancestor "$SHA" origin/main || die "the approved commit is not on main"
+  b git -C "$W" -c core.hooksPath=/dev/null checkout -q --detach "$SHA"
+  [ "$(b git -C "$W" rev-parse HEAD)" = "$SHA" ] || die "the wrong commit was checked out"
+  echo "Installing the locked packages (their install scripts are off)"
+  ( cd "$W" && b "$NODE" "$OPT/pnpm/bin/pnpm.cjs" install --frozen-lockfile --ignore-scripts --store-dir "$B/store" --package-import-method copy --reporter=silent ) || die "the locked install failed"
+  [ -z "$(b git -C "$W" status --porcelain --untracked-files=no)" ] || die "the checked-out files changed during the install"
+  # Links may point only inside the build, so the copy cannot lead a service to a file someone else controls.
+  while IFS= read -r -d '' l; do t="$(readlink -m "$l")"; case "$t" in "$W"/*) ;; *) die "a link points outside the build: ${l#"$W"/}" ;; esac; done < <(find "$W" -type l -print0)
+  [ -z "$(find "$W" ! -type f ! -type d ! -type l -print -quit)" ] || die "the build holds a special file"
+  N="$OPT/releases/.new-$SHA"; [ ! -e "$N" ] || die "$N is left over from an earlier run; remove it by hand and try again"
+  mkdir -m 755 "$N"; cp -R --no-dereference --preserve=links,timestamps "$W/." "$N/"
+  chown -hR root:root "$N"; find "$N" -type d -exec chmod 755 {} +; find "$N" -type f -exec chmod u=rw,go=r,a-st {} +
+  # Keep only the programs that must run executable: the bundled esbuild that tsx uses.
+  find "$N/node_modules" -type f -path '*/@esbuild/linux-x64/bin/esbuild' -exec chmod 755 {} +
+  # Absolute links made during the build would still point at the build folder: refuse them.
+  while IFS= read -r -d '' l; do case "$(readlink "$l")" in /*) die "a link is absolute: ${l#"$N"/}" ;; esac; done < <(find "$N" -type l -print0)
+  echo "$SHA" > "$N/.complete"; mv "$N" "$REL"
+fi
+ln -sfn "$REL" "$OPT/.current.new"; mv -T "$OPT/.current.new" "$OPT/current"
+[ "$(readlink -f "$OPT/current")" = "$REL" ] || die "the new version was not switched on"
+echo "PASS: version $SHA is installed. Running services keep the old version until they are restarted."

@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Sets up the signing host. Run as root, only after check.sh has passed:   bash setup.sh
+# It makes no keys and starts no services. It can be run again safely.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/lib.sh"
+trap 'echo "FAIL: setup stopped at line $LINENO. Nothing was started and no key was made."' ERR
+NODE_V=v22.23.2; NODE_SHA=d60acfe00a2932254bb0ad20e01b0d74397a0875595de719654b214f4b03f307
+PNPM_V=9.15.9;   PNPM_SHA=cf86a7ad764406395d4286a6d09d730711720acc6d93e9dce9ac7ac4dc4a28a7
+step() { echo "- $*"; }
+
+# 1. The check must have passed in the last hour. MARQUE_SIGNER_TEST=1 is only for a server that will never hold real keys.
+if [ "${MARQUE_SIGNER_TEST:-}" != 1 ]; then
+  R="$(find /root -maxdepth 1 -name 'signer-check-*.txt' -mmin -60 | sort | tail -1)"
+  [ -n "$R" ] && [ "$(tail -1 "$R")" = "ALL CHECKS PASSED" ] || die "run check.sh first: its newest report must say ALL CHECKS PASSED and be less than an hour old"
+fi
+for f in approved-commit backup-recipient; do [ -s "$HERE/$f" ] || die "$f is missing from this folder"; done
+grep -qE '^[0-9a-f]{40}$' "$HERE/approved-commit" || die "approved-commit is not a full commit ID"
+grep -qE '^age1[02-9ac-hj-np-z]{58}$' "$HERE/backup-recipient" || die "backup-recipient is not an age public key"
+
+step "Turning off the provider's boot tool, which can turn SSH password logins back on"
+[ -s /etc/netplan/50-cloud-init.yaml ] || die "the saved network settings are missing"
+touch /etc/cloud/cloud-init.disabled
+step "Removing the image user's sudo rule"
+rm -f /etc/sudoers.d/90-cloud-init-users; visudo -cq
+
+step "Installing system packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq </dev/null >/dev/null
+apt-get install -y -qq --no-install-recommends age git ca-certificates curl xz-utils wireguard-tools sudo </dev/null >/dev/null
+
+step "Installing Node and pnpm (each download must match its saved SHA-256)"
+mkdir -p "$OPT/releases" "$OPT/admin" "$ETC"; chmod 755 "$OPT" "$OPT/releases" "$OPT/admin" "$ETC"
+T="$(mktemp -d)"
+if [ ! -x "$NODE" ] || [ "$("$NODE" --version)" != "$NODE_V" ]; then
+  curl -fsS --proto '=https' -o "$T/node.tar.xz" "https://nodejs.org/dist/$NODE_V/node-$NODE_V-linux-x64.tar.xz"
+  echo "$NODE_SHA  $T/node.tar.xz" | sha256sum -c --quiet
+  mkdir -p "$OPT/node"; tar -xJf "$T/node.tar.xz" -C "$OPT/node" --strip-components=1 --no-same-owner
+fi
+if [ "$(cat "$OPT/pnpm/.version" 2>/dev/null)" != "$PNPM_V" ]; then
+  curl -fsS --proto '=https' -o "$T/pnpm.tgz" "https://registry.npmjs.org/pnpm/-/pnpm-$PNPM_V.tgz"
+  echo "$PNPM_SHA  $T/pnpm.tgz" | sha256sum -c --quiet
+  mkdir -p "$OPT/pnpm"; tar -xzf "$T/pnpm.tgz" -C "$OPT/pnpm" --strip-components=1 --no-same-owner; echo "$PNPM_V" > "$OPT/pnpm/.version"
+fi
+chown -R root:root "$OPT/node" "$OPT/pnpm"; chmod -R go-w "$OPT/node" "$OPT/pnpm"
+rm -f -- "$T/node.tar.xz" "$T/pnpm.tgz"; rmdir "$T"
+
+step "Installing the settings and commands"
+install -m 644 -o root -g root "$HERE/services.conf" "$HERE/approved-commit" "$HERE/backup-recipient" "$ETC/"
+install -m 644 -o root -g root "$HERE/lib.sh" "$OPT/admin/lib.sh"
+install -m 755 -o root -g root "$HERE"/bin/marque-signer-* /usr/local/sbin/
+install -m 755 -o root -g root "$HERE/login-alert.sh" "$OPT/admin/login-alert.sh"
+[ -e "$ETC/common.env" ] || install -m 600 -o root -g root /dev/null "$ETC/common.env"
+chown root:root "$ETC/common.env"; chmod 600 "$ETC/common.env"
+
+step "Creating one user for each service, one for builds, and the operator"
+mkdir -p "$VAR/keys" "$VAR/work" "$VAR/home"; chown root:root "$VAR" "$VAR/keys" "$VAR/work" "$VAR/home"; chmod 711 "$VAR" "$VAR/keys" "$VAR/work" "$VAR/home"
+add_user() { id "$1" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir "$VAR/home/$1" --shell /usr/sbin/nologin "$1"; install -d -m 700 -o "$1" -g "$1" "$VAR/home/$1"; }
+while read -r u; do add_user "$u"; done < <(services 2 | sort -u)
+add_user signer-builder; install -d -m 700 -o signer-builder -g signer-builder "$VAR/build"
+id operator >/dev/null 2>&1 || useradd --create-home --shell /bin/bash operator
+passwd -l operator >/dev/null; chmod 700 /home/operator
+while read -r key user; do install -d -m 700 -o "$user" -g "$user" "$VAR/keys/$key"; done < <(services 6 2 | sort -u)
+while read -r name user; do install -d -m 700 -o "$user" -g "$user" "$VAR/work/$name"; done < <(services 1 2)
+
+step "Writing the operator's sudo rules"
+S="$(mktemp)"
+{ echo '# The operator may run these commands only. Each command checks its own arguments.'
+  echo 'Defaults:operator !requiretty, env_reset, !setenv, use_pty, secure_path="/usr/sbin:/usr/bin:/sbin:/bin"'
+  echo 'operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-keygen "", /usr/local/sbin/marque-signer-update ""'
+  for a in start stop restart status; do for s in all $(services 1); do echo "operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-ctl $a $s"; done; done
+  for s in $(services 1); do echo "operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-logs $s"; done
+} > "$S"
+visudo -cqf "$S"; install -m 440 -o root -g root "$S" /etc/sudoers.d/marque-signer; rm -f -- "$S"; visudo -cq
+
+step "Writing the services (none is enabled or started)"
+while read -r name user port chain key; do
+  if [ "$chain" = 97 ]; then path="/agents/$key/testnet"; else path="/agents/$key"; fi
+  cat > "/etc/systemd/system/marque-signer-$name.service" <<UNIT
+[Unit]
+Description=Marque seller $name
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=$VAR/keys/$key/.env.local
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+User=$user
+Group=$user
+WorkingDirectory=$VAR/work/$name
+Environment=HOME=$VAR/home/$user NODE_ENV=production AGENT_PORT=$port AGENT_BIND_HOST=127.0.0.1
+Environment=MARQUE_AGENT_PUBLIC_URL=https://marque.trade$path ERC8183_AGENT_URL=https://marque.trade$path/erc8183
+Environment=TSX_TSCONFIG_PATH=$OPT/current/agents/$key/tsconfig.json
+EnvironmentFile=$ETC/common.env
+EnvironmentFile=$VAR/keys/$key/.env.local
+ExecStartPre=$NODE $OPT/current/ops/signer/seller-config.mjs $name
+ExecStart=$NODE --import file://$OPT/current/node_modules/tsx/dist/loader.mjs $OPT/current/agents/$key/src/unifiedMain.ts
+Restart=always
+RestartSec=5
+MemoryMax=400M
+TasksMax=128
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=$VAR/work/$name $VAR/home/$user
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @debug @mount
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  chmod 644 "/etc/systemd/system/marque-signer-$name.service"
+done < <(services 1 2 4 5 6)
+systemctl daemon-reload
+
+step "Turning off crash dumps, and adding login alerts"
+mkdir -p /etc/systemd/coredump.conf.d; printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' > /etc/systemd/coredump.conf.d/marque-signer.conf
+printf 'kernel.core_pattern=|/bin/false\nfs.suid_dumpable=0\nkernel.yama.ptrace_scope=2\n' > /etc/sysctl.d/60-marque-signer.conf; sysctl -q -p /etc/sysctl.d/60-marque-signer.conf
+L='session optional pam_exec.so quiet /opt/marque-signer/admin/login-alert.sh'
+grep -qxF "$L" /etc/pam.d/sshd || echo "$L" >> /etc/pam.d/sshd
+sshd -t
+
+step "Installing the approved code"
+/usr/local/sbin/marque-signer-update
+
+step "Testing that the operator is locked out"
+P="$(mktemp -d /var/lib/marque-signer/keys/.probe.XXXXXX)"; echo test > "$P/file"; chown -R signer-keel:signer-keel "$P"; chmod 700 "$P"; chmod 400 "$P/file"
+O() { setpriv --reuid=operator --regid=operator --init-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/operator "$@" </dev/null >/dev/null 2>&1; }
+fails=0; must_fail() { if O "$@"; then echo "  FAIL  the operator could run: $*"; fails=1; fi; }
+[ "$(as_user signer-keel cat "$P/file")" = test ] || { echo "  FAIL  the probe file is not readable by its own user"; fails=1; }
+must_fail cat "$P/file"; must_fail ls "$VAR/keys"
+while read -r k; do must_fail ls "$VAR/keys/$k"; done < <(services 6 | sort -u)
+must_fail cat "$ETC/common.env"; must_fail touch "$ETC/approved-commit"; must_fail touch "$OPT/current/ops/signer/keygen.mjs"; must_fail touch /usr/local/sbin/marque-signer-ctl
+must_fail sudo -n true; must_fail sudo -n bash -c true; must_fail sudo -n -u signer-keel true; must_fail sudo -n systemctl status
+must_fail sudo -n marque-signer-ctl status; must_fail sudo -n marque-signer-ctl start sshd; must_fail sudo -n marque-signer-ctl status keel extra
+must_fail sudo -n marque-signer-logs ../ssh; must_fail sudo -n marque-signer-keygen x; must_fail sudo -n marque-signer-update x; must_fail sudo -n VAR=/tmp marque-signer-ctl status all
+# One service's user must not be able to read another service's key folder.
+as_user signer-bound cat "$P/file" >/dev/null 2>&1 && { echo "  FAIL  one service user could read another's file"; fails=1; }
+O sudo -n -l || { echo "  FAIL  the operator cannot list its own rules"; fails=1; }
+rm -f -- "$P/file"; rmdir "$P"
+[ "$fails" = 0 ] || die "the operator lockout test failed. Do not create keys."
+trap - ERR
+echo "PASS: setup is finished. No key was made and no service was started."
