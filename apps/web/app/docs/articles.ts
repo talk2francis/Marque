@@ -65,6 +65,12 @@ export const articles: Record<string, Article> = {
     title:'What changed, and why.',
     description:'A public record of meaningful product changes. Evidence and limitations travel with each release.',
     sections:[
+      { id: 'wording-corrections', title: '30 November 2026 · Corrections to the whitepaper PDF and the Charter pages', paragraphs: [
+        'The whitepaper PDF still had the old dispute wording after the web version was corrected. Version 5.1 of the PDF now matches the web page. The figures have not changed.',
+        'Several pages sent owners to BscScan\'s write tab to end a Charter, or said the source would be published on BscScan. We do not claim that Charters are verified there. The whitepaper and the Charters guide now point to the steps for calling the contract directly, and the Charter pages no longer make that claim.',
+        'The guide to using Charters without Marque said that ending one and revoking its allowances was the whole exit. It now says that a Yield Sweep owner may also need to redeem vTokens on Venus. Its note about the 27 November exits now separates what the chain shows from what the owner told us.',
+        'The risk list before signing a Charter said the contracts had passed an internal review. It now says the review found issues, some still present in the deployed contracts, and that there has been no independent audit.',
+      ]},
       { id: 'seal-day-mode', title: '30 November 2026 · The Charter review step is readable in Day mode', paragraphs: [
         'In Day mode, some text in the step before you sign a Charter was too dark to read on its dark panel. This included the titles "Seal your charter" and "What can go wrong". The list of risks and the checkbox under it could still be read. Night mode, the default, was not affected. All the text in this step now uses the right colours in both modes. The risks, the limits and what you sign have not changed.',
       ] },
@@ -272,7 +278,7 @@ export const articles: Record<string, Article> = {
   'without-marque': {
     label:'Without Marque',
     title:'Use your job and your Charters without Marque.',
-    description:'Every action that protects your money is a call to a public contract on BNB Chain. If marque.trade is down or gone, you can still dispute, reclaim, end a Charter and revoke an allowance from your own wallet. Written 29 November 2026.',
+    description:'Every action that protects your money is a call to a public contract on BNB Chain. If marque.trade is down or gone, you can still dispute, reclaim, end a Charter and revoke an allowance from your own wallet. Written 29 November 2026; corrected 30 November 2026.',
     sections:[
       {id:'how',title:'How to send a call without any website',paragraphs:[
         'Open the contract on BscScan. If it shows a Write Contract tab, connect your wallet there and call the function named below.',
@@ -297,8 +303,8 @@ export const articles: Record<string, Article> = {
       {id:'charters',title:'End a Charter and take back a position',paragraphs:[
         'Who: the Charter\'s owner. When: at any time. Call end() on your Charter\'s own address. Function code 0xefbe1c1c, no arguments. A Range Keeper sends its PancakeSwap position NFT back to the owner in the same transaction.',
         'After expiry, or once ended, anyone can call release() (0x86d1a69f) on a Range Keeper to send the position NFT to its owner, if it is still held.',
-        'A Charter holds no tokens for you except a Range Keeper\'s position NFT; Loan Guard, Yield Sweep and Grid Band act within allowances you gave them, so ending one and revoking its allowances is the whole exit.',
-        'Proof: on 27 November 2026 a Charter owner ended a Range Keeper and a Yield Sweep this way, from their own wallet with no Marque page or process, and the position NFT came back in the same transaction.',
+        'A Charter holds no tokens for you except a Range Keeper\'s position NFT; Loan Guard, Yield Sweep and Grid Band act within allowances you gave them, so end the Charter and revoke its allowances. If a Yield Sweep has supplied your stablecoin to Venus, your wallet holds the vTokens: redeem them on Venus to get the stablecoin back.',
+        'Proof: on 27 November 2026 a Charter owner ended a Range Keeper and a Yield Sweep this way. The transactions show their wallet calling the contracts directly, and the position NFT came back in the same transaction. The owner says they did not use Marque\'s site.',
       ]},
       {id:'revoke',title:'Revoke an allowance',paragraphs:[
         'Call approve(spender, 0) on the token, where spender is the Charter or contract you approved. Function code 0x095ea7b3. On BscScan most tokens (USDT, USDC, WBNB, Venus vTokens) have a Write Contract tab for this. Money already in escrow is not affected by a revoke.',

@@ -2,7 +2,7 @@
 
 > Mirrors [https://marque.trade/docs/without-marque](https://marque.trade/docs/without-marque). Generated from the same source as the page (`pnpm site-docs`); a test keeps the two identical.
 
-Every action that protects your money is a call to a public contract on BNB Chain. If marque.trade is down or gone, you can still dispute, reclaim, end a Charter and revoke an allowance from your own wallet. Written 29 November 2026.
+Every action that protects your money is a call to a public contract on BNB Chain. If marque.trade is down or gone, you can still dispute, reclaim, end a Charter and revoke an allowance from your own wallet. Written 29 November 2026; corrected 30 November 2026.
 
 ## How to send a call without any website
 
@@ -42,9 +42,9 @@ Who: the Charter's owner. When: at any time. Call end() on your Charter's own ad
 
 After expiry, or once ended, anyone can call release() (0x86d1a69f) on a Range Keeper to send the position NFT to its owner, if it is still held.
 
-A Charter holds no tokens for you except a Range Keeper's position NFT; Loan Guard, Yield Sweep and Grid Band act within allowances you gave them, so ending one and revoking its allowances is the whole exit.
+A Charter holds no tokens for you except a Range Keeper's position NFT; Loan Guard, Yield Sweep and Grid Band act within allowances you gave them, so end the Charter and revoke its allowances. If a Yield Sweep has supplied your stablecoin to Venus, your wallet holds the vTokens: redeem them on Venus to get the stablecoin back.
 
-Proof: on 27 November 2026 a Charter owner ended a Range Keeper and a Yield Sweep this way, from their own wallet with no Marque page or process, and the position NFT came back in the same transaction.
+Proof: on 27 November 2026 a Charter owner ended a Range Keeper and a Yield Sweep this way. The transactions show their wallet calling the contracts directly, and the position NFT came back in the same transaction. The owner says they did not use Marque's site.
 
 ## Revoke an allowance
 
