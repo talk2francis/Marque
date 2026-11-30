@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { ackText, factLines, hireFacts } from './hire-facts'
 
@@ -82,5 +83,13 @@ describe('a spot check is not a pass', () => {
   })
   it('says so when the status could not be read', () => {
     expect(ackText(null, 'A')).toContain('could not be read')
+  })
+})
+
+describe('the hire sheet', () => {
+  // A long task with no spaces widened the sheet, which cut off the warning and confirmation boxes.
+  it('wraps a long task, so the warning is not cut off', () => {
+    const css = readFileSync(new URL('../app/_components/hire/hire.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/\.hs-task \{[^}]*overflow-wrap: anywhere/)
   })
 })

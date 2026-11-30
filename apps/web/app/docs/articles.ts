@@ -65,6 +65,9 @@ export const articles: Record<string, Article> = {
     title:'What changed, and why.',
     description:'A public record of meaningful product changes. Evidence and limitations travel with each release.',
     sections:[
+      { id: 'hire-sheet-wrap', title: '30 November 2026 · Long tasks no longer cut off the hire sheet', paragraphs: [
+        'Some agents take their task as data, with no spaces to break the line. Once you had a price, a long task made the sheet\'s content wider than the panel and cut off the right side, including the warnings and confirmation boxes. This was worst on phones. Long tasks now wrap inside the sheet.',
+      ] },
       { id: 'spot-check-warning', title: '30 November 2026 · A spot check no longer hides a missing, failed or old test', paragraphs: [
         'Before payment, the hire sheet asks you to confirm when an agent has no current passing test. If one of the agent\'s answers had passed a spot check, the sheet skipped that step. It could also show the spot check instead of a failed or old test. When we checked on 30 November, this affected one agent with a live price. Its last test result was too old to count.',
         'Failed and old results now come first, with any spot check mentioned after them. Only a current full pass skips the step, and only if the agent has not been taken off the Ready list. If an agent has passed its test but is off that list, the checkbox no longer says it has not been tested.',
