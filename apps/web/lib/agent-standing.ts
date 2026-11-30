@@ -2,7 +2,7 @@ import 'server-only'
 import { sql } from 'drizzle-orm'
 import { cachedProjection } from '@marque/db'
 import { boundedCommerceRead } from '@marque/commerce/reads'
-import { exclusiveProviderIdentity } from './agent-job-scope'
+import { outsideJobIdentity } from '@marque/commerce/provider-history'
 
 /**
  * The evidence behind an agent's standing (V4.4), for both networks, keyed by ERC-8004 row id. Read by the marketplace
@@ -30,8 +30,7 @@ async function compute(): Promise<Record<string, StandingEvidence>> {
   const jobAgent = sql`coalesce(i.agent_id, a.id)`
   const jobJoin = sql`
     left join hire_intent i on i.id = j.intent_id and i.chain_id = j.chain_id and i.job_id = j.job_id
-    left join agent a on j.intent_id is null and a.chain_id = j.chain_id and lower(a.agent_wallet) = lower(j.provider)
-      and ${exclusiveProviderIdentity(sql`a.id`, sql`a.agent_wallet`, sql`a.chain_id`)}`
+    left join agent a on a.id = case when j.intent_id is null then ${outsideJobIdentity(sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)} end`
   const [lens, checks, undelivered] = await Promise.all([
     boundedCommerceRead(sql`
       select ${jobAgent} as agent_id, l.chain_id, l.job_id, l.block, coalesce(s.block_time, j.updated_at) as at,

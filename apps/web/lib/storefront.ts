@@ -144,8 +144,7 @@ async function computeStorefront(agentId: string, live: Promise<Awaited<ReturnTy
   // a published path or verified canonical submission). Shared provider wallets alone do not identify an agent. Until 28 Oct only Marque's agents had
   // one, so every third-party agent page showed no latest answer.
   let sample: StoreSample | null = null
-  const wallet = s(a['agent_wallet'])
-  const sampleRows = await agentSampleJobs(agentId, chainId, wallet).catch(() => [])
+  const sampleRows = await agentSampleJobs(agentId, chainId).catch(() => [])
   for (const j of sampleRows) {
     const id = String(j['job_id']), hash = s(j['deliverable'])
     const manifest = fp

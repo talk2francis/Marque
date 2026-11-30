@@ -4,7 +4,7 @@ import { cachedProjection } from '@marque/db'
 import { boundedCommerceRead } from '@marque/commerce/reads'
 import { teamWallets } from '@marque/commerce'
 import { buyerFeedbackBinding } from '@marque/commerce/feedback'
-import { exclusiveProviderIdentity } from './agent-job-scope'
+import { outsideJobIdentity } from '@marque/commerce/provider-history'
 
 /**
  * An agent's record as a seller, read from the chain index (DESIGN-SYSTEM.md 8.3 and
@@ -65,7 +65,7 @@ export async function computeTracks(chainId: number): Promise<Record<string, Age
       from r group by tid`),
     boundedCommerceRead(sql`
       -- A Marque hire names the exact identity it hired; a job opened elsewhere counts for
-      -- an indexed identity only if the provider wallet is unique on this network.
+      -- an indexed identity only if the provider wallet is unique on this network, or was its earlier wallet then.
       select coalesce(nullif(split_part(i.agent_id, ':', 3), ''), a.token_id) as tid,
              count(*) filter (where j.funded_raw is not null and j.funded_raw <> '0')::int as funded,
              count(*) filter (where j.state in ('SUBMITTED', 'DISPUTED', 'COMPLETED', 'PAID'))::int as delivered,
@@ -80,8 +80,7 @@ export async function computeTracks(chainId: number): Promise<Record<string, Age
              count(*) filter (where s.block_time is not null and f.block_time is not null)::int as samples
       from commerce_job j
       left join hire_intent i on i.id = j.intent_id and i.chain_id = j.chain_id and i.job_id = j.job_id
-      left join agent a on j.intent_id is null and a.chain_id = j.chain_id and lower(a.agent_wallet) = lower(j.provider)
-        and ${exclusiveProviderIdentity(sql`a.id`, sql`a.agent_wallet`, sql`a.chain_id`)}
+      left join agent a on a.id = case when j.intent_id is null then ${outsideJobIdentity(sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)} end
       left join agent ag on ag.id = coalesce(i.agent_id, a.id)
       left join commerce_event f on f.chain_id = j.chain_id and f.job_id = j.job_id and f.name = 'JobFunded'
       left join commerce_event s on s.chain_id = j.chain_id and s.job_id = j.job_id and s.name = 'JobSubmitted'

@@ -1090,6 +1090,21 @@ export const jobAnswer = pgTable('job_answer', {
   pk: primaryKey({ columns: [t.chainId, t.jobId, t.hash] }),
 }))
 
+/**
+ * FIRST-PARTY OBS. A wallet an ERC-8004 identity was paid through before it moved to a new one. Jobs opened for that
+ * wallet up to until_block (the block the identity moved at) stay on the identity's record; later ones do not.
+ */
+export const agentPreviousWallet = pgTable('agent_previous_wallet', {
+  chainId: integer('chain_id').notNull(),
+  wallet: text('wallet').notNull(),
+  agentId: text('agent_id').notNull(),
+  untilBlock: bigint('until_block', { mode: 'number' }).notNull(),
+  txHash: text('tx_hash').notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.chainId, t.wallet] }),
+}))
+
 /** DERIVED. ERC-8004 feedback (NewFeedback / FeedbackRevoked). */
 export const rating = pgTable('rating', {
   chainId: integer('chain_id').notNull(),

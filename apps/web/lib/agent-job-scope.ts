@@ -1,19 +1,10 @@
 import 'server-only'
-import { sql, type SQL } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
+import { outsideJobIdentity } from '@marque/commerce/provider-history'
 import { boundedCommerceRead } from '@marque/commerce/reads'
 
-/** A provider-only observation cannot distinguish identities sharing one wallet on this network. */
-export function exclusiveProviderIdentity(agentId: SQL, wallet: SQL, chainId: SQL): SQL {
-  return sql`not exists (
-    select 1 from agent sibling
-    where sibling.chain_id = ${chainId}
-      and lower(sibling.agent_wallet) = lower(${wallet})
-      and sibling.id <> ${agentId}
-  )`
-}
-
-/** Exact Marque intents survive wallet rotation. Outside jobs require a unique indexed provider association. */
-export async function agentSampleJobs(agentId: string, chainId: number, wallet: string | null) {
+/** Exact Marque intents survive a change of wallet. Outside jobs belong to the one identity outsideJobIdentity names. */
+export async function agentSampleJobs(agentId: string, chainId: number) {
   const result = await boundedCommerceRead(sql`
     select j.job_id, j.deliverable, j.provider, e.block_time, e.tx_hash
     from commerce_job j
@@ -22,8 +13,7 @@ export async function agentSampleJobs(agentId: string, chainId: number, wallet: 
     where j.chain_id = ${chainId}
       and j.state in ('SUBMITTED', 'DISPUTED', 'COMPLETED', 'PAID') and j.deliverable is not null
       and (i.agent_id = ${agentId} or (
-        j.intent_id is null and lower(j.provider) = lower(${wallet})
-        and ${exclusiveProviderIdentity(sql`${agentId}`, sql`${wallet}`, sql`${chainId}`)}
+        j.intent_id is null and ${outsideJobIdentity(sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)} = ${agentId}
       ))
     order by j.updated_block desc nulls last limit 3`)
   return ((result as { rows?: unknown[] }).rows ?? result) as Array<Record<string, unknown>>

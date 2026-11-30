@@ -18,6 +18,7 @@
     "./catalog": "./src/catalog-client.ts",
     "./routing": "./src/routing-diagnostics.ts",
     "./feedback": "./src/feedback-proof.ts",
+    "./provider-history": "./src/provider-history.ts",
     "./read-only": "./src/read-client.ts",
     "./terms": "./src/terms.ts",
     "./rules": "./src/campaign-rules.ts",
