@@ -20,7 +20,7 @@ else
   R="$(find /root -maxdepth 1 -name 'signer-check-*.txt' -mmin -60 | sort | tail -1)"
   [ -n "$R" ] && [ "$(tail -1 "$R")" = "ALL CHECKS PASSED" ] || die "run check.sh first: its newest report must say ALL CHECKS PASSED and be less than an hour old"
 fi
-for f in approved-commit backup-recipient network.conf; do [ -s "$HERE/$f" ] || die "$f is missing from this folder"; done
+for f in approved-commit backup-recipient network.conf keeper.env; do [ -s "$HERE/$f" ] || die "$f is missing from this folder"; done
 grep -qE '^[0-9a-f]{40}$' "$HERE/approved-commit" || die "approved-commit is not a full commit ID"
 grep -qE '^age1[02-9ac-hj-np-z]{58}$' "$HERE/backup-recipient" || die "backup-recipient is not an age public key"
 
@@ -64,7 +64,9 @@ step "Installing the settings and commands"
 install -m 644 -o root -g root "$HERE/services.conf" "$HERE/approved-commit" "$HERE/backup-recipient" "$ETC/"
 install -m 644 -o root -g root "$HERE/lib.sh" "$OPT/admin/lib.sh"
 install -m 755 -o root -g root "$HERE"/bin/marque-signer-* /usr/local/sbin/
-install -m 755 -o root -g root "$HERE/login-alert.sh" "$HERE/run-seller.sh" "$OPT/admin/"
+install -m 755 -o root -g root "$HERE/login-alert.sh" "$HERE/run-seller.sh" "$HERE/run-worker.sh" "$OPT/admin/"
+grep -qE '^DATABASE_URL=postgres://signer_keeper:[A-Za-z0-9_-]{40,}@10\.77\.0\.1:5433/[a-z_]+$' "$HERE/keeper.env" && [ "$(grep -c . "$HERE/keeper.env")" = 1 ] || die "keeper.env must hold only the keeper's database address"
+install -m 600 -o root -g root "$HERE/keeper.env" "$ETC/keeper.env"
 [ -e "$ETC/common.env" ] || install -m 600 -o root -g root /dev/null "$ETC/common.env"
 chown root:root "$ETC/common.env"; chmod 600 "$ETC/common.env"
 
@@ -91,10 +93,9 @@ S="$(mktemp)"
 } > "$S"
 visudo -cqf "$S"; install -m 440 -o root -g root "$S" /etc/sudoers.d/marque-signer; rm -f -- "$S"; visudo -cq
 
-step "Writing the services (none is enabled or started)"
-while read -r name user port chain key; do
-  if [ "$chain" = 97 ]; then path="/agents/$key/testnet"; else path="/agents/$key"; fi
-  LIMITS="LimitCORE=0
+# The same limits for every service: its own two folders are the only places it can write.
+limits() { local name="$1" user="$2"; cat <<LIM
+LimitCORE=0
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -120,7 +121,44 @@ RemoveIPC=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-SystemCallFilter=~@privileged @resources @debug @mount"
+SystemCallFilter=~@privileged @resources @debug @mount
+LIM
+}
+worker_unit() { local name="$1" user="$2" key="$3" f="/etc/systemd/system/marque-signer-$1.service"
+  cat > "$f" <<UNIT
+[Unit]
+Description=Marque worker $name
+After=network-online.target wg-quick@wg-marque.service
+Wants=network-online.target wg-quick@wg-marque.service
+ConditionPathExists=$VAR/keys/$key/.env.local
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+User=$user
+Group=$user
+WorkingDirectory=$VAR/work/$name
+Environment=HOME=$VAR/home/$user NODE_ENV=production PGPOOL_MAX=2
+Environment=KEEPER_DIR=$VAR/keys/$key KEEPER_CHAINS=56
+EnvironmentFile=$ETC/$name.env
+ExecStart=$OPT/admin/run-worker.sh $name
+Restart=always
+RestartSec=15
+TimeoutStopSec=330
+MemoryMax=700M
+TasksMax=64
+$(limits "$name" "$user")
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  chmod 644 "$f"
+}
+step "Writing the services (none is enabled or started)"
+while read -r name user kind port chain key; do
+  if [ "$kind" = worker ]; then worker_unit "$name" "$user" "$key"; continue; fi
+  if [ "$chain" = 97 ]; then path="/agents/$key/testnet"; else path="/agents/$key"; fi
+  LIMITS="$(limits "$name" "$user")"
   cat > "/etc/systemd/system/marque-signer-$name.service" <<UNIT
 [Unit]
 Description=Marque seller $name
@@ -185,7 +223,7 @@ RandomizedDelaySec=15
 WantedBy=timers.target
 UNIT
   chmod 644 "/etc/systemd/system/marque-signer-$name.service" "/etc/systemd/system/marque-signer-claim-$name".{service,timer}
-done < <(services 1 2 4 5 6)
+done < <(services 1 2 3 4 5 6)
 systemctl daemon-reload
 
 step "Turning off crash dumps, and adding login alerts"
