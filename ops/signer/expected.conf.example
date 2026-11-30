@@ -1,0 +1,21 @@
+# expected.conf: what check.sh compares the server with. Keep the real file private. One "name value" pair per line.
+# Times are UTC in ISO format. check.sh reads this file as data and never runs it.
+host_key SHA256:REPLACE
+first_boot_utc 2026-01-01T00:00:00Z
+# exactly three founder keys (SHA256 fingerprints), and the temporary setup key that must be gone
+founder_key SHA256:REPLACE1
+founder_key SHA256:REPLACE2
+founder_key SHA256:REPLACE3
+agent_key SHA256:REPLACE4
+# one line for each setup-key login, from the agent's own session list
+agent_login 2026-01-01T00:10:00Z
+# logins without a key, only if the founder confirmed each one: "password" (SSH) or "console"
+#confirmed_login password 2026-01-01T00:05:00Z
+#confirmed_login console 2026-01-01T00:04:00Z
+# files that do not belong to a package, with the exact SHA-256 that was reviewed
+#allow_file <sha256> /etc/cron.hourly/example
+allow_groups adm=syslog,ubuntu sudo=ubuntu
+allow_listen tcp 22
+allow_firewall 22/tcp (v6) LIMIT IN Anywhere (v6);22/tcp LIMIT IN Anywhere
+# path patterns that change by themselves, such as package and log state
+#allow_changed /var/lib/apt/*
