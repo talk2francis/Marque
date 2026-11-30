@@ -1,19 +1,17 @@
-// Who operates Marque, for the terms of use and the due diligence response.
-// Marque Labs Limited is being registered with the Corporate Affairs Commission (CAC) of Nigeria. Until the RC number is
-// issued, rcNumber stays null and the terms show pendingLine, in the owner's approved words. Set it when approved.
+// Who operates Marque, for the terms, the privacy page and the footer. The registered office is given by reference to
+// the public register. Never put a street address here.
+const NAME = 'Marque Labs Limited', RC = '10042016'
 export const OPERATOR = {
-  name: 'Marque Labs Limited',
-  registry: 'the Corporate Affairs Commission (CAC) of Nigeria',
-  rcNumber: null as string | null,
-  pendingLine: 'Marque is operated by its founder, OKAFOR FRANCIS CHUKWUNONSO, in Nigeria. An application to incorporate Marque Labs Limited, which will then operate Marque, was submitted to the Corporate Affairs Commission of Nigeria on 29 November 2026 and is pending; the company is not registered yet. Legal notices: legal@marque.trade.',
-  registeredOffice: 'as recorded with the Corporate Affairs Commission',
+  name: NAME,
+  rcNumber: RC,
+  line: `Marque is operated by ${NAME}, a private company limited by shares incorporated in Nigeria (RC ${RC}).`,
+  registeredOffice: `the address recorded for RC ${RC} on the Corporate Affairs Commission's public register (search.cac.gov.ng)`,
   legal: 'legal@marque.trade',
   security: 'security@marque.trade',
   support: 'support@marque.trade',
 } as const
 
-/** The operator line for the terms: the pending line until there is an RC number, then the registered company. */
-export function operatorLine(op: { name: string; registry: string; rcNumber: string | null; registeredOffice: string; legal: string; pendingLine: string } = OPERATOR): string {
-  if (!op.rcNumber) return op.pendingLine
-  return `The service is operated by ${op.name}, a company registered with ${op.registry}, RC ${op.rcNumber}, registered office ${op.registeredOffice}. Legal notices go to ${op.legal}.`
+/** The full operator statement, for the terms and the privacy page. */
+export function operatorLine(): string {
+  return `${OPERATOR.line} Its registered office is ${OPERATOR.registeredOffice}. Legal notices: ${OPERATOR.legal}.`
 }

@@ -8,6 +8,7 @@ import { proofProjection, weeklyOutside } from '../../lib/proof'
 import { HONEST_LIMITS } from '../../lib/honest-limits'
 import styles from './adopt.module.css'
 import { Capacity } from '../_components/Capacity'
+import { OPERATOR } from '../../lib/operator'
 import { CapacityHeadline } from '../_components/CapacityHeadline'
 
 export const dynamic = 'force-dynamic'
@@ -162,7 +163,7 @@ export default async function AdoptPage() {
 
         <section className={styles.sec} aria-labelledby="team">
           <h2 id="team">7. Brand and team</h2>
-          <p>{BRAND.name} at marque.trade, @marquetrade on X. Built and operated by its founder, Francis (GitHub talk2francis). The code is public: <a href="https://github.com/talk2francis/Marque">github.com/talk2francis/Marque</a>.</p>
+          <p>{BRAND.name} at marque.trade, @marquetrade on X. Built by its founder, Francis (GitHub talk2francis). {OPERATOR.line} The code is public: <a href="https://github.com/talk2francis/Marque">github.com/talk2francis/Marque</a>.</p>
         </section>
 
         <section className={styles.sec} aria-labelledby="limits">

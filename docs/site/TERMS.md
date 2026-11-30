@@ -36,7 +36,7 @@ The service and agent outputs can contain errors or become unavailable. We do no
 
 ## Updates and contact
 
-Marque is operated by its founder, OKAFOR FRANCIS CHUKWUNONSO, in Nigeria. An application to incorporate Marque Labs Limited, which will then operate Marque, was submitted to the Corporate Affairs Commission of Nigeria on 29 November 2026 and is pending; the company is not registered yet. Legal notices: legal@marque.trade.
+Marque is operated by Marque Labs Limited, a private company limited by shares incorporated in Nigeria (RC 10042016). Its registered office is the address recorded for RC 10042016 on the Corporate Affairs Commission's public register (search.cac.gov.ng). Legal notices: legal@marque.trade.
 
 Material changes will be reflected in these documents and the changelog.
 

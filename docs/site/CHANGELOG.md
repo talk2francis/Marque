@@ -4,9 +4,13 @@
 
 A public record of meaningful product changes. Evidence and limitations travel with each release.
 
+## 30 November 2026 · Marque Labs Limited is registered
+
+Marque Labs Limited, the company that operates Marque, was incorporated in Nigeria on 30 November 2026 (RC 10042016). The terms, the privacy page and the footer now name it as the operator. The terms and the privacy page also give the email address for legal notices. For the registered office, they point to the company's record on the Corporate Affairs Commission's public register. The copyright line and licence have not changed.
+
 ## 30 November 2026 · Who runs Marque, and clearer audit wording
 
-The terms now say who operates Marque. The application to incorporate Marque Labs Limited is pending, and the company is not registered yet.
+The terms now say who operates Marque.
 
 Charter pages said new Charters were limited "during the independent audit". No independent audit has started. They now say "until an independent audit is complete". An earlier entry in this changelog used the old wording. The limits have not changed, and they apply only in the Marque interface.
 

@@ -2,18 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { OPERATOR, operatorLine } from './operator'
 
 describe('operator line', () => {
-  it('shows the pending line until there is an RC number, and does not claim the company is registered', () => {
-    expect(OPERATOR.rcNumber).toBeNull()
-    expect(operatorLine()).toBe(OPERATOR.pendingLine)
-    expect(operatorLine()).toContain('is pending; the company is not registered yet')
-    expect(operatorLine()).not.toMatch(/\bRC\b|a company registered with/)
+  it('names the registered company, its number, jurisdiction, office by reference and notice address', () => {
+    expect(OPERATOR.line).toBe('Marque is operated by Marque Labs Limited, a private company limited by shares incorporated in Nigeria (RC 10042016).')
+    expect(operatorLine()).toContain("the address recorded for RC 10042016 on the Corporate Affairs Commission's public register (search.cac.gov.ng)")
+    expect(operatorLine()).toContain('Legal notices: legal@marque.trade.')
   })
-  it('names the company, registry, RC number, office wording and notice address once registered', () => {
-    const line = operatorLine({ ...OPERATOR, rcNumber: '1234567' })
-    expect(line).toContain('Marque Labs Limited')
-    expect(line).toContain('RC 1234567')
-    expect(line).toContain('registered office as recorded with the Corporate Affairs Commission')
-    expect(line).toContain('legal@marque.trade')
-    expect(line).not.toContain('pending')
+  it('has no pending wording and no street address', () => {
+    expect(operatorLine()).not.toMatch(/pending|not registered|application|\b(street|road|avenue|close|crescent)\b/i)
   })
 })
