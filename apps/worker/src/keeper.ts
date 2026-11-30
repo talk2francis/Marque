@@ -39,9 +39,11 @@ const RPC: Record<ChainId, string[]> = {
 const account = privateKeyToAccount(loadKeystore(DIR))
 const sent: number[] = []
 let stopping = false
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { stopping = true })
+// A stop ends the wait between ticks at once. A tick that is already running, with any settle in it, still finishes.
+let wake = () => {}
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { stopping = true; wake() })
 const log = (event: string, data: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), worker: 'keeper', event, ...data }))
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); wake = () => { clearTimeout(t); r() } })
 
 function client(chainId: ChainId) {
   return createPublicClient({ chain: chainId === 56 ? bsc : bscTestnet, transport: fallback(RPC[chainId].map((u) => http(u, { timeout: 20_000, retryCount: 2 }))) })
