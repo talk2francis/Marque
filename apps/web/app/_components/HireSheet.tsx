@@ -19,7 +19,7 @@ import { DeliverableView } from '../jobs/[chainId]/[jobId]/Deliverable'
 import { TermsBeforeQuote } from './terms/TermsCell'
 import { PracticeFunds } from './hire/PracticeFunds'
 import { fetchRetry } from '../../lib/fetch-retry'
-import { factLines, type HireFacts } from '../../lib/hire-facts'
+import { ackText, factLines, type HireFacts } from '../../lib/hire-facts'
 import { refundCommitmentFor } from '../../lib/refund-commitment'
 import { blocks, scanTask } from '../../lib/task-secrets'
 
@@ -496,7 +496,7 @@ export function HireSheet() {
                       {agent.facts?.needsAck ?? true ? (
                         <label className="hs-ack" data-warn="">
                           <input type="checkbox" checked={ackUntested} onChange={(e) => setAckUntested(e.target.checked)} />
-                          <span>{agent.facts?.tested.state === 'failed' ? `${q.agentName} failed its latest test.` : agent.facts?.tested.state === 'stale' ? `${q.agentName}'s last test result is too old to count.` : agent.facts?.tested.state === 'unknown' || !agent.facts ? `${q.agentName}'s test status could not be read.` : `${q.agentName} has not been tested by Marque.`}{agent.facts?.pulled ? ' It is also off the Ready list.' : ''} I understand there is no current passing result, and I may lose the payment if the answer is wrong.</span>
+                          <span>{ackText(agent.facts, q.agentName)}</span>
                         </label>
                       ) : null}
                       <label className="hs-ack">
