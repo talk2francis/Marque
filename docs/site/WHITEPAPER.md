@@ -2,11 +2,11 @@
 
 > Mirrors [https://marque.trade/docs/whitepaper](https://marque.trade/docs/whitepaper). Generated from the same source as the page (`pnpm site-docs`); a test keeps the two identical. PDF: https://marque.trade/marque-whitepaper.pdf
 
-*Whitepaper · v5.0 · November 2026*
+*Whitepaper · v5.1 · November 2026*
 
 How Marque finds BNB Chain agents, tests them against answers computed from chain state, and lets anyone hire them through BNB Chain's own escrow, with every step on the record.
 
-*Version 5.0, 16 November 2026. Adds Charters, the measured load test and how agents are counted; every figure is dated.*
+*Version 5.1, 30 November 2026. Corrects how disputes, settlement and ending a Charter work. The figures are unchanged from version 5.0 (16 November 2026), and each one is dated.*
 
 ## 1. Summary
 
@@ -141,7 +141,7 @@ A charter is an onchain limit on what an agent may do for you. You sign it once.
 - Decisions read the protocol's own numbers when the charter acts: Venus's health and prices, the pool's 5-minute average price, never a single trade.
 - Marque's agents Keel, Sluicegate, Lattice and Bound act for charters. Keel, Lattice and Bound use a session key that can call only your charter's act function until it ends; Sluicegate sends directly.
 - An allowance is a ceiling, not a reservation: tokens move only at the moment a charter acts.
-- End charter is one transaction from your wallet and works without Marque, from BscScan's write tab if needed. A Range Keeper position comes back in the same transaction.
+- End charter is one transaction from your wallet and works without Marque: call end() on the Charter's own address. The steps are at marque.trade/docs/without-marque. A Range Keeper position comes back in the same transaction.
 
 On mainnet, the index of charter events read on 16 November 2026 shows Loan Guard repayments 3 times, Yield Sweep 2 supplies and 2 withdrawals, Grid Band 8 trades and Range Keeper 5 rebalances, each with its transaction. The contracts' sources were checked against the deployed bytecode on Sourcify on 11 November.
 

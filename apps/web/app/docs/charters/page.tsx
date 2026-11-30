@@ -55,7 +55,7 @@ export default async function ChartersDocs() {
     <DocSection id="end" title="Ending, and recovery without Marque">
       <p>End charter is one transaction from your wallet, and it works at any time, without Marque. You can clear the allowances in the same step. From the next block, nothing can act.</p>
       <ul>
-        <li><b>Loan Guard, Grid Band:</b> <code>end()</code> on the charter, then set its allowances to zero, from BscScan&apos;s write tab if Marque is down.</li>
+        <li><b>Loan Guard, Grid Band:</b> <code>end()</code> on the charter, then set its allowances to zero. If Marque is down, follow <a href="/docs/without-marque">Without Marque</a>.</li>
         <li><b>Yield Sweep:</b> the same; your vTokens are already in your wallet, so redeem them in the Venus app.</li>
         <li><b>Range Keeper:</b> <code>end()</code> sends your position back in the same transaction. After the end date anyone can call <code>release()</code> to send it to you.</li>
       </ul>

@@ -268,7 +268,7 @@ export function CharterView({ initial, teamOwner }: { initial: GuardDetail; team
               <div><dt>Read its preview()</dt><dd><a href={`${explorer}/address/${g.address}#readContract`} target="_blank" rel="noreferrer">BscScan</a></dd></div>
               <div><dt>Keel&apos;s watcher</dt><dd><a className="mono" href={`${explorer}/address/${KEEL_WATCHER}`} target="_blank" rel="noreferrer">{short(KEEL_WATCHER)}</a></dd></div>
             </dl>
-            <p className={styles.fine}>The guard&apos;s source is published on BscScan on launch day; until then its bytecode is checked against the factory above.</p>
+            <p className={styles.fine}>No independent audit. The guard&apos;s bytecode is checked against the factory above.</p>
           </section>
 
           <section className={styles.card} aria-labelledby="end-h">

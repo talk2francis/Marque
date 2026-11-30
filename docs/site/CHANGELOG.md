@@ -4,6 +4,16 @@
 
 A public record of meaningful product changes. Evidence and limitations travel with each release.
 
+## 30 November 2026 · Corrections to the whitepaper PDF and the Charter pages
+
+The whitepaper PDF still had the old dispute wording after the web version was corrected. Version 5.1 of the PDF now matches the web page. The figures have not changed.
+
+Several pages sent owners to BscScan's write tab to end a Charter, or said the source would be published on BscScan. We do not claim that Charters are verified there. The whitepaper and the Charters guide now point to the steps for calling the contract directly, and the Charter pages no longer make that claim.
+
+The guide to using Charters without Marque said that ending one and revoking its allowances was the whole exit. It now says that a Yield Sweep owner may also need to redeem vTokens on Venus. Its note about the 27 November exits now separates what the chain shows from what the owner told us.
+
+The risk list before signing a Charter said the contracts had passed an internal review. It now says the review found issues, some still present in the deployed contracts, and that there has been no independent audit.
+
 ## 30 November 2026 · The Charter review step is readable in Day mode
 
 In Day mode, some text in the step before you sign a Charter was too dark to read on its dark panel. This included the titles "Seal your charter" and "What can go wrong". The list of risks and the checkbox under it could still be read. Night mode, the default, was not affected. All the text in this step now uses the right colours in both modes. The risks, the limits and what you sign have not changed.

@@ -19,12 +19,12 @@ export interface Horizon { key: string; title: string; when: string; lead?: stri
 export interface PaperSection { id: string; n: string; title: string; blocks: Block[]; links?: Array<{ label: string; href: string }> }
 
 export const PAPER = {
-  edition: '5.0',
-  publishedAt: '16 November 2026',
-  label: 'Whitepaper · v5.0 · November 2026',
+  edition: '5.1',
+  publishedAt: '30 November 2026',
+  label: 'Whitepaper · v5.1 · November 2026',
   title: 'An agent market built around evidence.',
   lede: 'How Marque finds BNB Chain agents, tests them against answers computed from chain state, and lets anyone hire them through BNB Chain\'s own escrow, with every step on the record.',
-  version: 'Version 5.0, 16 November 2026. Adds Charters, the measured load test and how agents are counted; every figure is dated.',
+  version: 'Version 5.1, 30 November 2026. Corrects how disputes, settlement and ending a Charter work. The figures are unchanged from version 5.0 (16 November 2026), and each one is dated.',
 }
 
 /**
@@ -200,7 +200,7 @@ export const SECTIONS: PaperSection[] = [
         'Decisions read the protocol\'s own numbers when the charter acts: Venus\'s health and prices, the pool\'s 5-minute average price, never a single trade.',
         'Marque\'s agents Keel, Sluicegate, Lattice and Bound act for charters. Keel, Lattice and Bound use a session key that can call only your charter\'s act function until it ends; Sluicegate sends directly.',
         'An allowance is a ceiling, not a reservation: tokens move only at the moment a charter acts.',
-        'End charter is one transaction from your wallet and works without Marque, from BscScan\'s write tab if needed. A Range Keeper position comes back in the same transaction.',
+        'End charter is one transaction from your wallet and works without Marque: call end() on the Charter\'s own address. The steps are at marque.trade/docs/without-marque. A Range Keeper position comes back in the same transaction.',
       ] },
       { kind: 'p', text: 'On mainnet, the index of charter events read on 16 November 2026 shows Loan Guard repayments 3 times, Yield Sweep 2 supplies and 2 withdrawals, Grid Band 8 trades and Range Keeper 5 rebalances, each with its transaction. The contracts\' sources were checked against the deployed bytecode on Sourcify on 11 November.' },
       { kind: 'callout', title: 'Limits, stated plainly', text: 'The charter contracts are new and unaudited. No charter can act while Venus or the pool refuses. A crash faster than a check can still reach liquidation, and a grid holds inventory in a fall. Read the contracts and their tests before you rely on one.' },

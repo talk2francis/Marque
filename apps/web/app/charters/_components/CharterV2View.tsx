@@ -234,7 +234,7 @@ export function CharterV2View({ initial, teamOwner }: { initial: V2Detail; teamO
               <div><dt>Read its preview()</dt><dd><a href={`${explorer}/address/${c.address}#readContract`} target="_blank" rel="noreferrer">BscScan</a></dd></div>
               {d.key?.keyId ? <div><dt>{AGENT_NAME[agent]}&apos;s key</dt><dd className="mono">{short(d.key.keyId)}</dd></div> : null}
             </dl>
-            <p className={styles.fine}>Unaudited. The source is published on BscScan on launch day; until then the bytecode is checked against the factory above.</p>
+            <p className={styles.fine}>No independent audit. The bytecode is checked against the factory above.</p>
           </section>
           <section className={styles.card} aria-labelledby="end-h">
             <h2 id="end-h" className={styles.h3}>{ended || expired ? (kind === 'range' ? 'Your position' : 'Allowances') : 'End this charter'}</h2>

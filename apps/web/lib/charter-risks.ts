@@ -7,7 +7,7 @@ import type { CharterKind } from '@marque/charters/client'
 export const COMMON_RISKS: readonly string[] = [
   'Actions are sent by Marque’s agents and a backup watcher at intervals, not instantly. If both are offline, nothing acts until you, or anyone, presses Run now.',
   'A network outage, a congested block or a gas spike can delay an action past the moment it was needed.',
-  'The contracts have passed an internal review but no independent audit yet. A defect could cost you the amounts you allow below.',
+  'Marque has reviewed the contracts internally and found issues, some still present in the deployed contracts. There has been no independent audit. A defect could cost you the amounts you allow below.',
   'You can end the Charter at any time from your wallet, with or without Marque (end() on its address).',
 ]
 
