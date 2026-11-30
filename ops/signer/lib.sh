@@ -10,5 +10,7 @@ die() { echo "FAIL: $*"; exit 1; }
 services() { local f="$ETC/services.conf" c; c="$(IFS=,; echo "$*")"; awk -v c="$c" 'BEGIN{n=split(c,a,",")} /^[ \t]*(#|$)/{next} {s=$a[1]; for(i=2;i<=n;i++) s=s" "$a[i]; print s}' "$f"; }
 # service_ok NAME: true only for a name that is exactly in the list.
 service_ok() { local s; while read -r s; do [ "$s" = "$1" ] && return 0; done < <(services 1); return 1; }
+# dumps_off: true only if a crashing process cannot leave a dump, which could hold a key.
+dumps_off() { [ "$(cat /proc/sys/kernel/core_pattern)" = '|/bin/false' ] && [ "$(cat /proc/sys/fs/suid_dumpable)" = 0 ]; }
 # as_user USER COMMAND...: no login shell, no root environment, no extra groups, no way to gain privileges.
 as_user() { local u="$1"; shift; setpriv --reuid="$u" --regid="$u" --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all env -i PATH="$OPT/node/bin:/usr/bin:/bin" HOME="$VAR/home/$u" LC_ALL=C "$@"; }

@@ -233,8 +233,14 @@ done < <(services 1 2 3 4 5 6)
 systemctl daemon-reload
 
 step "Turning off crash dumps, and adding login alerts"
+# A crash dump could hold a key. Ubuntu's crash reporter sets its own dump handler at every boot, after the setting
+# below, so it has to be masked too. Stopping it resets the handler, so this comes first.
+for u in apport.service apport-autoreport.path apport-autoreport.timer apport-forward.socket; do
+  systemctl cat "$u" >/dev/null 2>&1 && systemctl mask -q --now "$u" </dev/null
+done
 mkdir -p /etc/systemd/coredump.conf.d; printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' > /etc/systemd/coredump.conf.d/marque-signer.conf
 printf 'kernel.core_pattern=|/bin/false\nfs.suid_dumpable=0\nkernel.yama.ptrace_scope=2\n' > /etc/sysctl.d/60-marque-signer.conf; sysctl -q -p /etc/sysctl.d/60-marque-signer.conf
+dumps_off || die "crash dumps are still on"
 L='session optional pam_exec.so quiet /opt/marque-signer/admin/login-alert.sh'
 grep -qxF "$L" /etc/pam.d/sshd || echo "$L" >> /etc/pam.d/sshd
 sshd -t

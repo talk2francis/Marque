@@ -4,6 +4,7 @@
 set -euo pipefail
 . /opt/marque-signer/admin/lib.sh
 [ $# = 0 ] || die "this command takes no options"
+dumps_off || die "crash dumps are on, so no key was made"
 exec 9>"$ETC/.keygen.lock"; flock -n 9 || die "another run is in progress"
 ulimit -c 0
 RECIPIENT="$(cat "$ETC/backup-recipient")"
