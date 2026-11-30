@@ -25,7 +25,7 @@ step "Removing the image user's sudo rule"
 rm -f /etc/sudoers.d/90-cloud-init-users; visudo -cq
 
 step "Installing system packages"
-export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 apt-get update -qq </dev/null >/dev/null
 apt-get install -y -qq --no-install-recommends age git ca-certificates curl xz-utils wireguard-tools sudo </dev/null >/dev/null
 
@@ -58,7 +58,10 @@ mkdir -p "$VAR/keys" "$VAR/work" "$VAR/home"; chown root:root "$VAR" "$VAR/keys"
 add_user() { id "$1" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir "$VAR/home/$1" --shell /usr/sbin/nologin "$1"; install -d -m 700 -o "$1" -g "$1" "$VAR/home/$1"; }
 while read -r u; do add_user "$u"; done < <(services 2 | sort -u)
 add_user signer-builder; install -d -m 700 -o signer-builder -g signer-builder "$VAR/build"
-id operator >/dev/null 2>&1 || useradd --create-home --shell /bin/bash operator
+# Ubuntu already has a system group named "operator", so this user gets a group of its own instead.
+getent group signer-operator >/dev/null || groupadd signer-operator
+id operator >/dev/null 2>&1 || useradd --create-home --shell /bin/bash --gid signer-operator operator
+[ "$(id -nG operator)" = signer-operator ] || die "the operator user is in other groups: $(id -nG operator)"
 passwd -l operator >/dev/null; chmod 700 /home/operator
 while read -r key user; do install -d -m 700 -o "$user" -g "$user" "$VAR/keys/$key"; done < <(services 6 2 | sort -u)
 while read -r name user; do install -d -m 700 -o "$user" -g "$user" "$VAR/work/$name"; done < <(services 1 2)
@@ -66,7 +69,7 @@ while read -r name user; do install -d -m 700 -o "$user" -g "$user" "$VAR/work/$
 step "Writing the operator's sudo rules"
 S="$(mktemp)"
 { echo '# The operator may run these commands only. Each command checks its own arguments.'
-  echo 'Defaults:operator !requiretty, env_reset, !setenv, use_pty, secure_path="/usr/sbin:/usr/bin:/sbin:/bin"'
+  echo 'Defaults:operator !requiretty, env_reset, !setenv, use_pty, secure_path="/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin"'
   echo 'operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-keygen "", /usr/local/sbin/marque-signer-update ""'
   for a in start stop restart status; do for s in all $(services 1); do echo "operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-ctl $a $s"; done; done
   for s in $(services 1); do echo "operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-logs $s"; done
@@ -147,18 +150,23 @@ step "Installing the approved code"
 
 step "Testing that the operator is locked out"
 P="$(mktemp -d /var/lib/marque-signer/keys/.probe.XXXXXX)"; echo test > "$P/file"; chown -R signer-keel:signer-keel "$P"; chmod 700 "$P"; chmod 400 "$P/file"
-O() { setpriv --reuid=operator --regid=operator --init-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/operator "$@" </dev/null >/dev/null 2>&1; }
+O() { setpriv --reuid=operator --regid=signer-operator --init-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/operator "$@" </dev/null >/dev/null 2>&1; }
 fails=0; must_fail() { if O "$@"; then echo "  FAIL  the operator could run: $*"; fails=1; fi; }
 [ "$(as_user signer-keel cat "$P/file")" = test ] || { echo "  FAIL  the probe file is not readable by its own user"; fails=1; }
 must_fail cat "$P/file"; must_fail ls "$VAR/keys"
 while read -r k; do must_fail ls "$VAR/keys/$k"; done < <(services 6 | sort -u)
 must_fail cat "$ETC/common.env"; must_fail touch "$ETC/approved-commit"; must_fail touch "$OPT/current/ops/signer/keygen.mjs"; must_fail touch /usr/local/sbin/marque-signer-ctl
-must_fail sudo -n true; must_fail sudo -n bash -c true; must_fail sudo -n -u signer-keel true; must_fail sudo -n systemctl status
-must_fail sudo -n marque-signer-ctl status; must_fail sudo -n marque-signer-ctl start sshd; must_fail sudo -n marque-signer-ctl status keel extra
-must_fail sudo -n marque-signer-logs ../ssh; must_fail sudo -n marque-signer-keygen x; must_fail sudo -n marque-signer-update x; must_fail sudo -n VAR=/tmp marque-signer-ctl status all
+C=/usr/local/sbin/marque-signer
+# These must be refused by sudo itself, so check its message: a command that only failed to run would not prove anything.
+refused() { local out; out="$(setpriv --reuid=operator --regid=signer-operator --init-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/operator sudo -n "$@" 2>&1 </dev/null)" && { echo "  FAIL  sudo allowed: $*"; fails=1; return; }; case "$out" in *'a password is required'*|*'not allowed'*) ;; *) echo "  FAIL  sudo did not refuse this, it failed another way: $*"; fails=1 ;; esac; }
+refused /usr/bin/true; refused /bin/bash -c true; refused -u signer-keel /usr/bin/true; refused /usr/bin/systemctl status; refused /usr/bin/journalctl
+refused $C-ctl status; refused $C-ctl start sshd; refused $C-ctl status keel extra; refused $C-ctl status 'keel bound'; refused $C-logs ../ssh; refused $C-logs all
+refused $C-keygen x; refused $C-update x; refused VAR=/tmp $C-ctl status all
+# Control: an allowed command must really run. Without this, a broken sudo setup would look like a perfect lockout.
+out="$(setpriv --reuid=operator --regid=signer-operator --init-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/operator sudo -n marque-signer-ctl status all 2>&1 </dev/null || true)"
+[ "$(grep -cE '^  [a-z-]+: [a-z]+$' <<<"$out")" = "$(services 1 | grep -c .)" ] || { echo "  FAIL  the operator's allowed command did not run"; fails=1; }
 # One service's user must not be able to read another service's key folder.
 as_user signer-bound cat "$P/file" >/dev/null 2>&1 && { echo "  FAIL  one service user could read another's file"; fails=1; }
-O sudo -n -l || { echo "  FAIL  the operator cannot list its own rules"; fails=1; }
 rm -f -- "$P/file"; rmdir "$P"
 [ "$fails" = 0 ] || die "the operator lockout test failed. Do not create keys."
 trap - ERR
