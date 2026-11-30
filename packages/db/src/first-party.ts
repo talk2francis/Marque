@@ -23,6 +23,8 @@ export interface FirstPartyAgent {
    */
   standard?: string | null
   standardNote?: string
+  /** Wallets this agent was paid through before it moved to `owner`. */
+  previousOwners?: string[]
 }
 
 let cached: FirstPartyAgent[] | null = null
@@ -66,6 +68,11 @@ export function firstPartyAgentsAllLanes(): FirstPartyAgent[] {
     ...a, chainId: a.testnet!.chainId, tokenId: a.testnet!.tokenId, legacyId: `${a.legacyId}:testnet`, testnet: undefined,
   }))
   return [...main, ...twins]
+}
+
+/** Every wallet our own agents are paid through, or were before they moved to a new one. Lower case. */
+export function firstPartyWallets(): Set<string> {
+  return new Set(firstPartyAgents().flatMap((a) => [a.owner, ...(a.previousOwners ?? [])]).map((w) => w.toLowerCase()))
 }
 
 export function firstPartyKeys(): Set<string> {

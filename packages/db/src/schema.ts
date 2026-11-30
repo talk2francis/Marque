@@ -1105,6 +1105,13 @@ export const agentPreviousWallet = pgTable('agent_previous_wallet', {
   pk: primaryKey({ columns: [t.chainId, t.wallet] }),
 }))
 
+/** FIRST-PARTY OBS. The latest status of a worker that may run on another server. One row per worker, replaced in place. */
+export const workerStatus = pgTable('worker_status', {
+  worker: text('worker').primaryKey(),
+  status: jsonb('status').notNull(),
+  at: timestamp('at', { withTimezone: true }).notNull(),
+})
+
 /** DERIVED. ERC-8004 feedback (NewFeedback / FeedbackRevoked). */
 export const rating = pgTable('rating', {
   chainId: integer('chain_id').notNull(),

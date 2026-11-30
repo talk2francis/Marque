@@ -10,6 +10,8 @@ import { agenticCommerceAbi, evaluatorRouterAbi } from '@marque/commerce'
  * Otherwise it leaves the job alone. Anything it cannot read is also left alone.
  */
 export interface KeeperFacts {
+  /** The job's provider on chain, lower case. Empty when the job is no longer waiting. */
+  provider?: string
   /** AgenticCommerce status; 2 is Submitted. */
   status: number
   submittedAt: bigint
@@ -26,7 +28,7 @@ export interface KeeperFacts {
 
 export type KeeperDecision =
   | { action: 'settle'; reason: 'window_closed_undisputed' | 'reject_quorum_reached' }
-  | { action: 'skip'; reason: 'not_submitted' | 'window_open' | 'disputed_without_quorum' | 'disputed_verdict_not_reject' }
+  | { action: 'skip'; reason: 'not_submitted' | 'window_open' | 'disputed_without_quorum' | 'disputed_verdict_not_reject' | 'outside_not_our_agent' | 'outside_disputed' }
 
 const SUBMITTED = 2
 const VERDICT_REJECT = 2
@@ -41,6 +43,18 @@ export function decideSettle(f: KeeperFacts): KeeperDecision {
   // A dispute is only possible inside the window, so once this block is past it, "not disputed" is final.
   if (f.blockTime <= f.submittedAt + f.disputeWindow) return { action: 'skip', reason: 'window_open' }
   return { action: 'settle', reason: 'window_closed_undisputed' }
+}
+
+/**
+ * A job hired outside Marque. The keeper settles it only for one of our own agents, and only when it was never
+ * disputed. Both come from the chain, so a wrong database row cannot make it settle anything else.
+ */
+export function decideOutsideSettle(f: KeeperFacts, ourWallets: ReadonlySet<string>): KeeperDecision {
+  const d = decideSettle(f)
+  if (d.action === 'skip' && (d.reason === 'not_submitted' || d.reason === 'window_open')) return d
+  if (!f.provider || !ourWallets.has(f.provider)) return { action: 'skip', reason: 'outside_not_our_agent' }
+  if (f.disputed || d.reason !== 'window_closed_undisputed') return { action: 'skip', reason: 'outside_disputed' }
+  return d
 }
 
 export const keeperPolicyAbi = [
@@ -62,7 +76,7 @@ export async function readKeeperFacts(
   pub: Reader, at: { commerce: Address; router: Address }, jobId: bigint, block: { number: bigint; timestamp: bigint },
 ): Promise<KeeperFacts> {
   const blockNumber = block.number
-  const job = await pub.readContract({ address: at.commerce, abi: agenticCommerceAbi, functionName: 'getJob', args: [jobId], blockNumber }) as { status: number }
+  const job = await pub.readContract({ address: at.commerce, abi: agenticCommerceAbi, functionName: 'getJob', args: [jobId], blockNumber }) as { status: number; provider: Address }
   const status = Number(job.status)
   const none = { submittedAt: 0n, disputeWindow: 0n, blockTime: block.timestamp, disputed: false, rejectVotes: 0, quorum: 0, verdict: 0 }
   // The router clears a job's policy once it is settled, so stop here for anything no longer waiting.
@@ -78,5 +92,5 @@ export async function readKeeperFacts(
     pub.readContract({ ...p, functionName: 'disputeWindow' }),
     pub.readContract({ ...p, functionName: 'check', args: [jobId, '0x'] }),
   ])
-  return { status, submittedAt, disputeWindow, blockTime: block.timestamp, disputed, rejectVotes: Number(rejectVotes), quorum: Number(quorum), verdict: Number(check[0]) }
+  return { status, provider: String(job.provider).toLowerCase(), submittedAt, disputeWindow, blockTime: block.timestamp, disputed, rejectVotes: Number(rejectVotes), quorum: Number(quorum), verdict: Number(check[0]) }
 }
