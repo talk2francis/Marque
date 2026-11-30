@@ -21,7 +21,7 @@ done
 up() { local port="$1" u="marque-signer-$2.service" pid n code
   pid="$(systemctl show -p MainPID --value "$u")"; n="$(systemctl show -p NRestarts --value "$u")"
   [ "${pid:-0}" != 0 ] || return 1
-  code="$(curl -q --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/.well-known/agent-card.json" || true)"
+  code="$(curl -q --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' "http://10.77.0.2:$port/.well-known/agent-card.json" || true)"
   [ "$code" = 200 ] || return 1
   grep -q "pid=$pid," <<<"$(ss -H -tlnp "sport = :$port")" || return 1
   [ "$(systemctl show -p MainPID --value "$u")" = "$pid" ] && [ "$(systemctl show -p NRestarts --value "$u")" = "$n" ]; }

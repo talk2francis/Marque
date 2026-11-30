@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Sets up the signing host. Run as root, only after check.sh has passed:   bash setup.sh
-# It makes no keys and starts no services. It can be run again safely.
+# It makes no signing keys and starts no sellers. It starts only the private link to the web server. It can be run again safely.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib.sh"
-trap 'echo "FAIL: setup stopped at line $LINENO. Nothing was started and no key was made."' ERR
+trap 'echo "FAIL: setup stopped at line $LINENO. No seller was started and no signing key was made."' ERR
 NODE_V=v22.23.2; NODE_SHA=d60acfe00a2932254bb0ad20e01b0d74397a0875595de719654b214f4b03f307
 PNPM_V=9.15.9;   PNPM_SHA=cf86a7ad764406395d4286a6d09d730711720acc6d93e9dce9ac7ac4dc4a28a7
 step() { echo "- $*"; }
@@ -20,9 +20,18 @@ else
   R="$(find /root -maxdepth 1 -name 'signer-check-*.txt' -mmin -60 | sort | tail -1)"
   [ -n "$R" ] && [ "$(tail -1 "$R")" = "ALL CHECKS PASSED" ] || die "run check.sh first: its newest report must say ALL CHECKS PASSED and be less than an hour old"
 fi
-for f in approved-commit backup-recipient; do [ -s "$HERE/$f" ] || die "$f is missing from this folder"; done
+for f in approved-commit backup-recipient network.conf; do [ -s "$HERE/$f" ] || die "$f is missing from this folder"; done
 grep -qE '^[0-9a-f]{40}$' "$HERE/approved-commit" || die "approved-commit is not a full commit ID"
 grep -qE '^age1[02-9ac-hj-np-z]{58}$' "$HERE/backup-recipient" || die "backup-recipient is not an age public key"
+
+N="$HERE/network.conf"
+net() { awk -v k="$1" '$1==k{print $2}' "$N"; }
+IP4='^([0-9]{1,3}\.){3}[0-9]{1,3}$'; IP6='^[0-9a-fA-F:]+(/[0-9]{1,3})?$'
+PEER_HOST="$(net peer_host)"; PEER_PORT="$(net peer_port)"; PEER_KEY="$(net peer_key)"; mapfile -t BLOCK < <(net block_ssh_from)
+[[ "$PEER_HOST" =~ $IP4 ]] && [[ "$PEER_PORT" =~ ^[0-9]{4,5}$ ]] && [[ "$PEER_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "network.conf needs a valid peer_host, peer_port and peer_key"
+[ "${#BLOCK[@]}" -gt 0 ] || die "network.conf needs at least one block_ssh_from address"
+for a in "${BLOCK[@]}"; do [[ "$a" =~ $IP4 || "$a" =~ $IP6 ]] || die "a block_ssh_from address is not valid"; done
+grep -q '^Status: active' <<<"$(ufw status)" || die "the firewall is off"
 
 step "Turning off the provider's boot tool, which can turn SSH password logins back on"
 [ -s /etc/netplan/50-cloud-init.yaml ] || die "the saved network settings are missing"
@@ -33,7 +42,7 @@ rm -f /etc/sudoers.d/90-cloud-init-users; visudo -cq
 step "Installing system packages"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 apt-get update -qq </dev/null >/dev/null
-apt-get install -y -qq --no-install-recommends age git ca-certificates curl xz-utils wireguard-tools sudo </dev/null >/dev/null
+apt-get install -y -qq --no-install-recommends age git ca-certificates curl xz-utils wireguard-tools iproute2 sudo </dev/null >/dev/null
 
 step "Installing Node and pnpm (each download must match its saved SHA-256)"
 mkdir -p "$OPT/releases" "$OPT/admin" "$ETC"; chmod 755 "$OPT" "$OPT/releases" "$OPT/admin" "$ETC"
@@ -115,8 +124,8 @@ SystemCallFilter=~@privileged @resources @debug @mount"
   cat > "/etc/systemd/system/marque-signer-$name.service" <<UNIT
 [Unit]
 Description=Marque seller $name
-After=network-online.target
-Wants=network-online.target
+After=network-online.target wg-quick@wg-marque.service
+Wants=network-online.target wg-quick@wg-marque.service
 ConditionPathExists=$VAR/keys/$key/.env.local
 StartLimitIntervalSec=300
 StartLimitBurst=10
@@ -125,7 +134,7 @@ StartLimitBurst=10
 User=$user
 Group=$user
 WorkingDirectory=$VAR/work/$name
-Environment=HOME=$VAR/home/$user NODE_ENV=production AGENT_PORT=$port AGENT_BIND_HOST=127.0.0.1
+Environment=HOME=$VAR/home/$user NODE_ENV=production AGENT_PORT=$port AGENT_BIND_HOST=10.77.0.2
 Environment=MARQUE_AGENT_PUBLIC_URL=https://marque.trade$path ERC8183_AGENT_URL=https://marque.trade$path/erc8183
 EnvironmentFile=$ETC/common.env
 EnvironmentFile=$VAR/keys/$key/.env.local
@@ -186,6 +195,36 @@ L='session optional pam_exec.so quiet /opt/marque-signer/admin/login-alert.sh'
 grep -qxF "$L" /etc/pam.d/sshd || echo "$L" >> /etc/pam.d/sshd
 sshd -t
 
+step "Setting up the private link to the web server"
+# This host connects out, so it needs no new public port. Through the link the web server can reach the seller ports only.
+W=/etc/wireguard; install -d -m 700 -o root -g root "$W"
+[ -s "$W/wg-marque.key" ] || ( umask 077; wg genkey > "$W/wg-marque.key" )
+chmod 600 "$W/wg-marque.key"
+( umask 077; cat > "$W/wg-marque.conf" <<WG
+[Interface]
+Address = 10.77.0.2/30
+PostUp = wg set %i private-key $W/wg-marque.key
+
+[Peer]
+PublicKey = $PEER_KEY
+Endpoint = $PEER_HOST:$PEER_PORT
+AllowedIPs = 10.77.0.1/32
+PersistentKeepalive = 25
+WG
+)
+# Block rules go first, because ufw uses the first rule that matches.
+ufw insert 1 deny in on wg-marque to any port 22 proto tcp >/dev/null
+for ports in 8610:8615 8620:8625; do ufw allow in on wg-marque from 10.77.0.1 to 10.77.0.2 port "$ports" proto tcp >/dev/null; done
+if [ "${MARQUE_SIGNER_TEST:-}" = 1 ]; then
+  echo "  REHEARSAL: SSH from the blocked addresses is still allowed"
+else
+  for a in "${BLOCK[@]}"; do
+    case "$a" in *:*) ufw prepend deny from "$a" to any port 22 proto tcp >/dev/null ;; *) ufw insert 1 deny from "$a" to any port 22 proto tcp >/dev/null ;; esac
+  done
+fi
+systemctl enable -q wg-quick@wg-marque </dev/null; systemctl restart wg-quick@wg-marque </dev/null
+[ "$(ip -4 -o addr show dev wg-marque | awk '{print $4}')" = 10.77.0.2/30 ] || die "the private link's address is missing"
+
 step "Installing the approved code"
 /usr/local/sbin/marque-signer-update
 
@@ -212,4 +251,5 @@ rm -f -- "$P/file"; rmdir "$P"
 [ "$fails" = 0 ] || die "the operator lockout test failed. Do not create keys."
 [ "${MARQUE_SIGNER_TEST:-}" = 1 ] || touch "$ETC/setup-complete"
 trap - ERR
-echo "PASS: setup is finished. No key was made and no service was started."
+echo "This server's public link key (safe to share): $(wg pubkey < /etc/wireguard/wg-marque.key)"
+echo "PASS: setup is finished. No signing key was made and no seller was started."

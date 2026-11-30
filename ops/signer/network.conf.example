@@ -1,0 +1,10 @@
+# Private. Copy to network.conf beside setup.sh. It is read as data and never run.
+# peer_host       the web server's public address, where this host connects to
+# peer_port       the UDP port the web server listens on
+# peer_key        the web server's PUBLIC WireGuard key
+# block_ssh_from  an address that must never be able to log in here by SSH (repeat the line for more addresses)
+peer_host 203.0.113.10
+peer_port 51820
+peer_key AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+block_ssh_from 203.0.113.10
+block_ssh_from 2001:db8::/64
