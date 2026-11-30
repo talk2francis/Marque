@@ -1,10 +1,12 @@
 #!/bin/bash -p
-# marque-signer-ctl start|stop|restart|status SERVICE|all    Only services in services.conf. No other options.
+# marque-signer-ctl start|stop|restart|status SERVICE|sellers|all    Only services in services.conf. No other options.
 set -euo pipefail
 . /opt/marque-signer/admin/lib.sh
-[ $# = 2 ] || die "usage: marque-signer-ctl start|stop|restart|status SERVICE|all"
+[ $# = 2 ] || die "usage: marque-signer-ctl start|stop|restart|status SERVICE|sellers|all"
 case "$1" in start|stop|restart|status) ;; *) die "unknown action" ;; esac
-if [ "$2" = all ]; then mapfile -t LIST < <(services 1); else service_ok "$2" || die "unknown service"; LIST=("$2"); fi
+if [ "$2" = all ]; then mapfile -t LIST < <(services 1)
+# "sellers" leaves the keeper out, so it never runs at the same time as the old one by accident.
+elif [ "$2" = sellers ]; then mapfile -t LIST < <(services 1 3 | awk '$2=="seller"{print $1}'); else service_ok "$2" || die "unknown service"; LIST=("$2"); fi
 kind_of() { services 1 3 | awk -v s="$1" '$1==s{print $2}'; }
 bad=0
 for s in "${LIST[@]}"; do

@@ -88,7 +88,7 @@ S="$(mktemp)"
 { echo '# The operator may run these commands only. Each command checks its own arguments.'
   echo 'Defaults:operator !requiretty, env_reset, !setenv, use_pty, secure_path="/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin"'
   echo 'operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-keygen "", /usr/local/sbin/marque-signer-update ""'
-  for a in start stop restart status; do for s in all $(services 1); do echo "operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-ctl $a $s"; done; done
+  for a in start stop restart status; do for s in all sellers $(services 1); do echo "operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-ctl $a $s"; done; done
   for s in $(services 1); do echo "operator ALL=(root) NOPASSWD: /usr/local/sbin/marque-signer-logs $s"; done
 } > "$S"
 visudo -cqf "$S"; install -m 440 -o root -g root "$S" /etc/sudoers.d/marque-signer; rm -f -- "$S"; visudo -cq
