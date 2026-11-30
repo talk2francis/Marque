@@ -18,7 +18,7 @@ describe.skipIf(!enabled)('exact feedback binding in isolated PostgreSQL, no RPC
   async function fixture(kind='exact') {
     const id=String(prefix+(++serial)*10), job=id, identity=`56:${network(56).identityRegistry.toLowerCase()}:${id}`
     // Every other fixture shares one provider wallet; a job opened outside Marque needs the wallet to be one identity's.
-    const provider=kind.startsWith('outside')?`0x${id.padStart(40,'4')}`:sharedProvider
+    const provider=kind.startsWith('outside')||kind==='moved'?`0x${id.padStart(40,'4')}`:sharedProvider
     const buyer=kind==='self'?provider:kind==='team'?teamWallets()[0]!:client
     const hash=keccak256(toBytes(canonicalFeedback({chainId:56,jobId:job,agentId:id,client:buyer,stars:5,comment:null})))
     await db().execute(sql`insert into agent (id,chain_id,token_id,contract_address,owner_address,agent_wallet) values (${identity},56,${id},${network(56).identityRegistry},${provider},${provider})`)
@@ -54,6 +54,20 @@ describe.skipIf(!enabled)('exact feedback binding in isolated PostgreSQL, no RPC
     expect(r.verifiedBuyers).toEqual({count:0,averageStars:null})
     expect(r.allFeedback.count).toBe(kind==='revoked'?0:1)
     expect(r.evidence?.independentHumans).toBeNull()
+  })
+  it.each(['moved','outside'])('keeps feedback for a job from before the identity moved to a new wallet, and only that (%s)',async kind=>{
+    const f=await fixture(kind),next=`0x${f.id.padStart(40,'7')}`
+    await db().execute(sql`update agent set agent_wallet=${next} where id=${f.identity}`)
+    const buyers=async()=>(await agentRatings(56,f.id,next)).verifiedBuyers.count
+    expect(await buyers()).toBe(0)
+    await db().execute(sql`insert into agent_previous_wallet (chain_id,wallet,agent_id,until_block,tx_hash) values (56,${f.provider},${f.identity},1000,'0x00')`)
+    await db().execute(sql`update commerce_job set created_block=1000 where chain_id=56 and job_id=${f.job}`)
+    expect(await buyers()).toBe(1)
+    await db().execute(sql`update commerce_job set created_block=1001 where chain_id=56 and job_id=${f.job}`)
+    expect(await buyers()).toBe(0)
+    await db().execute(sql`update commerce_job set created_block=1000 where chain_id=56 and job_id=${f.job}`)
+    await db().execute(sql`update agent_previous_wallet set agent_id=${f.identity+'x'} where chain_id=56 and wallet=${f.provider}`)
+    expect(await buyers()).toBe(0)
   })
   it('retains repeated feedback while deduplicating job and wallet units; reads do not mutate rows',async()=>{
     const f=await fixture()

@@ -2,6 +2,7 @@ import 'server-only'
 import { sql } from 'drizzle-orm'
 import { db, firstPartyAgentsAllLanes } from '@marque/db'
 import { deliverableUrlFromNotify } from '@marque/commerce'
+import { outsideJobIdentity } from '@marque/commerce/provider-history'
 import type { LensCheck } from '@marque/conformance'
 
 /** Only the immutable-answer bindings a comparison needs, never wallet history or ratings. */
@@ -16,9 +17,7 @@ export async function recheckRecord(chainId: 56 | 97, jobId: string) {
       left join hire_intent i on i.id = j.intent_id and i.chain_id = j.chain_id and i.job_id = j.job_id
       left join lateral (select a.token_id from agent a where a.chain_id = j.chain_id and (
         (i.agent_id is not null and a.id = i.agent_id)
-        or (j.intent_id is null and lower(a.agent_wallet) = lower(j.provider) and not exists (
-          select 1 from agent sibling where sibling.chain_id = a.chain_id
-            and lower(sibling.agent_wallet) = lower(a.agent_wallet) and sibling.id <> a.id)))
+        or (j.intent_id is null and a.id = ${outsideJobIdentity(sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)}))
         order by (a.id = i.agent_id) desc nulls last limit 1) a on true
       where l.chain_id = ${chainId} and l.job_id = ${jobId} limit 1`)
   })

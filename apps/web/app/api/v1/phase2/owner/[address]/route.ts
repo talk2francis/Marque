@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { db, isFirstParty } from '@marque/db'
+import { previousWalletJob } from '@marque/commerce/provider-history'
 import { served, bad, ADDRESS } from '../../../../../../lib/phase2-api'
 import { sellerProjection } from '../../../../../../lib/seller'
 import { builderIdentityPage, builderView } from '../../../../../../lib/builder'
@@ -28,7 +29,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ address:
       const [jobs] = rowsOf(await db().execute(sql`
         select count(*)::int as n, count(*) filter (where j.funded_raw is not null)::int as paid,
           count(*) filter (where j.state = 'PAID')::int as released
-        from commerce_job j join agent a on lower(a.agent_wallet) = j.provider and a.chain_id = j.chain_id and a.id = ${v.identity.agentKey}`).catch(() => []))
+        from commerce_job j join agent a on a.chain_id = j.chain_id and a.id = ${v.identity.agentKey}
+          and (lower(a.agent_wallet) = j.provider or ${previousWalletJob(sql`a.id`, sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)})`).catch(() => []))
       // The owner's own art (CLAIMED), only through the registry indexer's image proxy.
       const [img] = rowsOf(await db().execute(sql`select image_url, raw_metadata #>> '{offchain_content,image}' as meta_image from agent where id = ${v.identity.agentKey} limit 1`).catch(() => []))
       // A portrait the owner set on Marque comes first (agent-portraits.ts).

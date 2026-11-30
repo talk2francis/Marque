@@ -1,6 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { firstPartyAgents } from '@marque/db'
 import { network, type ChainId } from './config.js'
+import { outsideJobIdentity, previousWalletJob } from './provider-history.js'
 
 /** A first-party agent's older practice hires named its mainnet identity (before it had its own testnet seller);
  * their feedback is on the testnet identity. Configured aliases only, never a guess across unrelated identities. */
@@ -14,7 +15,7 @@ function testnetTwinOf(intentAgent: SQL): SQL {
 /** Feedback must name the exact prepared job, identity and amount of stars.
  * Caller alias r is indexed ERC-8004 feedback. A Marque hire binds through its intent; a job opened elsewhere (4 Nov:
  * buyers hiring on chain, then rating through Marque) binds only when the provider wallet is this identity's alone on
- * the network, the rule job counts use. A shared provider wallet never binds feedback to an identity. Reads only. */
+ * the network, the rule job counts use. A wallet the identity has moved away from counts up to the block it moved at. A shared provider wallet never binds feedback to an identity. Reads only. */
 export function buyerFeedbackBinding(provider: SQL, identity: SQL): SQL {
   return sql`exists (
     select 1 from rating_comment proof
@@ -32,11 +33,11 @@ export function buyerFeedbackBinding(provider: SQL, identity: SQL): SQL {
           and lower(i.token) = lower(j.token) and i.price_raw = j.funded_raw)
         or (j.intent_id is null
           and exists (select 1 from agent me where me.id = ${identity} and me.chain_id = r.chain_id
-            and me.token_id = r.agent_token_id and lower(me.agent_wallet) = lower(j.provider))
-          and not exists (select 1 from agent sibling where sibling.chain_id = r.chain_id
-            and lower(sibling.agent_wallet) = lower(j.provider) and sibling.id <> ${identity}))
+            and me.token_id = r.agent_token_id)
+          and ${outsideJobIdentity(sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)} = ${identity})
       )
-      and lower(j.client) = lower(r.client) and lower(j.provider) = lower(${provider})
+      and lower(j.client) = lower(r.client) and (lower(j.provider) = lower(${provider})
+        or ${previousWalletJob(identity, sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)})
       and lower(r.client) <> lower(j.provider)
       and j.funded_raw ~ '^[0-9]+$' and j.funded_raw::numeric > 0
       and j.state in ('SUBMITTED','DISPUTED','COMPLETED','PAID')
