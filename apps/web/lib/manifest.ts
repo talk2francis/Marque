@@ -194,7 +194,9 @@ const PER_JOB_PATHS: Array<(origin: string, jobId: string, chainId: number, hash
 async function candidates(chainId: number, jobId: string, provider: string | null, hash: string): Promise<string[]> {
   if (!provider) return []
   const res = await db().execute(sql`select distinct s.endpoint from agent_service s join agent a on a.id = s.agent_id
-    where a.chain_id = ${chainId} and lower(a.agent_wallet) = ${provider.toLowerCase()} and s.endpoint like 'https://%' limit 24`).catch(() => null)
+    where a.chain_id = ${chainId} and s.endpoint like 'https://%' and (lower(a.agent_wallet) = ${provider.toLowerCase()}
+      or a.id = (select pw.agent_id from agent_previous_wallet pw where pw.chain_id = ${chainId} and pw.wallet = ${provider.toLowerCase()}))
+    limit 24`).catch(() => null)
   const rows = (((res as unknown as { rows?: unknown[] })?.rows ?? (res as unknown as unknown[]) ?? []) as Array<Record<string, unknown>>)
   const out: string[] = []
   const add = (u: string) => { if (!out.includes(u)) out.push(u) }

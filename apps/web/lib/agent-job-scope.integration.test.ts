@@ -41,17 +41,16 @@ describe.skipIf(!enabled)('one delivery is not assigned to several identities sh
   afterAll(async()=>{await closeDb()})
 
   it('excludes an unlinked shared-wallet delivery, including differently cased bindings', async()=>{
-    expect((await agentSampleJobs(ids[0]!,56,wallet)).map(x=>x.job_id)).not.toContain(tokens[0])
-    expect(await agentSampleJobs(ids[1]!,56,wallet)).toEqual([])
+    expect((await agentSampleJobs(ids[0]!,56)).map(x=>x.job_id)).not.toContain(tokens[0])
+    expect(await agentSampleJobs(ids[1]!,56)).toEqual([])
   })
   it('keeps the exact agent hire after payment-wallet rotation, even without a current wallet', async()=>{
-    expect((await agentSampleJobs(ids[0]!,56,wallet)).map(x=>x.job_id)).toEqual([tokens[1]])
-    expect((await agentSampleJobs(ids[0]!,56,null)).map(x=>x.job_id)).toEqual([tokens[1]])
+    expect((await agentSampleJobs(ids[0]!,56)).map(x=>x.job_id)).toEqual([tokens[1]])
   })
   it('retains uniquely associated outside jobs on their own network', async()=>{
-    expect((await agentSampleJobs(ids[3]!,56,unique)).map(x=>x.job_id)).toEqual([tokens[3]])
-    expect((await agentSampleJobs(ids[2]!,97,wallet)).map(x=>x.job_id)).toEqual([tokens[2]])
-    expect(await agentSampleJobs(ids[0]!,97,wallet)).toEqual([])
+    expect((await agentSampleJobs(ids[3]!,56)).map(x=>x.job_id)).toEqual([tokens[3]])
+    expect((await agentSampleJobs(ids[2]!,97)).map(x=>x.job_id)).toEqual([tokens[2]])
+    expect(await agentSampleJobs(ids[0]!,97)).toEqual([])
   })
   it('uses the same rule for profile totals and does not credit mainnet identities with testnet work', async()=>{
     const mainnet=await computeTracks(56),testnet=await computeTracks(97)
@@ -72,5 +71,25 @@ describe.skipIf(!enabled)('one delivery is not assigned to several identities sh
     expect(mismatch?.agent?.agentKey).toBeNull()
     expect(mismatch?.intent).toBeNull()
     expect(mismatch?.reasons).toContain('not_marque')
+  })
+  it('keeps outside jobs from before an identity moved wallets, and never moves them to a later holder of the old one',async()=>{
+    const moved=`0x${randomBytes(20).toString('hex')}`,later=`0x${randomBytes(20).toString('hex')}`
+    const [own,other]=[20n,21n].map(n=>(prefix+n).toString()) as [string,string]
+    const [ownId,otherId]=[own,other].map(t=>`56:${network(56).identityRegistry.toLowerCase()}:${t}`) as [string,string]
+    const before=(prefix+30n).toString(),after=(prefix+31n).toString(),hash=`0x${'1'.repeat(64)}`
+    await db().execute(sql`insert into agent(id,chain_id,token_id,contract_address,owner_address,agent_wallet) values
+      (${ownId},56,${own},${network(56).identityRegistry},${later},${later}),
+      (${otherId},56,${other},${network(56).identityRegistry},${moved},${moved})`)
+    await db().execute(sql`insert into agent_previous_wallet(chain_id,wallet,agent_id,until_block,tx_hash) values (56,${moved},${ownId},500,'0x00')`)
+    await db().execute(sql`insert into commerce_job(chain_id,job_id,client,provider,funded_raw,deliverable,state,intent_id,created_block,updated_block) values
+      (56,${before},${unique},${moved},'1',${hash},'PAID',null,500,600),
+      (56,${after},${unique},${moved},'1',${hash},'PAID',null,501,601)`)
+    expect((await agentSampleJobs(ownId,56)).map(x=>x.job_id)).toEqual([before])
+    expect((await agentSampleJobs(otherId,56)).map(x=>x.job_id)).toEqual([after])
+    const tracks=await computeTracks(56)
+    expect(tracks[own]?.jobs.delivered).toBe(1)
+    expect(tracks[other]?.jobs.delivered).toBe(1)
+    expect((await questJob(56,before))?.agent?.agentKey).toBe(ownId)
+    expect((await questJob(56,after))?.agent?.agentKey).toBe(otherId)
   })
 })

@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm'
 import { db, firstPartyAgents } from '@marque/db'
 import { NETWORKS, campaignChainId, assetAt, SUPPORTED_CHAINS, type ChainId } from './config.js'
 import { REPUTATION_REGISTRY, LOG_WINDOW, cursorOf, logsClient } from './indexer.js'
+import { outsideJobIdentity } from './provider-history.js'
 import { DELIVERED, type JobState } from './state.js'
 import { chainClient } from './chain.js'
 import { QUEST_CATEGORIES, type QuestCategory } from './supply.js'
@@ -109,10 +110,7 @@ async function hiresFor(where: ReturnType<typeof sql>): Promise<QuestHire[]> {
       select * from agent a
       where a.chain_id = j.chain_id and (
         (i.agent_id is not null and a.id = i.agent_id)
-        or (j.intent_id is null and lower(a.agent_wallet) = lower(j.provider) and not exists (
-          select 1 from agent sibling where sibling.chain_id = a.chain_id
-            and lower(sibling.agent_wallet) = lower(a.agent_wallet) and sibling.id <> a.id
-        ))
+        or (j.intent_id is null and a.id = ${outsideJobIdentity(sql`j.chain_id`, sql`j.provider`, sql`j.created_block`)})
       )
       order by (a.id = i.agent_id) desc nulls last limit 1
     ) a on true
