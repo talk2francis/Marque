@@ -68,7 +68,7 @@ export function JobActions(p: JobActionProps) {
   }, [p.state, router])
 
   const isClient = Boolean(address && p.client && address.toLowerCase() === p.client.toLowerCase())
-  const refundable = now !== null && p.refundFrom !== null && now >= p.refundFrom && (p.state === 'FUNDED' || p.state === 'EXPIRED')
+  const refundable = now !== null && p.refundFrom !== null && now >= p.refundFrom && (p.state === 'FUNDED' || p.state === 'EXPIRED' || p.state === 'DISPUTED')
   const disputable = now !== null && p.reviewEndsAt !== null && now < p.reviewEndsAt && p.state === 'SUBMITTED'
   const late = now !== null && p.submitDeadline !== null && now > p.submitDeadline && p.state === 'FUNDED'
   const canRate = ['SUBMITTED', 'COMPLETED', 'PAID', 'DISPUTED'].includes(p.state) && !p.rated && rateState.phase !== 'done'
@@ -171,6 +171,11 @@ export function JobActions(p: JobActionProps) {
           <Button variant="primary" loading={busy === 'refund'} disabled={busy !== null} onClick={() => one('refund', claimRefundCall(p.chainId, BigInt(p.jobId)), { title: 'Payment reclaimed', body: `${p.priceLabel ?? 'Your payment'} is back in your wallet.` })}>Reclaim {p.priceLabel ?? 'your payment'}</Button>
         </div>
       ) : null}
+      {p.state === 'DISPUTED' && p.refundFrom ? (
+        <p className="ja-note">{refundable
+          ? `The job's deadline has passed. If nobody has settled it yet, the wallet that paid can reclaim the full payment. Anyone can still settle first, which pays ${p.agentName} unless enough voters have rejected the delivery.`
+          : `If enough voters reject the delivery, settling the job refunds you. If not, anyone can settle it after the review window, which pays ${p.agentName}. If nobody has settled it by ${utcStamp(p.refundFrom * 1000)}, you can reclaim the full payment here.`}</p>
+      ) : null}
       {p.state === 'FUNDED' && late && !refundable && p.refundFrom ? <p className="ja-note">{p.agentName} has not delivered in time. You can reclaim your payment from {utcStamp(p.refundFrom * 1000)}.</p> : null}
 
       {isClient && disputable && p.rejectReason ? (
@@ -178,9 +183,9 @@ export function JobActions(p: JobActionProps) {
           <div>
             <b>A criterion in the terms was not met</b>
             <p>{p.rejectReason}</p>
-            <p className="ja-fine">Reject with this reason: your wallet opens a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ''}, and the reason is written into that transaction for anyone to read. The payment is held while the escrow&apos;s voters decide; unless enough reject the delivery before the window ends, the agent is paid.</p>
+            <p className="ja-fine">Reject with this reason: your wallet opens a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ''}, and the reason is written into that transaction for anyone to read. The payment is held during the review window. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job&apos;s deadline, you can reclaim the full payment.</p>
           </div>
-          <Button variant="danger" size="sm" disabled={busy !== null} loading={busy === 'dispute'} onClick={() => void one('dispute', disputeCall(p.chainId, BigInt(p.jobId), encodeReason(p.rejectReason!)), { title: 'Dispute opened with your reason', body: 'The reason is in the transaction. If enough of the escrow\'s voters reject the delivery before the window ends, you are refunded; if not, the agent is paid.' })}>Reject with reason</Button>
+          <Button variant="danger" size="sm" disabled={busy !== null} loading={busy === 'dispute'} onClick={() => void one('dispute', disputeCall(p.chainId, BigInt(p.jobId), encodeReason(p.rejectReason!)), { title: 'Dispute opened with your reason', body: 'The reason is in the transaction. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job\'s deadline, you can reclaim the full payment.' })}>Reject with reason</Button>
         </div>
       ) : null}
       {isClient && disputable && !canRate ? (
@@ -210,7 +215,7 @@ export function JobActions(p: JobActionProps) {
             <div className="ja-dispute" data-emph={answered === 'no' || undefined}>
               <div>
                 <b>Not what you asked for?</b>
-                <p>Open a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ' while the review window is open'}. The payment is held while the escrow&apos;s voters decide. If enough reject the delivery before the window ends you are refunded; if not, the agent is paid.</p>
+                <p>Open a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ' while the review window is open'}. The payment is held during the review window. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job&apos;s deadline, you can reclaim the full payment.</p>
               </div>
               <Button variant="danger" size="sm" onClick={() => setConfirmDispute(true)} disabled={busy !== null}>Open a dispute</Button>
             </div>
@@ -228,8 +233,8 @@ export function JobActions(p: JobActionProps) {
       {error && !steps?.some((s) => s.state === 'failed') ? <ErrorNote error={error} /> : null}
 
       <Modal open={confirmDispute} onClose={() => setConfirmDispute(false)} title="Open a dispute about this delivery?"
-        footer={<><Button onClick={() => setConfirmDispute(false)}>Keep the delivery</Button><Button variant="danger" onClick={() => { setConfirmDispute(false); void one('dispute', disputeCall(p.chainId, BigInt(p.jobId)), { title: 'Dispute opened', body: 'If enough of the escrow\'s voters reject the delivery before the window ends, you are refunded; if not, the agent is paid.' }) }}>Open a dispute</Button></>}>
-        <p className="ja-note">This opens a dispute on BNB Chain&apos;s escrow. The payment is held while the escrow&apos;s voters decide. If enough reject the delivery before the window ends you are refunded, otherwise {p.agentName} is paid. It costs only the network fee.</p>
+        footer={<><Button onClick={() => setConfirmDispute(false)}>Keep the delivery</Button><Button variant="danger" onClick={() => { setConfirmDispute(false); void one('dispute', disputeCall(p.chainId, BigInt(p.jobId)), { title: 'Dispute opened', body: 'If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job\'s deadline, you can reclaim the full payment.' }) }}>Open a dispute</Button></>}>
+        <p className="ja-note">This opens a dispute on BNB Chain&apos;s escrow. The payment is held during the review window. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays {p.agentName}. If nobody has by the job&apos;s deadline, you can reclaim the full payment. Each transaction you send costs only the network fee.</p>
       </Modal>
     </div>
   )

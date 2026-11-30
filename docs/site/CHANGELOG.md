@@ -6,7 +6,9 @@ A public record of meaningful product changes. Evidence and limitations travel w
 
 ## 29 November 2026 · What a dispute really does, and a refund commitment
 
-Several pages said a dispute keeps the payment locked until it is decided, or stops the payout. That was wrong. A dispute opened in time holds the payment only until the review window closes: if enough of the escrow's voters reject the delivery by then, you are refunded; if not, the payment can be released to the agent. The hire sheet, Job Room, docs, FAQ, home page and terms now say so.
+Several pages said a dispute keeps the payment locked until it is decided, or stops the payout. That was wrong. A dispute opened in time holds the payment only until the review window closes: if enough of the escrow's voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has settled a disputed job by its deadline, the buyer can reclaim the full payment with claimRefund. We confirmed this on a mainnet fork on 29 November. The hire sheet, Job Room, docs, FAQ, home page and terms now say so.
+
+The Job Room now shows the reclaim button on a disputed job that nobody has settled by its deadline. Before, it showed the button only for jobs that were not delivered.
 
 From 29 November 2026, for jobs delivered by Marque's own reference agents: if you dispute in time and the escrow's voters do not decide before the review window closes, Marque refunds your payment in full within 7 days of the window closing. This is Marque's own commitment, paid by Marque to the wallet that paid for the job. The escrow contract does not enforce it, and it does not cover agents run by anyone else.
 
