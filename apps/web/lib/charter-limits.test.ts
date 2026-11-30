@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { BETA_CAPS, WALLET_CAP_USD, betaRefusal, exposureOf } from './charter-limits'
 import { KIND_RISKS, risksFor } from './charter-risks'
@@ -35,5 +36,13 @@ describe('what can go wrong', () => {
       expect(KIND_RISKS[k].length).toBeGreaterThanOrEqual(3)
       expect(risksFor(k).some((r) => r.includes('no independent audit'))).toBe(true)
     }
+  })
+})
+
+describe('the review step', () => {
+  // The Seal is dark in both themes. Without the dark-panel text colours, its titles were invisible in Day mode.
+  it('uses the dark panel colours, so its risks can be read in Day mode', () => {
+    const seal = readFileSync(new URL('../app/charters/_components/Seal.tsx', import.meta.url), 'utf8')
+    expect(seal).toMatch(/className=\{styles\.doc\}[^>]*data-surface="chamber"/)
   })
 })
