@@ -1,7 +1,7 @@
 import type { CharterKind } from '@marque/charters/client'
 
 /**
- * Beta limits during the independent audit (Francis, 27 Nov 2026, approvals E1 to E5). Interface only: the contracts
+ * Beta limits until an independent audit is complete (owner-approved; wording updated 30 Nov 2026: no audit has started). Interface only: the contracts
  * and every exit are unchanged, and a Charter granted directly on chain is not limited by this file.
  *
  * Amounts are whole stablecoin units. Every Charter market today is a stablecoin (USDT, USDC, FDUSD; Grid Band's buy
@@ -10,7 +10,7 @@ import type { CharterKind } from '@marque/charters/client'
 export const BETA_CAPS: Readonly<Record<Exclude<CharterKind, 'range'>, number>> = { loan: 50, yield: 100, grid: 50 }
 export const WALLET_CAP_USD = 200
 export const RANGE_NEW_GRANTS = false
-export const BETA_NOTE = 'During the independent audit, new Charters are limited in the Marque interface. This is not an on-chain pause; the contracts and your exits are unchanged.'
+export const BETA_NOTE = 'Until an independent audit is complete, new Charters are limited in the Marque interface. This is not an on-chain pause; the contracts and your exits are unchanged.'
 
 const NAME: Record<CharterKind, string> = { loan: 'Loan Guard', yield: 'Yield Sweep', grid: 'Grid Band', range: 'Range Keeper' }
 const WHAT: Record<Exclude<CharterKind, 'range'>, string> = { loan: 'budget', yield: 'lifetime supply', grid: 'buy cap' }
@@ -33,10 +33,10 @@ function big(x: unknown): bigint {
  * same network can already spend.
  */
 export function betaRefusal(kind: CharterKind, amount: number, armed: number): string | null {
-  if (kind === 'range') return RANGE_NEW_GRANTS ? null : 'New Range Keeper Charters are paused in the Marque interface during the audit. Existing ones keep working, and end() and release() stay available.'
+  if (kind === 'range') return RANGE_NEW_GRANTS ? null : 'Until an independent audit is complete, new Range Keeper Charters are paused in the Marque interface. Existing ones keep working, and end() and release() stay available.'
   const cap = BETA_CAPS[kind]
-  if (amount > cap) return `During the audit a new ${NAME[kind]} can have a ${WHAT[kind]} of at most ${cap} (this one is ${round(amount)}). Lower it to continue.`
-  if (armed + amount > WALLET_CAP_USD) return `During the audit one wallet's armed Charters can spend at most $${WALLET_CAP_USD} in total. Yours can already spend about $${round(armed)}, so this one can be at most $${round(Math.max(0, WALLET_CAP_USD - armed))}. End a Charter or lower this one.`
+  if (amount > cap) return `Until an independent audit is complete, a new ${NAME[kind]} can have a ${WHAT[kind]} of at most ${cap} (this one is ${round(amount)}). Lower it to continue.`
+  if (armed + amount > WALLET_CAP_USD) return `Until an independent audit is complete, one wallet's armed Charters can spend at most $${WALLET_CAP_USD} in total. Yours can already spend about $${round(armed)}, so this one can be at most $${round(Math.max(0, WALLET_CAP_USD - armed))}. End a Charter or lower this one.`
   return null
 }
 const round = (n: number) => (Math.round(n * 100) / 100).toString()

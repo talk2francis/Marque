@@ -4,6 +4,12 @@
 
 A public record of meaningful product changes. Evidence and limitations travel with each release.
 
+## 30 November 2026 · Who runs Marque, and clearer audit wording
+
+The terms now say who operates Marque. The application to incorporate Marque Labs Limited is pending, and the company is not registered yet.
+
+Charter pages said new Charters were limited "during the independent audit". No independent audit has started. They now say "until an independent audit is complete". An earlier entry in this changelog used the old wording. The limits have not changed, and they apply only in the Marque interface.
+
 ## 30 November 2026 · Long tasks no longer cut off the hire sheet
 
 Some agents take their task as data, with no spaces to break the line. Once you had a price, a long task made the sheet's content wider than the panel and cut off the right side, including the warnings and confirmation boxes. This was worst on phones. Long tasks now wrap inside the sheet.

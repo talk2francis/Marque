@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BETA_CAPS, WALLET_CAP_USD, betaRefusal, exposureOf } from './charter-limits'
+import { BETA_CAPS, BETA_NOTE, WALLET_CAP_USD, betaRefusal, exposureOf } from './charter-limits'
 import { KIND_RISKS, risksFor } from './charter-risks'
 
 const e18 = (n: number) => (BigInt(n) * 10n ** 18n).toString()
@@ -9,6 +9,12 @@ describe('beta limits (E1 to E5)', () => {
   it('uses the approved values', () => {
     expect(BETA_CAPS).toEqual({ loan: 50, yield: 100, grid: 50 })
     expect(WALLET_CAP_USD).toBe(200)
+  })
+  it('does not suggest an audit has started', () => {
+    for (const m of [BETA_NOTE, betaRefusal('loan', 51, 0), betaRefusal('yield', 80, 150), betaRefusal('range', 0, 0)]) {
+      expect(m).toContain('Until an independent audit is complete')
+      expect(m).not.toMatch(/during the/i)
+    }
   })
   it('refuses a grant over its kind cap', () => {
     expect(betaRefusal('loan', 51, 0)).toContain('at most 50')
