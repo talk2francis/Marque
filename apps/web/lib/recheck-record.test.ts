@@ -17,7 +17,9 @@ describe('minimal original answer projection', () => {
     expect(compiled[0]?.sql).toBe('set transaction read only')
     expect(compiled[2]?.params).toEqual([56, '123'])
     expect(compiled[2]?.sql).toContain('i.chain_id = j.chain_id and i.job_id = j.job_id')
-    expect(compiled[2]?.sql).toContain('sibling.id <> a.id')
+    // A shared wallet names no identity, and an earlier wallet counts only up to the block the identity moved at.
+    expect(compiled[2]?.sql).toContain('when count(*) = 1 then min(one.id)')
+    expect(compiled[2]?.sql).toContain('j.created_block <= pw.until_block')
     expect(compiled[2]?.sql).not.toMatch(/\brating\b|\brating_comment\b/)
   })
   it.each([[56, '11', 'https://marque.trade/agents/keel/erc8183/job/123/response'], [97, '12', 'https://marque.trade/agents/keel/testnet/erc8183/job/123/response']] as const)('uses only the chain-qualified reference identity on %i', async (chain, token, url) => {
