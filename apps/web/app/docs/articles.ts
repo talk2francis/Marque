@@ -68,6 +68,7 @@ export const articles: Record<string, Article> = {
       { id: 'audit-and-operator', title: '30 November 2026 · Who runs Marque, and clearer audit wording', paragraphs: [
         'The terms now say who operates Marque. The application to incorporate Marque Labs Limited is pending, and the company is not registered yet.',
         'Charter pages said new Charters were limited "during the independent audit". No independent audit has started. They now say "until an independent audit is complete". An earlier entry in this changelog used the old wording. The limits have not changed, and they apply only in the Marque interface.',
+        'The published team wallet list now includes the Charters demo wallet. Its note now says that the list is not complete, so a missing wallet may still belong to the team. The demo wallet has no hires in Marque\'s job index.',
       ] },
       { id: 'hire-sheet-wrap', title: '30 November 2026 · Long tasks no longer cut off the hire sheet', paragraphs: [
         'Some agents take their task as data, with no spaces to break the line. Once you had a price, a long task made the sheet\'s content wider than the panel and cut off the right side, including the warnings and confirmation boxes. This was worst on phones. Long tasks now wrap inside the sheet.',
