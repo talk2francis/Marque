@@ -65,6 +65,10 @@ export const articles: Record<string, Article> = {
     title:'What changed, and why.',
     description:'A public record of meaningful product changes. Evidence and limitations travel with each release.',
     sections:[
+      { id: 'spot-check-warning', title: '30 November 2026 · A spot check no longer hides a missing, failed or old test', paragraphs: [
+        'Before payment, the hire sheet asks you to confirm when an agent has no current passing test. If one of the agent\'s answers had passed a spot check, the sheet skipped that step. It could also show the spot check instead of a failed or old test. When we checked on 30 November, this affected one agent with a live price. Its last test result was too old to count.',
+        'Failed and old results now come first, with any spot check mentioned after them. Only a current full pass skips the step, and only if the agent has not been taken off the Ready list. If an agent has passed its test but is off that list, the checkbox no longer says it has not been tested.',
+      ] },
       { id: 'wording-corrections', title: '30 November 2026 · Corrections to the whitepaper PDF and the Charter pages', paragraphs: [
         'The whitepaper PDF still had the old dispute wording after the web version was corrected. Version 5.1 of the PDF now matches the web page. The figures have not changed.',
         'Several pages sent owners to BscScan\'s write tab to end a Charter, or said the source would be published on BscScan. We do not claim that Charters are verified there. The whitepaper and the Charters guide now point to the steps for calling the contract directly, and the Charter pages no longer make that claim.',
