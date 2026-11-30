@@ -8,11 +8,29 @@ if [ "$2" = all ]; then mapfile -t LIST < <(services 1); else service_ok "$2" ||
 bad=0
 for s in "${LIST[@]}"; do
   u="marque-signer-$s.service"
-  if [ "$1" != status ]; then systemctl --no-ask-password "$1" "$u" </dev/null >/dev/null 2>&1 || true; fi
+  # "start" also makes the service start at boot, and "stop" also turns that off.
+  case "$1" in
+    start) systemctl --no-ask-password enable --now "$u" </dev/null >/dev/null 2>&1 || true ;;
+    stop) systemctl --no-ask-password disable --now "$u" </dev/null >/dev/null 2>&1 || true ;;
+    restart) systemctl --no-ask-password restart "$u" </dev/null >/dev/null 2>&1 || true ;;
+  esac
 done
-[ "$1" = status ] || sleep 5
+# "active" is not enough: a service that keeps restarting is active for a few seconds each time. A seller counts as
+# running only if it answers on its own port, the answer comes from its own process, and it did not restart meanwhile.
+up() { local port="$1" u="marque-signer-$2.service" pid n code
+  pid="$(systemctl show -p MainPID --value "$u")"; n="$(systemctl show -p NRestarts --value "$u")"
+  [ "${pid:-0}" != 0 ] || return 1
+  code="$(curl -q --noproxy '*' -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/.well-known/agent-card.json" || true)"
+  [ "$code" = 200 ] || return 1
+  grep -q "pid=$pid," <<<"$(ss -H -tlnp "sport = :$port")" || return 1
+  [ "$(systemctl show -p MainPID --value "$u")" = "$pid" ] && [ "$(systemctl show -p NRestarts --value "$u")" = "$n" ]; }
 for s in "${LIST[@]}"; do
-  st="$(systemctl is-active "marque-signer-$s.service" </dev/null 2>/dev/null || true)"; echo "  $s: $st"
-  if [ "$1" = stop ]; then [ "$st" = inactive ] || bad=1; elif [ "$st" != active ]; then bad=1; fi
+  st="$(systemctl is-active "marque-signer-$s.service" </dev/null 2>/dev/null || true)"
+  en="$(systemctl is-enabled "marque-signer-$s.service" </dev/null 2>/dev/null || true)"
+  if [ "$1" = start ] && [ "$en" != enabled ]; then echo "  $s: will not start at boot"; bad=1; fi
+  if [ "$1" = stop ]; then [ "$st" = inactive ] && [ "$en" = disabled ] || bad=1; echo "  $s: $st"; continue; fi
+  port="$(services 1 4 | awk -v s="$s" '$1==s{print $2}')"; ok=0; tries=1; [ "$1" = status ] || tries=20
+  while :; do if up "$port" "$s"; then ok=1; break; fi; tries=$((tries-1)); [ "$tries" -gt 0 ] || break; sleep 3; done
+  if [ "$ok" = 1 ]; then echo "  $s: running"; else echo "  $s: not answering ($st)"; bad=1; fi
 done
 if [ "$bad" = 0 ]; then echo "PASS: $1"; else echo "FAIL: $1 (see the list above)"; exit 1; fi

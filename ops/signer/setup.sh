@@ -9,8 +9,14 @@ NODE_V=v22.23.2; NODE_SHA=d60acfe00a2932254bb0ad20e01b0d74397a0875595de719654b21
 PNPM_V=9.15.9;   PNPM_SHA=cf86a7ad764406395d4286a6d09d730711720acc6d93e9dce9ac7ac4dc4a28a7
 step() { echo "- $*"; }
 
-# 1. The check must have passed in the last hour. MARQUE_SIGNER_TEST=1 is only for a server that will never hold real keys.
-if [ "${MARQUE_SIGNER_TEST:-}" != 1 ]; then
+# 1. The check must have passed in the last hour. MARQUE_SIGNER_TEST=1 skips that for a rehearsal with throwaway keys.
+# It also marks the host, and the real setup stops while the mark or anything else from a rehearsal is still there.
+TESTMARK=/root/.marque-signer-rehearsal
+if [ "${MARQUE_SIGNER_TEST:-}" = 1 ]; then
+  touch "$TESTMARK"; echo "REHEARSAL: use throwaway keys only"
+else
+  [ ! -e "$TESTMARK" ] || die "a rehearsal was run here and has not been cleaned up"
+  [ -z "$(ls -A "$VAR/keys" 2>/dev/null)" ] || [ -e "$ETC/setup-complete" ] || die "there are key folders from an earlier run"
   R="$(find /root -maxdepth 1 -name 'signer-check-*.txt' -mmin -60 | sort | tail -1)"
   [ -n "$R" ] && [ "$(tail -1 "$R")" = "ALL CHECKS PASSED" ] || die "run check.sh first: its newest report must say ALL CHECKS PASSED and be less than an hour old"
 fi
@@ -49,7 +55,7 @@ step "Installing the settings and commands"
 install -m 644 -o root -g root "$HERE/services.conf" "$HERE/approved-commit" "$HERE/backup-recipient" "$ETC/"
 install -m 644 -o root -g root "$HERE/lib.sh" "$OPT/admin/lib.sh"
 install -m 755 -o root -g root "$HERE"/bin/marque-signer-* /usr/local/sbin/
-install -m 755 -o root -g root "$HERE/login-alert.sh" "$OPT/admin/login-alert.sh"
+install -m 755 -o root -g root "$HERE/login-alert.sh" "$HERE/run-seller.sh" "$OPT/admin/"
 [ -e "$ETC/common.env" ] || install -m 600 -o root -g root /dev/null "$ETC/common.env"
 chown root:root "$ETC/common.env"; chmod 600 "$ETC/common.env"
 
@@ -94,14 +100,13 @@ Group=$user
 WorkingDirectory=$VAR/work/$name
 Environment=HOME=$VAR/home/$user NODE_ENV=production AGENT_PORT=$port AGENT_BIND_HOST=127.0.0.1
 Environment=MARQUE_AGENT_PUBLIC_URL=https://marque.trade$path ERC8183_AGENT_URL=https://marque.trade$path/erc8183
-Environment=TSX_TSCONFIG_PATH=$OPT/current/agents/$key/tsconfig.json
 EnvironmentFile=$ETC/common.env
 EnvironmentFile=$VAR/keys/$key/.env.local
 ExecStartPre=$NODE $OPT/current/ops/signer/seller-config.mjs $name
-ExecStart=$NODE --import file://$OPT/current/node_modules/tsx/dist/loader.mjs $OPT/current/agents/$key/src/unifiedMain.ts
+ExecStart=$OPT/admin/run-seller.sh $key
 Restart=always
 RestartSec=5
-MemoryMax=400M
+MemoryMax=700M
 TasksMax=128
 LimitCORE=0
 UMask=0077
@@ -164,10 +169,11 @@ refused $C-ctl status; refused $C-ctl start sshd; refused $C-ctl status keel ext
 refused $C-keygen x; refused $C-update x; refused VAR=/tmp $C-ctl status all
 # Control: an allowed command must really run. Without this, a broken sudo setup would look like a perfect lockout.
 out="$(setpriv --reuid=operator --regid=signer-operator --init-groups env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/home/operator sudo -n marque-signer-ctl status all 2>&1 </dev/null || true)"
-[ "$(grep -cE '^  [a-z-]+: [a-z]+$' <<<"$out")" = "$(services 1 | grep -c .)" ] || { echo "  FAIL  the operator's allowed command did not run"; fails=1; }
+[ "$(grep -cE '^  [a-z-]+: (running|not answering)' <<<"$out")" = "$(services 1 | grep -c .)" ] || { echo "  FAIL  the operator's allowed command did not run"; fails=1; }
 # One service's user must not be able to read another service's key folder.
 as_user signer-bound cat "$P/file" >/dev/null 2>&1 && { echo "  FAIL  one service user could read another's file"; fails=1; }
 rm -f -- "$P/file"; rmdir "$P"
 [ "$fails" = 0 ] || die "the operator lockout test failed. Do not create keys."
+[ "${MARQUE_SIGNER_TEST:-}" = 1 ] || touch "$ETC/setup-complete"
 trap - ERR
 echo "PASS: setup is finished. No key was made and no service was started."
