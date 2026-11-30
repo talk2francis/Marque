@@ -85,30 +85,7 @@ visudo -cqf "$S"; install -m 440 -o root -g root "$S" /etc/sudoers.d/marque-sign
 step "Writing the services (none is enabled or started)"
 while read -r name user port chain key; do
   if [ "$chain" = 97 ]; then path="/agents/$key/testnet"; else path="/agents/$key"; fi
-  cat > "/etc/systemd/system/marque-signer-$name.service" <<UNIT
-[Unit]
-Description=Marque seller $name
-After=network-online.target
-Wants=network-online.target
-ConditionPathExists=$VAR/keys/$key/.env.local
-StartLimitIntervalSec=300
-StartLimitBurst=10
-
-[Service]
-User=$user
-Group=$user
-WorkingDirectory=$VAR/work/$name
-Environment=HOME=$VAR/home/$user NODE_ENV=production AGENT_PORT=$port AGENT_BIND_HOST=127.0.0.1
-Environment=MARQUE_AGENT_PUBLIC_URL=https://marque.trade$path ERC8183_AGENT_URL=https://marque.trade$path/erc8183
-EnvironmentFile=$ETC/common.env
-EnvironmentFile=$VAR/keys/$key/.env.local
-ExecStartPre=$NODE $OPT/current/ops/signer/seller-config.mjs $name
-ExecStart=$OPT/admin/run-seller.sh $key
-Restart=always
-RestartSec=5
-MemoryMax=700M
-TasksMax=128
-LimitCORE=0
+  LIMITS="LimitCORE=0
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
@@ -134,12 +111,71 @@ RemoveIPC=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-SystemCallFilter=~@privileged @resources @debug @mount
+SystemCallFilter=~@privileged @resources @debug @mount"
+  cat > "/etc/systemd/system/marque-signer-$name.service" <<UNIT
+[Unit]
+Description=Marque seller $name
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=$VAR/keys/$key/.env.local
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+User=$user
+Group=$user
+WorkingDirectory=$VAR/work/$name
+Environment=HOME=$VAR/home/$user NODE_ENV=production AGENT_PORT=$port AGENT_BIND_HOST=127.0.0.1
+Environment=MARQUE_AGENT_PUBLIC_URL=https://marque.trade$path ERC8183_AGENT_URL=https://marque.trade$path/erc8183
+EnvironmentFile=$ETC/common.env
+EnvironmentFile=$VAR/keys/$key/.env.local
+ExecStartPre=$NODE $OPT/current/ops/signer/seller-config.mjs $name
+ExecStart=$OPT/admin/run-seller.sh $key
+Restart=always
+RestartSec=5
+MemoryMax=700M
+TasksMax=128
+$LIMITS
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-  chmod 644 "/etc/systemd/system/marque-signer-$name.service"
+  # See claim.mjs. It checks once a minute, and stops checking once it has finished.
+  cat > "/etc/systemd/system/marque-signer-claim-$name.service" <<UNIT
+[Unit]
+Description=Marque identity claim for $name
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=$VAR/keys/$key/.env.local
+ConditionPathExists=!$VAR/work/$name/claim.done
+
+[Service]
+Type=oneshot
+User=$user
+Group=$user
+WorkingDirectory=$VAR/work/$name
+Environment=HOME=$VAR/home/$user NODE_ENV=production
+EnvironmentFile=$ETC/common.env
+ExecStart=$NODE $OPT/current/ops/signer/claim.mjs $key $chain $VAR/keys/$key $VAR/work/$name
+TimeoutStartSec=240
+MemoryMax=700M
+TasksMax=64
+$LIMITS
+UNIT
+  cat > "/etc/systemd/system/marque-signer-claim-$name.timer" <<UNIT
+[Unit]
+Description=Marque identity claim for $name, once a minute
+
+[Timer]
+OnActiveSec=30
+OnUnitInactiveSec=60
+AccuracySec=10
+RandomizedDelaySec=15
+
+[Install]
+WantedBy=timers.target
+UNIT
+  chmod 644 "/etc/systemd/system/marque-signer-$name.service" "/etc/systemd/system/marque-signer-claim-$name".{service,timer}
 done < <(services 1 2 4 5 6)
 systemctl daemon-reload
 

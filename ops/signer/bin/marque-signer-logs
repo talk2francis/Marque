@@ -1,9 +1,9 @@
 #!/bin/bash -p
-# marque-signer-logs SERVICE    The last 100 log lines, with anything that looks like a secret hidden. No pager.
+# marque-signer-logs SERVICE    The last 100 log lines of a service and its identity claim job, with anything that looks like a secret hidden. No pager.
 set -euo pipefail
 . /opt/marque-signer/admin/lib.sh
 [ $# = 1 ] || die "usage: marque-signer-logs SERVICE"
 service_ok "$1" || die "unknown service"
-journalctl --no-pager -q -o short-iso -n 100 -u "marque-signer-$1.service" </dev/null \
+journalctl --no-pager -q -o short-iso -n 100 -u "marque-signer-$1.service" -u "marque-signer-claim-$1.service" </dev/null \
   | sed -E 's/(0x)?[0-9a-fA-F]{64,}/[64+ hex hidden]/g; s#(https?://)[^ "]*#\1[address hidden]#g; s/([Pp]assword|[Ss]ecret|[Tt]oken|[Kk]ey|PASSWORD|SECRET|TOKEN|KEY)(["'"'"']?[=:] ?["'"'"']?)[^ ,"'"'"'}]+/\1\2[hidden]/g' \
   | tr -cd '\11\12\40-\176'
