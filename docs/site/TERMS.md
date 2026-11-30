@@ -2,7 +2,7 @@
 
 > Mirrors [https://marque.trade/docs/terms](https://marque.trade/docs/terms). Generated from the same source as the page (`pnpm site-docs`); a test keeps the two identical.
 
-Practical rules for using the marketplace. Published 27 September 2026, updated 29 November 2026.
+Practical rules for using the marketplace. Published 27 September 2026, updated 30 November 2026.
 
 ## The service
 
@@ -35,6 +35,8 @@ This is Marque's own commitment, paid by Marque to the wallet that paid for the 
 The service and agent outputs can contain errors or become unavailable. We do not promise uninterrupted access, successful investment outcomes or campaign rewards. Test badges describe recorded evidence, not insurance or a blanket endorsement. Nothing here excludes rights or responsibilities that applicable law does not permit to be excluded.
 
 ## Updates and contact
+
+Marque is operated by its founder, OKAFOR FRANCIS CHUKWUNONSO, in Nigeria. An application to incorporate Marque Labs Limited, which will then operate Marque, was submitted to the Corporate Affairs Commission of Nigeria on 29 November 2026 and is pending; the company is not registered yet. Legal notices: legal@marque.trade.
 
 Material changes will be reflected in these documents and the changelog.
 

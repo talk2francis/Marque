@@ -1,5 +1,5 @@
 {
-  "$comment": "Every wallet Marque or its team controls. Activity from these is flagged team_wallet and never counts toward the Set and Earn quest (SPEC-TRACKING 9). Francis adds his personal wallets here.",
+  "$comment": "Wallets the team runs for Marque, plus some other team and test wallets. This is not a complete list, so a wallet that is missing from it is not shown to be outside the team. Activity from these is flagged team_wallet and never counts toward the Set and Earn quest (SPEC-TRACKING 9).",
   "wallets": [
     {
       "address": "0x5B1c9fBc684a1722Bb5C66C0B22F149dA69768d6",
@@ -258,6 +258,7 @@
         56,
         97
       ]
-    }
+    },
+    { "address": "0x7f0CD650b3b8586945905027eE3925F5571E172C", "role": "Charters demo wallet (owned the last three armed mainnet Charters, ended 30 November 2026)", "chainIds": [56] }
   ]
 }
