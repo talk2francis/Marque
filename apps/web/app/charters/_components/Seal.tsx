@@ -81,7 +81,7 @@ export function Seal({
 
   return createPortal(
     <div className={styles.chamber} onMouseDown={(e) => { if (e.target === e.currentTarget && !signing) onClose() }}>
-      <div className={styles.doc} ref={doc} role="dialog" aria-modal="true" aria-labelledby="seal-title" data-phase={phase}>
+      <div className={styles.doc} ref={doc} data-surface="chamber" role="dialog" aria-modal="true" aria-labelledby="seal-title" data-phase={phase}>
         <div className={styles.head}>
           <h2 id="seal-title" className={styles.title}>{phase === 'sealed' ? 'Charter granted' : 'Seal your charter'}</h2>
           <button type="button" className={styles.close} onClick={onClose} disabled={signing} aria-label={signing ? 'Signing: the Seal stays open until the wallet answers' : 'Close'}><X aria-hidden="true" /></button>

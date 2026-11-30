@@ -65,6 +65,9 @@ export const articles: Record<string, Article> = {
     title:'What changed, and why.',
     description:'A public record of meaningful product changes. Evidence and limitations travel with each release.',
     sections:[
+      { id: 'seal-day-mode', title: '30 November 2026 · The Charter review step is readable in Day mode', paragraphs: [
+        'In Day mode, some text in the step before you sign a Charter was too dark to read on its dark panel. This included the titles "Seal your charter" and "What can go wrong". The list of risks and the checkbox under it could still be read. Night mode, the default, was not affected. All the text in this step now uses the right colours in both modes. The risks, the limits and what you sign have not changed.',
+      ] },
       { id: 'refund-commitment', title: '29 November 2026 · What a dispute really does, and a refund commitment', paragraphs: [
         'Several pages said a dispute keeps the payment locked until it is decided, or stops the payout. That was wrong. A dispute opened in time holds the payment only until the review window closes: if enough of the escrow\'s voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has settled a disputed job by its deadline, the buyer can reclaim the full payment with claimRefund. We confirmed this on a mainnet fork on 29 November. The hire sheet, Job Room, docs, FAQ, home page and terms now say so.',
         'The Job Room now shows the Refund button on a disputed job that nobody has settled by its deadline. Before, it showed the button only for jobs that were not delivered.',
