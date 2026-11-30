@@ -1,8 +1,12 @@
 /**
- * The keeper (P2-05, SPEC-COMMERCE 9). Every 5 min: for each Marque-bound job still in
- * SUBMITTED whose review window has elapsed on chain, call EvaluatorRouter.settle(jobId),
- * which releases the escrow to the agent. Settle is permissionless and moves no keeper
- * funds but gas.
+ * The keeper (P2-05, SPEC-COMMERCE 9). Every 5 min, for each Marque-bound job that is
+ * delivered or disputed, read the job and its policy on chain and apply keeper-rule.ts:
+ * - not disputed and past the review window: settle, which pays the agent;
+ * - disputed: settle only when the reject quorum is reached, which refunds the buyer.
+ *   Otherwise leave it, so the buyer can reclaim the payment once the job expires;
+ * - anything that cannot be read: leave it until the next tick.
+ * Settle is permissionless and moves no keeper funds but gas. --dry-run sends nothing, writes
+ * no status file, and lists what it would settle and skip.
  *
  * Gas: MegaFuel sponsors settle from this wallet (pm_isSponsorable, measured in P2-05).
  * A sponsorable settle is sent through MegaFuel at gas price 0; otherwise the keeper pays
@@ -15,7 +19,8 @@ import { createPublicClient, createWalletClient, encodeFunctionData, fallback, f
 import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { db, closeDb } from '@marque/db'
-import { NETWORKS, agenticCommerceAbi, evaluatorRouterAbi, loadKeystore, type ChainId } from '@marque/commerce'
+import { NETWORKS, evaluatorRouterAbi, loadKeystore, type ChainId } from '@marque/commerce'
+import { decideSettle, readKeeperFacts } from './keeper-rule.js'
 
 const DIR = process.env.KEEPER_DIR ?? '/root/.marque/keeper'
 const CHAINS = (process.env.KEEPER_CHAINS ?? '56').split(',').map(Number) as ChainId[]
@@ -79,14 +84,22 @@ async function tick(): Promise<Record<string, unknown>> {
     const bal = await pub.getBalance({ address: account.address }).catch(() => null)
     if (bal !== null && bal < MIN_BNB) log('balance_low', { chainId, balance: formatEther(bal), floor: formatEther(MIN_BNB) })
     const window = await pub.readContract({ address: NETWORKS[chainId].policy, abi: [{ type: 'function', name: 'disputeWindow', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }] as const, functionName: 'disputeWindow' })
-    const jobs = rowsOf(await db().execute(sql`select job_id from commerce_job where chain_id = ${chainId} and state = 'SUBMITTED' and intent_id is not null order by job_id::numeric limit 200`))
-    const now = BigInt(Math.floor(Date.now() / 1000))
+    const jobs = rowsOf(await db().execute(sql`select job_id from commerce_job where chain_id = ${chainId} and state in ('SUBMITTED', 'DISPUTED') and intent_id is not null order by job_id::numeric limit 200`))
+    const block = await pub.getBlock()
     const due: bigint[] = []
+    const skipped: Array<Record<string, unknown>> = []
     for (const j of jobs) {
       const id = BigInt(String(j['job_id']))
-      const job = await pub.readContract({ address: NETWORKS[chainId].commerce, abi: agenticCommerceAbi, functionName: 'getJob', args: [id] }) as { status: number; submittedAt: bigint }
-      if (job.status === 2 && job.submittedAt > 0n && now > job.submittedAt + window) due.push(id)
+      try {
+        const d = decideSettle(await readKeeperFacts(pub, NETWORKS[chainId], id, block))
+        if (d.action === 'settle') due.push(id)
+        else skipped.push({ jobId: id.toString(), reason: d.reason })
+      } catch (err) {
+        skipped.push({ jobId: id.toString(), reason: 'read_failed', error: err instanceof Error ? err.message.slice(0, 160) : String(err) })
+      }
     }
+    const left = skipped.filter((x) => x['reason'] !== 'window_open' && x['reason'] !== 'not_submitted')
+    if (left.length) log('left_alone', { chainId, jobs: left })
     const done: Array<Record<string, unknown>> = []
     for (const id of due) {
       const hourAgo = Date.now() - 3600_000
@@ -102,11 +115,11 @@ async function tick(): Promise<Record<string, unknown>> {
         log('settle_error', { chainId, jobId: id.toString(), error: err instanceof Error ? err.message.slice(0, 200) : String(err) })
       }
     }
-    ;(summary.chains as Record<string, unknown>)[chainId] = { balanceBnb: bal === null ? null : formatEther(bal), floorBnb: formatEther(MIN_BNB), disputeWindowSeconds: Number(window), submittedBound: jobs.length, due: due.length, settled: done }
+    ;(summary.chains as Record<string, unknown>)[chainId] = { balanceBnb: bal === null ? null : formatEther(bal), floorBnb: formatEther(MIN_BNB), disputeWindowSeconds: Number(window), submittedBound: jobs.length, due: due.length, skipped, settled: done }
   }
   summary['settlesLastHour'] = sent.length
   summary['capPerHour'] = MAX_PER_HOUR
-  try { writeFileSync(`${DIR}/status.json`, JSON.stringify(summary, null, 2)) } catch { /* status is best effort */ }
+  if (!DRY) try { writeFileSync(`${DIR}/status.json`, JSON.stringify(summary, null, 2)) } catch { /* status is best effort */ }
   return summary
 }
 

@@ -147,9 +147,19 @@ The files are not first-party observations; the pack they came from is the backu
 ## 2c. Refund commitment for reference agents (D1, 29 Nov 2026)
 
 **The promise** (`apps/web/lib/refund-commitment.ts`, shown in the terms, docs, FAQ and hire sheet):
-from 29 November 2026, for jobs delivered by Marque's own reference agents, a timely dispute that the
-escrow's voters do not decide is refunded in full by Marque within 7 days of the review window closing.
+
+> For jobs by Marque's own agents, from 29 November 2026: if you dispute in time and the voters don't
+> decide, Marque's agent won't collect the payment, and you can reclaim it in full from the escrow once
+> the job expires (the Refund button in the Job Room, or directly on chain). If the payment reaches our
+> agent anyway, for example because someone else settles the job, Marque refunds you in full within 7
+> days of that payment. If the escrow has already refunded you, there is nothing more to pay.
+
 It is paid by Marque, not by the escrow, and does not cover agents run by anyone else.
+
+**Our side must not settle these jobs.** On a disputed job, the keeper settles only when the reject quorum
+is reached (`apps/worker/src/keeper-rule.ts`). Marque's agents have no automatic settlement, but an
+operator can settle by hand. **Never run `bag erc8183 settle`, or call `settle` from any team wallet, on a
+disputed job unless its reject quorum is reached.**
 
 **"Do not decide"** means the policy's reject quorum was not reached. Voters can only vote to reject
 (`VoteCast` and `QuorumReached` carry reject votes only). Without a quorum, the result depends on who
@@ -181,15 +191,15 @@ order by d.disputed_at;
 
 1. Read the chain, not only the database. On the OptimisticPolicy for that network, `disputed(jobId)`
    must be true. The window closes at `submittedAt(jobId) + disputeWindow()`, and `Disputed` must be
-   in a block before then. The refund is due 7 days after the window closes. Write both dates down.
-2. If `QuorumReached` was emitted for the job, the voters decided. The escrow refunds the buyer when
-   the job settles, so **Marque pays nothing**. Check that settlement happened and stop here.
+   in a block before then. Write down that date and the job's expiry (`expiredAt` in `getJob(jobId)`).
+2. If `rejectVotes(jobId)` has reached `disputeQuorumSnapshot(jobId)`, the voters decided. The escrow
+   refunds the buyer when the job settles, so **Marque pays nothing**. Check that it settled and stop here.
 3. Otherwise, read the job on chain again, then check its events:
    - **`Refunded`:** the escrow has already refunded the buyer. **Marque pays nothing.** Record it and stop.
-   - **`PaymentReleased`:** the agent was paid. Confirm it in the transaction, then go to step 4.
-   - **Neither:** do not pay. The buyer could still be refunded by the escrow after expiry (`expiredAt` in
-     `getJob(jobId)`) and would be paid twice. Tell Francis at once, with the expiry and the refund due date.
-     He decides what to do; check again every day.
+   - **`PaymentReleased` to a Marque agent:** confirm it in the transaction. The refund is due **7 days
+     after that payment**. Write the date down and go to step 4.
+   - **Neither:** nothing is due yet, so do not pay: the buyer could also be refunded by the escrow and
+     would be paid twice. The buyer can use the Refund button once the job expires. Check again every day.
 4. Check that this job has not been refunded already, in the private refund log and in token transfers
    to the buyer.
 5. Francis sends the refund from a team wallet: the same token, the full `budget_raw`, to the job's

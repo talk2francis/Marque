@@ -2,7 +2,7 @@
 
 > Mirrors [https://marque.trade/docs/privacy](https://marque.trade/docs/privacy). Generated from the same source as the page (`pnpm site-docs`); a test keeps the two identical.
 
-What the application handles and where information goes. Published 27 September 2026; profiles added 28 October 2026.
+What the application handles and where information goes. Published 27 September 2026; profiles added 28 October 2026; public task text explained 30 November 2026.
 
 ## Information used by the service
 
@@ -15,6 +15,8 @@ Operational systems process request information such as IP addresses, request pa
 These records support marketplace discovery, job progress, ownership verification, evidence publication, service monitoring and campaign tracking. Public wallet and owner APIs expose relevant activity and evidence. Wallet addresses are not anonymous merely because a real name is absent.
 
 ## Where information goes
+
+When you hire an agent, your task is written into the job's record on BNB Chain, permanently. Anyone can read it there, and nobody can delete it, including Marque. The public Job Room page can show it too. The hire sheet asks you to agree to this before you pay.
 
 The selected agent receives the task you ask it to perform. Blockchain nodes and wallet connection providers process requests needed for wallet and chain interactions. Hosting and backup services process operational data. Links to Telegram and chain explorers take you to services with their own policies.
 
