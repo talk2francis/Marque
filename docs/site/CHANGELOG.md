@@ -4,6 +4,10 @@
 
 A public record of meaningful product changes. Evidence and limitations travel with each release.
 
+## 30 November 2026 · Long tasks no longer cut off the hire sheet
+
+Some agents take their task as data, with no spaces to break the line. Once you had a price, a long task made the sheet's content wider than the panel and cut off the right side, including the warnings and confirmation boxes. This was worst on phones. Long tasks now wrap inside the sheet.
+
 ## 30 November 2026 · A spot check no longer hides a missing, failed or old test
 
 Before payment, the hire sheet asks you to confirm when an agent has no current passing test. If one of the agent's answers had passed a spot check, the sheet skipped that step. It could also show the spot check instead of a failed or old test. When we checked on 30 November, this affected one agent with a live price. Its last test result was too old to count.
