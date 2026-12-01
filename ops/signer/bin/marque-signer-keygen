@@ -1,0 +1,38 @@
+#!/bin/bash -p
+# Creates every key in services.conf that does not exist yet, each as its own user, and one encrypted backup of them all.
+# Takes no options. Prints only public addresses, results and the backup's path. Never replaces a key.
+set -euo pipefail
+. /opt/marque-signer/admin/lib.sh
+[ $# = 0 ] || die "this command takes no options"
+dumps_off || die "crash dumps are on, so no key was made"
+exec 9>"$ETC/.keygen.lock"; flock -n 9 || die "another run is in progress"
+ulimit -c 0
+RECIPIENT="$(cat "$ETC/backup-recipient")"
+[[ "$RECIPIENT" =~ ^age1[02-9ac-hj-np-z]{58}$ ]] || die "the backup recipient is missing or not valid; no key was created"
+REL="$(readlink -f "$OPT/current")"; [ -f "$REL/ops/signer/keygen.mjs" ] || die "the approved code is not installed"
+# If any key folder already holds something, stop before making anything. A second run never mixes old and new keys.
+while read -r key user; do
+  d="$VAR/keys/$key"
+  [ "$(stat -c '%U %a %F' "$d" 2>/dev/null)" = "$user 700 directory" ] || die "the folder for $key is missing or has the wrong owner or mode"
+  [ -z "$(ls -A "$d")" ] || die "a key for $key already exists; nothing was changed"
+done < <(services 6 2 | sort -u)
+made=()
+undo() { local k; for k in "${made[@]}"; do find "$VAR/keys/$k" -mindepth 1 -type f -exec shred -u -- {} + ; find "$VAR/keys/$k" -mindepth 1 -depth -type d -empty -delete; done; }
+trap 'trap - ERR INT TERM HUP; undo; echo "FAIL: stopped; every key made by this run was removed"; exit 1' ERR INT TERM HUP
+LIST=""
+while read -r key user; do
+  made+=("$key")
+  addr="$(as_user "$user" "$NODE" --disable-warning=ExperimentalWarning "$REL/ops/signer/keygen.mjs" "$VAR/keys/$key")"
+  [[ "$addr" =~ ^0x[0-9a-fA-F]{40}$ ]] || false
+  LIST+="$key $addr"$'\n'
+done < <(services 6 2 | sort -u)
+# The backup goes straight from tar into age, so no unencrypted copy is ever written to disk.
+OUT="/root/signer-keys-$(date -u +%Y%m%dT%H%M%SZ).tar.age"
+( umask 077; tar -C "$VAR" -cf - keys | age -r "$RECIPIENT" -o "$OUT" )
+[ -s "$OUT" ] && [ "$(head -c 21 "$OUT")" = "age-encryption.org/v1" ] || false
+printf '%s' "$LIST" > "$ETC/addresses.txt"
+trap - ERR INT TERM HUP
+echo "Public addresses (safe to share):"; printf '%s' "$LIST" | sed 's/^/  /'
+echo "Encrypted backup: $OUT"
+echo "  SHA-256 $(sha256sum "$OUT" | cut -d' ' -f1)"
+echo "PASS: $(printf '%s' "$LIST" | grep -c .) keys created, checked and backed up. Nothing else was printed."

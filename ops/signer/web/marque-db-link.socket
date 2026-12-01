@@ -1,0 +1,12 @@
+[Unit]
+Description=Database proxy for the signing host, on the private link only
+After=wg-quick@wg-marque.service
+Requires=wg-quick@wg-marque.service
+
+[Socket]
+ListenStream=10.77.0.1:5433
+FreeBind=no
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target
