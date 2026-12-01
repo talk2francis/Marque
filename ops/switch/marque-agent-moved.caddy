@@ -1,0 +1,43 @@
+# Imported inside a seller's handle_path, in place of marque-agent-upstream.caddy, once that seller has moved:
+#   import /etc/caddy/marque-agent-moved.caddy <port> <folder of saved answers>
+# An answer saved before the move comes from that folder. Everything else goes to the seller over the private link.
+# Conditions in one matcher can run in any order, so none may use a value found by another. That's why each saved
+# answer has the same path as its public link.
+@saved200 {
+	method GET HEAD
+	path_regexp ^/erc8183/job/[0-9]{1,20}/response$
+	file {
+		root {args[1]}/200
+		try_files {path}
+	}
+}
+handle @saved200 {
+	root * {args[1]}/200
+	header Content-Type "application/json; charset=utf-8"
+	header Cache-Control "public, max-age=60"
+	file_server
+}
+@saved409 {
+	method GET HEAD
+	path_regexp ^/erc8183/job/[0-9]{1,20}/response$
+	file {
+		root {args[1]}/409
+		try_files {path}
+	}
+}
+handle @saved409 {
+	root * {args[1]}/409
+	header Content-Type "application/json; charset=utf-8"
+	header Cache-Control "no-store"
+	file_server {
+		status 409
+	}
+}
+handle {
+	# Seller processes close idle connections after five seconds, so close them here first. This does not retry requests.
+	reverse_proxy 10.77.0.2:{args[0]} {
+		transport http {
+			keepalive 2s
+		}
+	}
+}
