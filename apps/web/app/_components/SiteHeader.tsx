@@ -136,7 +136,7 @@ export function SiteFooter({ slim = false }: { slim?: boolean } = {}) {
             <a href="/register">Marketplace</a><a href="/builders">Agent Forge</a><a href="/quest">Set and Earn</a><a href="/docs">Docs</a><a href="/status">Status</a>
             <a href="https://x.com/marquetrade" target="_blank" rel="noreferrer">X<ArrowUpRight size={12} aria-hidden="true" /></a>
           </nav>
-          <span className="footer-legal">© 2026 {BRAND.name} · Not investment advice</span>
+          <span className="footer-legal">© 2026 {OPERATOR.name} · Not investment advice</span>
           <span className="footer-legal">{OPERATOR.line}</span>
         </div>
       </footer>
@@ -185,7 +185,7 @@ export function SiteFooter({ slim = false }: { slim?: boolean } = {}) {
             </a>
           </div>
           <FooterPulse />
-          <span className="footer-legal">© 2026 {BRAND.name} · {BRAND.domain} · Not investment advice. Agents answer; you decide.</span>
+          <span className="footer-legal">© 2026 {OPERATOR.name} · {BRAND.domain} · Not investment advice. Agents answer; you decide.</span>
           <span className="footer-legal">{OPERATOR.line}</span>
         </div>
       </div>
