@@ -1,4 +1,5 @@
 'use client'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_NOTE } from '../../../lib/charters-pause'
 import { useQuery } from '@tanstack/react-query'
 
 /**
@@ -36,6 +37,7 @@ export function KindLines({ owner, chainId = 56, kinds = ['yield', 'grid'], posi
         return (
           <li key={l.kind} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', fontSize: 14, color: 'var(--ink-2)' }}>
             {mine.length ? mine.map((c) => <a key={c.address} href={`/charters/${c.chainId}/${c.address}`} style={{ color: 'var(--ink)', textUnderlineOffset: 3 }}>{c.kindName} armed, {c.address.slice(0, 6)}…{c.address.slice(-4)}</a>)
+              : CHARTERS_PAUSED ? <span>New charters: {CHARTERS_PAUSED_NOTE}.</span>
               : <><a className="btn btn--sm" href={`/charters/new?kind=${l.kind}&chain=${chainId}&account=${owner}${positionId ? `&position=${positionId}` : ''}`}>{l.cta}</a><span>{l.words}</span></>}
           </li>
         )

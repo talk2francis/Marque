@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../../lib/charters-pause'
 import { chartersVisible, PREVIEW_COOKIE } from '../../../lib/charters-access'
 import styles from '../docs.module.css'
 import { DocSection, DocShell } from '../_ui/DocShell'
@@ -17,7 +18,7 @@ const sections = [
 export default async function ChartersDocs() {
   if (!chartersVisible((await cookies()).get(PREVIEW_COOKIE)?.value)) notFound()
   return <DocShell current="charters" label="Docs · Charters" title="Charters: agents that act for you, inside lines you draw." lede="A charter is an onchain limit on what an agent may do for you. Four kinds today: Loan Guard, Yield Sweep, Grid Band and Range Keeper." sections={sections}
-    actions={<><a className="btn btn--primary" href="/charters/new">Grant a charter</a><a className="btn" href="/docs/developers/charters">For builders</a></>}>
+    actions={<>{CHARTERS_PAUSED ? <span role="status">New charters: {CHARTERS_PAUSED_WORDS}</span> : <a className="btn btn--primary" href="/charters/new">Grant a charter</a>}<a className="btn" href="/docs/developers/charters">For builders</a></>}>
     <DocSection id="what" title="What a charter is">
       <p>An onchain limit on what an agent may do for you. You sign it once. It ends on the date you choose, or sooner if you end it. Everything it may do is fixed in its own small contract when you create it: nobody, including Marque, can widen it afterwards. It does one job, and only when the chain shows the condition, read in the same transaction.</p>
     </DocSection>

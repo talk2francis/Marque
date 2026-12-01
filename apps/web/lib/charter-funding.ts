@@ -1,8 +1,11 @@
 import { erc20Abi, type Address } from 'viem'
+import { CHARTERS_PAUSED, assertCreationOpen } from './charters-pause'
 
 /** A grant's lifetime ceiling is not a deposit. Require only usable starting funds. */
 export interface StartingFunds { token: Address; symbol: string; minimum: bigint; nativeWrap?: bigint }
-export function assertGrantWallet(actual: { address?: string; chainId?: number }, owner: string, chainId: number) {
+/** Every step that creates a Charter calls this first, in all four builders, so the pause is checked here too. */
+export function assertGrantWallet(actual: { address?: string; chainId?: number }, owner: string, chainId: number, paused: boolean = CHARTERS_PAUSED) {
+  assertCreationOpen(paused)
   if (actual.address?.toLowerCase() !== owner.toLowerCase()) throw new Error('The connected wallet changed. Close this review and read your wallet again.')
   if (actual.chainId !== chainId) throw new Error('The wallet network changed. Switch back to this charter’s network before signing.')
 }

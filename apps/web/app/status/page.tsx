@@ -8,6 +8,7 @@ import { indexerStatus, questStats, campaignChainId } from '@marque/commerce'
 import { Statement, Chip, ProvenanceChip } from '@marque/ui'
 import { cookies } from 'next/headers'
 import { SiteHeader, SiteFooter } from '../_components/SiteHeader'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_NOTE } from '../../lib/charters-pause'
 import { chartersVisible, PREVIEW_COOKIE } from '../../lib/charters-access'
 import { chartersStatus } from '../../lib/guards'
 import { chartersV2Status } from '../../lib/charters-v2'
@@ -362,7 +363,7 @@ export default async function StatusPage() {
               <table className={styles.table} tabIndex={0} aria-label="Charters watchers per chain">
                 <thead><tr><th>Network</th><th>Armed</th><th>Last check</th><th>Keel via Altana</th><th>Backup watcher</th><th>Last action</th></tr></thead>
                 <tbody>{charters.map((c) => {
-                  const chip = (path: string | null) => path === 'ok' ? <Chip tone="holds">ok</Chip> : path === 'paused' ? <Chip tone="watch">degraded</Chip> : <Chip tone="watch">unknown</Chip>
+                  const chip = (path: string | null) => CHARTERS_PAUSED ? <Chip tone="watch">paused</Chip> : path === 'ok' ? <Chip tone="holds">ok</Chip> : path === 'paused' ? <Chip tone="watch">degraded</Chip> : <Chip tone="watch">unknown</Chip>
                   const t = (v: string | null) => (v ? new Date(v).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'none yet')
                   return (
                     <tr key={c.chainId}>
@@ -380,11 +381,12 @@ export default async function StatusPage() {
               </table>
             )}
             <p className={styles.note}>Loan Guard v1. Armed charters, checks and actions come from the chain&apos;s events and the watchers&apos; sampled reads; each path&apos;s state is the watcher process&apos;s own report. A guard can always be acted on by anyone, and ended by its owner, whatever these show.</p>
+            {CHARTERS_PAUSED ? <p className={styles.note}>New charters: {CHARTERS_PAUSED_NOTE}. Until then, our agents and backup watcher do not act on charters. Events are still indexed.</p> : null}
             {chartersV2 && chartersV2 !== 'unavailable' ? (
               <table className={styles.table} tabIndex={0} aria-label="Charters per network and kind">
                 <thead><tr><th>Network</th><th>Kind</th><th>Armed</th><th>Last check</th><th>Primary path</th><th>Backup path</th><th>Last action</th></tr></thead>
                 <tbody>{chartersV2.map((c) => {
-                  const chip = (path: string | null) => path === 'ok' ? <Chip tone="holds">ok</Chip> : path === 'paused' ? <Chip tone="watch">degraded</Chip> : <Chip tone="watch">unknown</Chip>
+                  const chip = (path: string | null) => CHARTERS_PAUSED ? <Chip tone="watch">paused</Chip> : path === 'ok' ? <Chip tone="holds">ok</Chip> : path === 'paused' ? <Chip tone="watch">degraded</Chip> : <Chip tone="watch">unknown</Chip>
                   const t = (v: string | null) => (v ? new Date(v).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'none yet')
                   const name = { loan: 'Loan Guard', yield: 'Yield Sweep', grid: 'Grid Band', range: 'Range Keeper' }[c.kind]
                   return (

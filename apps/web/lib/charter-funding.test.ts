@@ -26,9 +26,9 @@ describe('charter starting funds', () => {
     await expect(checkStartingFunds(client(20n, 1000n), owner, [need])).rejects.toThrow('too little')
   })
   it('refuses a changed account or network', () => {
-    expect(() => assertGrantWallet({ address: owner, chainId: 97 }, owner, 97)).not.toThrow()
-    expect(() => assertGrantWallet({ address: token, chainId: 97 }, owner, 97)).toThrow('wallet changed')
-    expect(() => assertGrantWallet({ address: owner, chainId: 56 }, owner, 97)).toThrow('network changed')
+    expect(() => assertGrantWallet({ address: owner, chainId: 97 }, owner, 97, false)).not.toThrow()
+    expect(() => assertGrantWallet({ address: token, chainId: 97 }, owner, 97, false)).toThrow('wallet changed')
+    expect(() => assertGrantWallet({ address: owner, chainId: 56 }, owner, 97, false)).toThrow('network changed')
   })
 })
 

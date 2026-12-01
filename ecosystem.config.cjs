@@ -162,7 +162,7 @@ const DB_POOLS = {
   'marque-web': [5, 2], 'marque-web-b': [5, 2], 'marque-mcp': [2, 1],
   'marque-probe': [4, 1], 'marque-ingest': [2, 1], 'marque-indexer': [2, 1], 'marque-quotes': [2, 1],
   'marque-classify': [2, 1], 'marque-pancake-watch': [2, 1], 'marque-keeper': [2, 1], 'marque-campaign': [2, 1],
-  'marque-conform': [2, 1], 'marque-charters-worker': [2, 2], 'marque-charters-keys': [2, 1], 'charters-fixture-mm': [2, 1],
+  'marque-conform': [2, 1], 'marque-charters-worker': [2, 2], 'charters-fixture-mm': [2, 1],
 }
 const withPool = (app) => {
   const pool = DB_POOLS[app.name]
@@ -259,13 +259,14 @@ module.exports = {
     },
     {
       // Charters worker (AGENTS.md section 14): indexes v1 and v2 charters, watches them and asks them to act.
-      // Holds only session keys, Sluicegate's executor and the backup watcher; agent admin keys live in charters-keys.
+      // New Charters are paused and no charter is armed, so this worker only indexes: every acting path is off, and no
+      // key is loaded. charters-keys, which grants and revokes sessions, is not run here.
       name: 'marque-charters-worker',
       cwd: `${ROOT}/apps/worker`,
       script: 'src/charters.ts',
       interpreter: 'node',
       node_args: '--import tsx',
-      env: { ...env, NODE_ENV: 'production', CHARTERS_CHAINS: '56,97', CHARTERS_V2: '1' },
+      env: { ...env, NODE_ENV: 'production', CHARTERS_CHAINS: '56,97', CHARTERS_V2: '1', CHARTERS_ALTANA: '0', CHARTERS_BACKUP: '0', CHARTERS_V2_KINDS: 'none', CHARTERS_SESSION_MASTER: 'none' },
       autorestart: true,
       max_restarts: 20,
       restart_delay: 30000,
@@ -275,25 +276,6 @@ module.exports = {
       time: true,
       out_file: '/root/.pm2/logs/marque-charters-worker-out.log',
       error_file: '/root/.pm2/logs/marque-charters-worker-err.log',
-    },
-    {
-      // Grants and revokes Altana sessions, then exits (S11): the only process that loads agent admin keys.
-      // Start the next pass after this one exits so a slow grant is never interrupted by the minute boundary.
-      name: 'marque-charters-keys',
-      cwd: `${ROOT}/apps/worker`,
-      script: 'src/charters-keys.ts',
-      interpreter: 'node',
-      node_args: '--import tsx',
-      env: { ...env, NODE_ENV: 'production', CHARTERS_CHAINS: '56,97' },
-      autorestart: true,
-      restart_delay: 60000,
-      max_restarts: 20,
-      // Startup exceeded the previous 300 MiB cap before the pass could complete.
-      max_memory_restart: '650M',
-      kill_timeout: 120000,
-      time: true,
-      out_file: '/root/.pm2/logs/marque-charters-keys-out.log',
-      error_file: '/root/.pm2/logs/marque-charters-keys-err.log',
     },
     {
       // BSC TESTNET ONLY (R6): moves Marque's labelled fixture pool. Refuses any other chain.

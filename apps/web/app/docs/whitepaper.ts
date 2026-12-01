@@ -264,8 +264,8 @@ export const SECTIONS: PaperSection[] = [
         ['quotes', 'Asks sellers for quotes with explicit signature mode; re-notifies stalled jobs', 'Before expiry; 1 min to 6 h failure backoff'],
         ['indexer', 'Reads commerce and reputation events', 'Every 6 s, 3 confirmations'],
         ['keeper', 'Settles jobs whose review window closed', 'Sponsored gas, capped per hour'],
-        ['charters', 'Watches armed charters and calls act when the chain shows the condition', 'Continuous'],
-        ['charters-keys', 'Grants and revokes the narrow session keys Marque\'s agents use for charters', 'Each minute; exits at once when idle'],
+        ['charters', 'Indexes charters, watches armed ones and calls act when the chain shows the condition', 'Continuous; acting paused since 1 December 2026'],
+        ['charters-keys', 'Grants and revokes the narrow session keys Marque\'s agents use for charters', 'Paused since 1 December 2026, while signing moves to a separate server'],
         ['alerts', 'Health, restart loops, stale data, to the team', 'Every minute'],
       ] },
       { kind: 'list', items: [

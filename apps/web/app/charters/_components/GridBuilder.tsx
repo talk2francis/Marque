@@ -5,6 +5,7 @@ import { getPublicClient } from '@wagmi/core'
 import { ArrowRight, ShieldCheck, X } from 'lucide-react'
 import { encodeFunctionData, parseAbi, type Address, type Hex } from 'viem'
 import { CHARTER_CHAINS, V2, gridBandFactoryAbi, type CharterChainId, type ReviewedPool } from '@marque/charters/client'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../../lib/charters-pause'
 import { AgentAvatar } from '../../_components/AgentAvatar'
 import { AddressChip } from '../../_components/ui'
 import {
@@ -91,6 +92,7 @@ export function GridBuilder({ initialChain, initialAccount, demo }: { initialCha
 
   const beta = useBetaLimits('grid', chainId, who.isOwner ? account : null, Number(buyCapU) / 1e18)
   const blocker = (() => {
+    if (CHARTERS_PAUSED) return { words: CHARTERS_PAUSED_WORDS }
     if (load !== 'ok' || quote?.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Read your wallet successfully before granting.' }
     if (!factory) return { words: `Grid Band is not on ${CHAIN_NAME[chainId]} yet.` }
     if (beta.refusal && who.isOwner) return { words: beta.refusal }

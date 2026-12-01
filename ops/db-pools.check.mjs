@@ -21,14 +21,14 @@ const apps = module.exports.apps
 
 test('every process that opens database connections has its own limit', () => {
   const uses = (app) => app.cwd.endsWith('/apps/worker') || app.cwd.endsWith('/apps/web')
-  assert.ok(apps.filter(uses).length >= 15)
+  assert.ok(apps.filter(uses).length >= 14)
   for (const app of apps.filter(uses)) {
     for (const key of ['PGPOOL_MAX', 'CHARTERS_PGPOOL_MAX']) assert.match(String(app.env[key]), /^[1-5]$/, `${app.name} ${key}`)
   }
 })
 
 test('both web slots and every worker together stay under the Postgres limit', () => {
-  const chartersUsers = new Set(['marque-web', 'marque-web-b', 'marque-mcp', 'marque-charters-worker', 'marque-charters-keys', 'charters-fixture-mm'])
+  const chartersUsers = new Set(['marque-web', 'marque-web-b', 'marque-mcp', 'marque-charters-worker', 'charters-fixture-mm'])
   let total = ALERTS
   for (const app of apps) {
     if (!app.cwd.endsWith('/apps/worker') && !app.cwd.endsWith('/apps/web')) continue

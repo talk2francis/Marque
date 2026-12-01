@@ -8,6 +8,7 @@ import { ArrowRight, ShieldCheck, X } from 'lucide-react'
 import {
   V2,  CHARTER_CHAINS, dropToHealth, HEALTH_ONE, priceAtHealth, priceToUsd, repayAtTrigger, type CharterChainId,
 } from '@marque/charters/client'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../../lib/charters-pause'
 import { AgentAvatar } from '../../_components/AgentAvatar'
 import { AddressChip } from '../../_components/ui'
 import {
@@ -179,6 +180,7 @@ export function Builder({ initialChain, initialAccount, initialMarket, demo }: {
   const isOwner = Boolean(wallet && wallet.toLowerCase() === account.toLowerCase())
   const beta = useBetaLimits('loan', chainId, wallet ?? null, budgetUnits !== null ? Number(budgetUnits + tipBudgetOf(tipUnits)) / 10 ** decimals : 0)
   const blocker: { words: string; action?: { label: string; run: () => void } } | null = (() => {
+    if (CHARTERS_PAUSED) return { words: CHARTERS_PAUSED_WORDS }
     if (!factory) return { words: `Loan Guard is not on ${CHAIN_NAME[chainId]} yet. You can draw and test a charter here; granting opens when the guard is live on this network.` }
     if (!quote || !rule || quote.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Reading the loan.' }
     if (quote.noLoan) return { words: `No Venus loan found for this address on ${CHAIN_NAME[chainId]}.` }
