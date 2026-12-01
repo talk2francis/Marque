@@ -1,0 +1,12 @@
+[Unit]
+Description=Marque restore drill web server (read only, with a password)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/root/restore/caddy.env
+ExecStart=/usr/local/bin/caddy run --config /root/marque/ops/restore/drill.caddy --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes

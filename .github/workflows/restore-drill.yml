@@ -1,0 +1,95 @@
+name: Restore drill
+
+# Runs the restore script on new Ubuntu 24.04 machines with a small made-up backup. No real data or secret is used.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ops/restore/**'
+      - 'ops/edge/**'
+      - 'ops/web-upstream.caddy'
+      - 'scripts/build-web.sh'
+      - 'ecosystem.config.cjs'
+      - '.github/workflows/restore-drill.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    name: Restore on a new server (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [drill, rebuild]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: marque
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: marque
+        ports: ['5544:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Make a small test backup with the real table layout
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --filter @marque/db...
+          export DATABASE_URL=postgresql://marque:test-only@127.0.0.1:5544/marque
+          (cd packages/db && npx tsx src/migrate.ts)
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "insert into worker_status values ('keeper', '{\"note\":\"restore test\"}', now()); alter table worker_status enable row level security; create policy signer_keeper_row on worker_status using (worker = 'keeper') with check (worker = 'keeper');"
+          mkdir -p "$RUNNER_TEMP/in"
+          pg_dump --no-owner --no-privileges "$DATABASE_URL" | gzip > "$RUNNER_TEMP/in/marque-20260101T000000Z.sql.gz"
+          pg_dump --no-owner --no-privileges "$DATABASE_URL" | gzip > "$RUNNER_TEMP/in/charters-20260101T000000Z.sql.gz"
+          ls -l "$RUNNER_TEMP/in"
+      - name: Bad inputs are refused before anything changes
+        run: sudo bash ops/restore/test-refusals.sh "$RUNNER_TEMP/in" "$COMMIT" "$RUNNER_TEMP/refusals"
+
+      - name: Run the drill
+        if: matrix.mode == 'drill'
+        run: sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --host drill.marque.trade --ci-test
+      - name: Check what the drill copy serves and refuses
+        if: matrix.mode == 'drill'
+        run: sudo bash ops/restore/test-drill.sh drill.marque.trade
+
+      - name: Make a rebuild settings file with test-only secrets
+        if: matrix.mode == 'rebuild'
+        run: |
+          set -euo pipefail
+          P="$(openssl rand -hex 24)"; S="$RUNNER_TEMP/settings.env"
+          cp ops/restore/drill.env "$S"
+          {
+            echo "MARQUE_PUBLIC_URL=https://marque.trade"
+            echo "DATABASE_URL=postgresql://marque:$P@127.0.0.1:5432/marque"
+            echo "CHARTERS_DATABASE_URL=postgresql://marque:$P@127.0.0.1:5432/marque_charters"
+            echo "MARQUE_CLAIM_SECRET=$(openssl rand -hex 32)"
+          } >> "$S"
+      - name: Run the rebuild
+        if: matrix.mode == 'rebuild'
+        run: sudo bash ops/restore/restore-new-host.sh --rebuild --in "$RUNNER_TEMP/in" --commit "$COMMIT" --settings "$RUNNER_TEMP/settings.env" --ci-test
+      - name: Check that the rebuilt site is private
+        if: matrix.mode == 'rebuild'
+        run: sudo bash ops/restore/test-rebuild.sh "$RUNNER_TEMP/settings.env"
+
+      - name: A second run on the same server is refused
+        run: |
+          if out="$(sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --ci-test 2>&1)"; then echo "a second run was allowed"; exit 1; fi
+          echo "$out"
+          grep -q "is already here. Use a new server" <<<"$out"
+      - name: Service logs
+        if: failure()
+        run: sudo journalctl --no-pager -n 60 -u marque-restore-web -u marque-restore-edge -u marque-restore-caddy
