@@ -1,0 +1,21 @@
+# The web server for a restore drill. restore-new-host.sh sets DRILL_HOST, DRILL_HASH and DRILL_TLS.
+# It only lets people read pages, and only with the password. Any other host name gets no site.
+{
+	admin off
+	skip_install_trust
+}
+{$DRILL_HOST} {
+	{$DRILL_TLS}
+	# One explicit route keeps these in order: refuse changes, ask for the password, then show the site.
+	route {
+		header X-Robots-Tag "noindex, nofollow"
+		@change not method GET HEAD
+		respond @change "This is a read-only copy for a drill." 403
+		basic_auth {
+			marque {$DRILL_HASH}
+		}
+		# The site never sees the drill's password.
+		request_header -Authorization
+		import /root/marque/ops/web-upstream.caddy 3200
+	}
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Marque website, restored copy (this server only)
+After=postgresql.service redis-server.service
+
+[Service]
+WorkingDirectory=/root/marque/apps/web/.next/standalone/apps/web
+EnvironmentFile=/root/.marque/secrets.env
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1 PORT=3200 PGPOOL_MAX=5 CHARTERS_PGPOOL_MAX=2 MARQUE_ROOT=/root/marque
+ExecStart=/usr/local/bin/node --experimental-async-context-frame server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes

@@ -1,0 +1,66 @@
+name: Restore drill
+
+# Runs the restore script on a new Ubuntu 24.04 machine with a small made-up backup. No real data or secret is used.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ops/restore/**'
+      - 'ops/web-upstream.caddy'
+      - 'scripts/build-web.sh'
+      - '.github/workflows/restore-drill.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  drill:
+    name: Restore on a new server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: marque
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: marque
+        ports: ['5544:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Make a small test backup with the real table layout
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile --filter @marque/db...
+          export DATABASE_URL=postgresql://marque:test-only@127.0.0.1:5544/marque
+          (cd packages/db && npx tsx src/migrate.ts)
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "insert into worker_status values ('keeper', '{\"note\":\"restore test\"}', now()); alter table worker_status enable row level security; create policy signer_keeper_row on worker_status using (worker = 'keeper') with check (worker = 'keeper');"
+          mkdir -p "$RUNNER_TEMP/in"
+          pg_dump --no-owner --no-privileges "$DATABASE_URL" | gzip > "$RUNNER_TEMP/in/marque-20260101T000000Z.sql.gz"
+          pg_dump --no-owner --no-privileges "$DATABASE_URL" | gzip > "$RUNNER_TEMP/in/charters-20260101T000000Z.sql.gz"
+          ls -l "$RUNNER_TEMP/in"
+      - name: Bad inputs are refused before anything changes
+        run: sudo bash ops/restore/test-refusals.sh "$RUNNER_TEMP/in" "$COMMIT" "$RUNNER_TEMP/refusals"
+      - name: Run the drill
+        run: sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --host drill.marque.trade --ci-test
+      - name: Check what the drill copy serves and refuses
+        run: sudo bash ops/restore/test-drill.sh drill.marque.trade
+      - name: A second run on the same server is refused
+        run: |
+          if out="$(sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --ci-test 2>&1)"; then echo "a second run was allowed"; exit 1; fi
+          echo "$out"
+          grep -q "is already here. Use a new server" <<<"$out"
+      - name: Service logs
+        if: failure()
+        run: sudo journalctl --no-pager -n 60 -u marque-restore-web -u marque-restore-edge -u marque-restore-caddy

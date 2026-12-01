@@ -1,0 +1,11 @@
+[Unit]
+Description=Marque edge cache, restored copy (this server only)
+
+[Service]
+WorkingDirectory=/root/marque
+Environment=NODE_ENV=production EDGE_PORT=3190 EDGE_MAX_MB=256 EDGE_ORIGIN_CONCURRENCY=2 EDGE_BACKGROUND_CONCURRENCY=1
+ExecStart=/usr/local/bin/node ops/edge/server.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
