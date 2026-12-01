@@ -25,6 +25,13 @@ refuse() { # refuse "expected words" CONF [SSH_CONNECTION]
   say "  nothing changed" "$(changed)" no
 }
 say "before: nothing is set up yet" "$(changed)" no
+# GitHub's machines come with an extra key file. The setup must refuse it, as it would on a real server. After that,
+# it is renamed (not deleted), so the other checks can run.
+P=/home/packer/.ssh/authorized_keys
+if [ -s "$P" ]; then
+  refuse "another file also accepts SSH keys: $P" "$W/good.conf"
+  mv -n -- "$P" "$P.from-the-image"
+fi
 
 head -2 "$W/good.conf" > "$W/two-keys.conf"; echo "block_ssh_from 203.0.113.10" >> "$W/two-keys.conf"
 refuse "exactly three founder_key lines" "$W/two-keys.conf"
