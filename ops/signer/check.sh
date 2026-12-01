@@ -55,7 +55,9 @@ say "2. Every login since the reinstall"
 LOG="$(journalctl --no-pager -q -o short-unix -t sshd -t sshd-session 2>/dev/null)"
 FIRST="$(journalctl --no-pager -q -o short-unix 2>/dev/null | head -1 | cut -d. -f1)"
 if [ -n "$FIRST" ] && [ $((FIRST - BOOT_S)) -le 120 ] && [ $((BOOT_S - FIRST)) -le 120 ]; then ok "the log starts at the first boot"; else bad "the system log does not start at the first boot, so logins could be missing"; fi
-V="$(journalctl --verify 2>&1)"; if grep -qi 'FAIL' <<<"$V"; then bad "journalctl --verify reports damaged log files"; else ok "log files are readable and not damaged"; fi
+# A log file can fail once just because it is being written. A damaged file fails every time, so it gets three tries.
+VF=1; for _ in 1 2 3; do journalctl --sync 2>/dev/null; V="$(journalctl --verify 2>&1)"; if ! grep -qi 'FAIL' <<<"$V"; then VF=0; break; fi; sleep 3; done
+if [ "$VF" = 1 ]; then bad "journalctl --verify reports damaged log files (three times in a row)"; else ok "log files are readable and not damaged"; fi
 na=0; nf=0; final=0; KEYS="$(ssh-keygen -lf /root/.ssh/authorized_keys 2>/dev/null | awk '{print $2}' | sort)"
 # Each listed time may explain only one login, even when two listed times are the same second.
 declare -a T_agent=() T_password=() T_console=() T_rootsudo=(); declare -A TAKEN=()

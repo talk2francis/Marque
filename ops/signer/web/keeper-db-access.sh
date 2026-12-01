@@ -40,6 +40,8 @@ grant usage on schema public to signer_keeper;
 grant select (chain_id, job_id, state, intent_id, provider) on commerce_job to signer_keeper;
 commit;
 SQL
+# The rule below names no login. A backup includes the rule but not logins, so naming one would stop a restore on a
+# server that does not have it. Only signer_keeper is granted access to the table; its owner is not limited by the rule.
 if [ "$(sql -c "select to_regclass('public.worker_status') is not null")" = t ]; then
   sql >/dev/null <<'SQL'
 set lock_timeout = '2s'; set client_min_messages = warning;
@@ -47,7 +49,7 @@ begin;
 grant select, insert, update on worker_status to signer_keeper;
 alter table worker_status enable row level security;
 drop policy if exists signer_keeper_row on worker_status;
-create policy signer_keeper_row on worker_status to signer_keeper using (worker = 'keeper') with check (worker = 'keeper');
+create policy signer_keeper_row on worker_status using (worker = 'keeper') with check (worker = 'keeper');
 commit;
 SQL
   echo "PASS: the keeper's login can read the jobs columns and use its own status row"
