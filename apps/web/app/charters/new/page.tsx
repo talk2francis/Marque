@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 import { isAddress } from 'viem'
 import { CHARTER_CHAINS, V2, isCharterChain, type CharterChainId, type CharterKind } from '@marque/charters'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../../lib/charters-pause'
 import { SiteHeader, SiteFooter } from '../../_components/SiteHeader'
 import { chartersVisible, PREVIEW_COOKIE } from '../../../lib/charters-access'
 import { Builder } from '../_components/Builder'
@@ -61,6 +62,7 @@ export default async function NewCharterPage({ searchParams }: { searchParams: P
           </div>
           <p className={styles.lede}>{meta.lede}</p>
         </header>
+        {CHARTERS_PAUSED ? <p className={styles.lede} role="status">New charters: {CHARTERS_PAUSED_WORDS}</p> : null}
         <nav className={b.kindTabs} role="tablist" aria-label="Kind of charter">
           {KINDS.map((k) => (
             <Link key={k.kind} href={q(k.kind)} role="tab" aria-selected={k.kind === kind} aria-controls="builder" replace scroll={false}>{k.name} <small>{k.agent}</small></Link>

@@ -1,4 +1,5 @@
 import { BRAND } from '@marque/ui/brand'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../lib/charters-pause'
 import { CHARTERS_MEDIA } from '../../lib/film-media'
 import { mediaUrl } from '../../lib/film'
 import { ChartersFilm } from '../_components/film/ChartersFilm'
@@ -75,9 +76,10 @@ export default async function ChartersHub() {
             <h1 className={styles.title}>Agents that act for you, <em>inside lines you draw.</em></h1>
             <p className={styles.lede}>Pick what you want handled. Draw the limits. An agent acts only when the chain shows your condition, only inside your limits, and you can end it any time.</p>
             <div className={styles.ctas}>
-              <a className={styles.primary} href="/charters/new?kind=loan">Grant a charter</a>
+              {CHARTERS_PAUSED ? <a className={styles.secondary} href="/charters/new?kind=loan">Preview the builders</a> : <a className={styles.primary} href="/charters/new?kind=loan">Grant a charter</a>}
               {live ? <a className={styles.secondary} href={`/charters/${live.chainId}/${live.address}`}>See a live charter</a> : null}
             </div>
+            {CHARTERS_PAUSED ? <p className={styles.fine} role="status">New charters: {CHARTERS_PAUSED_WORDS}</p> : null}
           </div>
           <div className={styles.heroReplay}><NightReplay /></div>
           <ul className={styles.promises}>
@@ -119,7 +121,7 @@ export default async function ChartersHub() {
                   <b>{k.name}</b><span>Live</span>
                   <p>{k.promise}</p>
                   <p className={styles.fine}>{m.live ? `Mainnet: ${m.armed} armed, ${m.actions} actions.` : 'Mainnet: not live yet.'} {t.live ? `Testnet: ${t.armed} armed, ${t.actions} actions.` : ''} Acts: {k.agent}, or any agent you name.</p>
-                  <a className={styles.secondary} href={`/charters/new?kind=${k.kind}`}>{k.cta}</a>
+                  <a className={styles.secondary} href={`/charters/new?kind=${k.kind}`}>{CHARTERS_PAUSED ? 'Preview the builder' : k.cta}</a>
                 </li>
               )
             })}

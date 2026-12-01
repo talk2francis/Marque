@@ -5,6 +5,7 @@ import { getPublicClient } from '@wagmi/core'
 import { ArrowRight, ShieldCheck, X } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { CHARTER_CHAINS, V2, yieldSweepFactoryAbi, type CharterChainId } from '@marque/charters/client'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../../lib/charters-pause'
 import { AgentAvatar } from '../../_components/AgentAvatar'
 import { AddressChip } from '../../_components/ui'
 import { amount, compact, dateWords, expiryFor, KIND_DURATIONS, newSalt, units, yieldCalls, yieldDefaults, yieldNow, yieldProblem, yieldSentence } from '../../../lib/charters-builder-v2'
@@ -102,6 +103,7 @@ export function YieldBuilder({ initialChain, initialAccount, demo }: { initialCh
   const factory = V2[chainId].yieldFactory
   const beta = useBetaLimits('yield', chainId, who.isOwner ? account : null, Number(capU) / 10 ** d)
   const blocker = (() => {
+    if (CHARTERS_PAUSED) return { words: CHARTERS_PAUSED_WORDS }
     if (!factory) return { words: `Yield Sweep is not on ${CHAIN_NAME[chainId]} yet.` }
     if (load !== 'ok' || quote?.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Read your wallet successfully before granting.' }
     if (!m || !band) return { words: 'Reading your wallet and Venus.' }

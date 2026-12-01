@@ -5,6 +5,7 @@ import { getPublicClient } from '@wagmi/core'
 import { ArrowRight, ShieldCheck, X } from 'lucide-react'
 import { getAddress, parseAbi, keccak256, toBytes, type Address } from 'viem'
 import { CHARTER_CHAINS, V2, rangeKeeperFactoryAbi, type CharterChainId, type ReviewedPool } from '@marque/charters/client'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../../lib/charters-pause'
 import { AgentAvatar } from '../../_components/AgentAvatar'
 import { AddressChip } from '../../_components/ui'
 import {
@@ -86,6 +87,7 @@ export function RangeBuilder({ initialChain, initialAccount, initialPosition, de
 
   const beta = useBetaLimits('range', chainId, who.isOwner ? account : null, 0)
   const blocker = (() => {
+    if (CHARTERS_PAUSED) return { words: CHARTERS_PAUSED_WORDS }
     if (!factory) return { words: `Range Keeper is not on ${CHAIN_NAME[chainId]} yet.` }
     if (beta.refusal) return { words: beta.refusal }
     if (load !== 'ok' || quote?.chainId !== chainId || quote.account.toLowerCase() !== account.toLowerCase()) return { words: 'Reading your PancakeSwap positions.' }

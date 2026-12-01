@@ -1,4 +1,5 @@
 'use client'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_NOTE } from '../../../lib/charters-pause'
 import { useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 
@@ -42,6 +43,7 @@ export function GuardLine({ owner, chainId = 56 }: { owner: string; chainId?: 56
       </p>
     )
   }
+  if (CHARTERS_PAUSED) return <p style={style}>New charters: {CHARTERS_PAUSED_NOTE}.</p>
   return (
     <p style={style}>
       <a className="btn btn--sm" href={`/charters/new?kind=loan&chain=${chainId}&account=${owner}`}>Guard this loan</a>

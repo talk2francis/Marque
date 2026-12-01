@@ -1,6 +1,7 @@
 'use client'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
+import { CHARTERS_PAUSED, CHARTERS_PAUSED_WORDS } from '../../lib/charters-pause'
 import { HealthRule } from '../charters/_components/HealthRule'
 import { Skeleton } from '../_components/ui'
 import styles from './mycharters.module.css'
@@ -158,11 +159,11 @@ export function MyCharters({ address }: { address: string }) {
       ) : (
         <div className={styles.empty}>
           <p>No charters yet. A charter does one job for you, only when the chain shows the condition: guard a Venus loan, sweep idle stablecoins into Venus, trade a price band, or keep a PancakeSwap range.</p>
-          <a className="btn btn--primary" href={`/charters/new?account=${address}`}>Grant a charter</a>
+          {CHARTERS_PAUSED ? <p role="status">New charters: {CHARTERS_PAUSED_WORDS}</p> : <a className="btn btn--primary" href={`/charters/new?account=${address}`}>Grant a charter</a>}
         </div>
       )}
       {(guards.length || v2.data?.length) && !guards.some((g) => g.status === 'armed') && !(v2.data ?? []).some((c) => c.status === 'armed') ? (
-        <div className={styles.suggest}><p>None of your charters is armed now.</p><a className="btn btn--sm" href={`/charters/new?account=${address}`}>Grant a charter</a></div>
+        <div className={styles.suggest}><p>None of your charters is armed now.</p>{CHARTERS_PAUSED ? <span role="status">New charters: {CHARTERS_PAUSED_WORDS}</span> : <a className="btn btn--sm" href={`/charters/new?account=${address}`}>Grant a charter</a>}</div>
       ) : null}
     </div>
   )
