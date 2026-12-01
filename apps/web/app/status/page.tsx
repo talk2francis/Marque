@@ -166,6 +166,10 @@ export default async function StatusPage() {
   const measuredAgo = projection.ageMs < 90_000 ? `${Math.max(1, Math.round(projection.ageMs / 1000))} s ago` : `${Math.round(projection.ageMs / 60_000)} min ago`
   let keeper: { at: string; keeper: string; settlesLastHour: number; capPerHour: number; chains: Record<string, { balanceBnb: string | null; floorBnb: string; submittedBound: number; due: number }> } | null = null
   try { keeper = JSON.parse(readFileSync(process.env.KEEPER_STATUS ?? '/root/.marque/keeper/status.json', 'utf8')) } catch { keeper = null }
+  // The keeper may run on another server, so it also saves its status as a database row. Show whichever is newer.
+  const keeperRow = await withDeadline(db().execute(sql`select status from worker_status where worker = 'keeper'`), 1500)
+    .then((r) => (((r as { rows?: unknown[] }).rows ?? r) as Array<{ status?: NonNullable<typeof keeper> }>)[0]?.status ?? null).catch(() => null)
+  if (keeperRow?.at && keeperRow.chains && (!keeper || Date.parse(keeperRow.at) > Date.parse(keeper.at))) keeper = keeperRow
   const cursor = cursorQ.rows
   const probes = probesQ.rows
   const conf = confQ.rows
@@ -422,7 +426,7 @@ export default async function StatusPage() {
           </table>
           {keeper && Object.entries(keeper.chains).map(([c, k]) => (
             <p key={c} className={styles.note}>
-              Keeper <span className="mono">{keeper.keeper}</span> on chain {c}: {k.submittedBound} delivered or disputed Marque jobs not settled yet, {k.due} due to settle,{' '}
+              Keeper <span className="mono">{keeper.keeper}</span> on chain {c}: {k.submittedBound} delivered or disputed jobs it watches that are not settled yet, {k.due} due to settle,{' '}
               {keeper.settlesLastHour} settled in the last hour (cap {keeper.capPerHour}); balance {k.balanceBnb ?? 'unreadable'} BNB, alarm below {k.floorBnb}. Last run {keeper.at}.
             </p>
           ))}

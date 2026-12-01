@@ -5,22 +5,23 @@
  * - disputed: settle only when the reject quorum is reached, which refunds the buyer.
  *   Otherwise leave it, so the buyer can reclaim the payment once the job expires;
  * - anything that cannot be read: leave it until the next tick.
+ * It also settles jobs hired outside Marque, but only undisputed ones done by our own agents.
  * Settle is permissionless and moves no keeper funds but gas. --dry-run sends nothing, writes
  * no status file, and lists what it would settle and skip.
  *
  * Gas: MegaFuel sponsors settle from this wallet (pm_isSponsorable, measured in P2-05).
  * A sponsorable settle is sent through MegaFuel at gas price 0; otherwise the keeper pays
  * from its own balance, and only while that balance is above KEEPER_MIN_BNB.
- * Caps: KEEPER_MAX_PER_HOUR (default 50). Status: /root/.marque/keeper/status.json.
+ * Caps: KEEPER_MAX_PER_HOUR (default 50). Status: the worker_status table, and status.json in KEEPER_DIR.
  */
 import { writeFileSync } from 'node:fs'
 import { sql } from 'drizzle-orm'
 import { createPublicClient, createWalletClient, encodeFunctionData, fallback, formatEther, http, parseEther, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
-import { db, closeDb } from '@marque/db'
+import { db, closeDb, firstPartyWallets } from '@marque/db'
 import { NETWORKS, evaluatorRouterAbi, loadKeystore, type ChainId } from '@marque/commerce'
-import { decideSettle, readKeeperFacts } from './keeper-rule.js'
+import { decideOutsideSettle, decideSettle, readKeeperFacts } from './keeper-rule.js'
 
 const DIR = process.env.KEEPER_DIR ?? '/root/.marque/keeper'
 const CHAINS = (process.env.KEEPER_CHAINS ?? '56').split(',').map(Number) as ChainId[]
@@ -38,9 +39,11 @@ const RPC: Record<ChainId, string[]> = {
 const account = privateKeyToAccount(loadKeystore(DIR))
 const sent: number[] = []
 let stopping = false
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { stopping = true })
+// A stop ends the wait between ticks at once. A tick that is already running, with any settle in it, still finishes.
+let wake = () => {}
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { stopping = true; wake() })
 const log = (event: string, data: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), worker: 'keeper', event, ...data }))
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); wake = () => { clearTimeout(t); r() } })
 
 function client(chainId: ChainId) {
   return createPublicClient({ chain: chainId === 56 ? bsc : bscTestnet, transport: fallback(RPC[chainId].map((u) => http(u, { timeout: 20_000, retryCount: 2 }))) })
@@ -79,19 +82,23 @@ const rowsOf = (r: unknown) => ((r as { rows?: unknown[] }).rows ?? (r as unknow
 
 async function tick(): Promise<Record<string, unknown>> {
   const summary: Record<string, unknown> = { at: new Date().toISOString(), keeper: account.address, chains: {} }
+  const ours = firstPartyWallets()
   for (const chainId of CHAINS) {
     const pub = client(chainId)
     const bal = await pub.getBalance({ address: account.address }).catch(() => null)
     if (bal !== null && bal < MIN_BNB) log('balance_low', { chainId, balance: formatEther(bal), floor: formatEther(MIN_BNB) })
     const window = await pub.readContract({ address: NETWORKS[chainId].policy, abi: [{ type: 'function', name: 'disputeWindow', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }] as const, functionName: 'disputeWindow' })
-    const jobs = rowsOf(await db().execute(sql`select job_id from commerce_job where chain_id = ${chainId} and state in ('SUBMITTED', 'DISPUTED') and intent_id is not null order by job_id::numeric limit 200`))
+    const jobs = rowsOf(await db().execute(sql`select job_id, intent_id is null as outside from commerce_job where chain_id = ${chainId} and state in ('SUBMITTED', 'DISPUTED')
+      and ${ours.size ? sql`(intent_id is not null or lower(provider) in (${sql.join([...ours].map((w) => sql`${w}`), sql`, `)}))` : sql`intent_id is not null`}
+      order by (intent_id is null), job_id::numeric limit 200`))
     const block = await pub.getBlock()
     const due: bigint[] = []
     const skipped: Array<Record<string, unknown>> = []
     for (const j of jobs) {
       const id = BigInt(String(j['job_id']))
       try {
-        const d = decideSettle(await readKeeperFacts(pub, NETWORKS[chainId], id, block))
+        const facts = await readKeeperFacts(pub, NETWORKS[chainId], id, block)
+        const d = j['outside'] === true ? decideOutsideSettle(facts, ours) : decideSettle(facts)
         if (d.action === 'settle') due.push(id)
         else skipped.push({ jobId: id.toString(), reason: d.reason })
       } catch (err) {
@@ -120,6 +127,9 @@ async function tick(): Promise<Record<string, unknown>> {
   summary['settlesLastHour'] = sent.length
   summary['capPerHour'] = MAX_PER_HOUR
   if (!DRY) try { writeFileSync(`${DIR}/status.json`, JSON.stringify(summary, null, 2)) } catch { /* status is best effort */ }
+  // The status page reads this row, because the keeper may run on another server.
+  if (!DRY) await db().execute(sql`insert into worker_status (worker, status, at) values ('keeper', ${JSON.stringify(summary)}::jsonb, now())
+    on conflict (worker) do update set status = excluded.status, at = excluded.at`).catch(() => undefined)
   return summary
 }
 
