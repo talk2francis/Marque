@@ -10,6 +10,7 @@ import type { charterV2Detail } from '../../../lib/charters-v2'
 import { AgentAvatar } from '../../_components/AgentAvatar'
 import { useFocusTrap } from '../../_components/ui'
 import { amount, fmtPrice, priceAt } from '../../../lib/charters-builder-v2'
+import { WATCHERS_NOTICE } from '../../../lib/charters-pause'
 import { CharterHistory } from './CharterHistory'
 import { useCalls } from './useCalls'
 import styles from './charter.module.css'
@@ -168,6 +169,7 @@ export function CharterV2View({ initial, teamOwner }: { initial: V2Detail; teamO
     <div className={styles.view}>
       {d.indexing ? <p className={styles.notice} role="status">Confirmed on chain. The receipt, history and complete agent list are syncing. This page updates automatically; the owner can End now.</p> : null}
       {teamOwner ? <p className={styles.notice}>A Marque team test charter.</p> : null}
+      {WATCHERS_NOTICE && !ended && !expired ? <p className={styles.notice} role="status">{WATCHERS_NOTICE}</p> : null}
       {kind === 'range' && !t['returned'] ? <p className={styles.notice}>Your position NFT moves into your own Range Keeper contract while the charter runs. Take it back any time with End.</p> : null}
       {c.fixture ? <p className={styles.notice}>Testnet fixture pool: prices are moved by Marque&apos;s test market maker.</p> : null}
       <header className={styles.top}>
@@ -208,7 +210,7 @@ export function CharterV2View({ initial, teamOwner }: { initial: V2Detail; teamO
             <h2 id="who-h" className={styles.h3}>{c.open ? 'Who can press the button' : 'Who may act'}</h2>
             <ul className={styles.watchers}>
               <li><AgentAvatar id={agent} reference size={28} /><span><b>{AGENT_NAME[agent]}</b> {keyLine}</span></li>
-              <li><span className={styles.icon} aria-hidden="true"><ShieldCheck /></span><span><b>Marque backup</b>, {backupNamed ? 'standing by' : 'not named by the owner'}</span></li>
+              <li><span className={styles.icon} aria-hidden="true"><ShieldCheck /></span><span><b>Marque backup</b>, {!backupNamed ? 'not named by the owner' : ended || expired ? 'no longer able to act' : WATCHERS_NOTICE ? 'paused' : 'standing by'}</span></li>
               <li><span className={styles.icon} aria-hidden="true"><Check /></span><span><b>The owner</b>, with {BUTTON[kind]}</span></li>
               {c.executors.filter((e) => ![EXECUTORS[agent], EXECUTORS.backup].map((x) => x.toLowerCase()).includes(e.toLowerCase())).map((e) => <li key={e}><span className={styles.icon} aria-hidden="true"><Check /></span><span>Named agent <a className="mono" href={`${explorer}/address/${e}`} target="_blank" rel="noreferrer">{short(e)}</a></span></li>)}
             </ul>

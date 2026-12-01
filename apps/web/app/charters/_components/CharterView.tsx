@@ -10,6 +10,7 @@ import type { guardDetail } from '../../../lib/guards'
 import { AgentAvatar } from '../../_components/AgentAvatar'
 import { useFocusTrap } from '../../_components/ui'
 import { tokens } from '../../../lib/charters-builder'
+import { WATCHERS_NOTICE } from '../../../lib/charters-pause'
 import { HealthHistory } from './HealthHistory'
 import { useCalls } from './useCalls'
 import styles from './charter.module.css'
@@ -178,6 +179,7 @@ export function CharterView({ initial, teamOwner }: { initial: GuardDetail; team
     <div className={styles.view}>
       {!d.indexed ? <p className={styles.notice}>Just created. Marque&apos;s index will list it within a minute; everything on this page is read from the chain.</p> : null}
       {teamOwner ? <p className={styles.notice}>A Marque team test charter.</p> : null}
+      {WATCHERS_NOTICE && !ended && !expired ? <p className={styles.notice} role="status">{WATCHERS_NOTICE}</p> : null}
 
       <header className={styles.top}>
         <span className={styles.pill} data-tone={pill.tone}><i aria-hidden="true" />{pill.label}</span>
@@ -241,7 +243,7 @@ export function CharterView({ initial, teamOwner }: { initial: GuardDetail; team
             <h2 id="who-h" className={styles.h3}>Who can press the button</h2>
             <ul className={styles.watchers}>
               <li><AgentAvatar id="keel" reference size={28} /><span><b>Keel</b> {keelLine}</span></li>
-              <li><span className={styles.icon} aria-hidden="true"><ShieldCheck /></span><span><b>Backup watcher</b>, {backupActed ? `last acted ${when(backupActed.at)}` : 'standing by'}</span></li>
+              <li><span className={styles.icon} aria-hidden="true"><ShieldCheck /></span><span><b>Backup watcher</b>, {backupActed ? `last acted ${when(backupActed.at)}` : ended || expired ? 'never acted on this charter' : WATCHERS_NOTICE ? 'paused' : 'standing by'}</span></li>
               <li><span className={styles.icon} aria-hidden="true"><Check /></span><span><b>You</b>, when health is below {trigger.toFixed(2)}</span></li>
             </ul>
             {!ended && !expired ? (
