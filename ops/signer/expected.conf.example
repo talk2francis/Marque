@@ -9,6 +9,13 @@ founder_key SHA256:REPLACE3
 agent_key SHA256:REPLACE4
 # one line for each setup-key login, from the agent's own session list
 agent_login 2026-01-01T00:10:00Z
+# the rehearsal's sudo lines pass only before this time: when the rehearsal's operator user was deleted. It can't be
+# later than the setup key's removal
+agent_cutoff_utc 2026-01-01T01:00:00Z
+# one line for each time root itself used sudo during the rehearsal
+#agent_root_sudo 2026-01-01T00:20:00Z
+# the window for one more setup-key login, the one that removes the key
+#agent_final_login 2026-01-01T01:00:00Z 2026-01-01T12:00:00Z
 # logins without a key, only if the founder confirmed each one: "password" (SSH) or "console"
 #confirmed_login password 2026-01-01T00:05:00Z
 #confirmed_login console 2026-01-01T00:04:00Z

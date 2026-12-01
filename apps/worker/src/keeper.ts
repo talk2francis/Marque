@@ -89,7 +89,7 @@ async function tick(): Promise<Record<string, unknown>> {
     if (bal !== null && bal < MIN_BNB) log('balance_low', { chainId, balance: formatEther(bal), floor: formatEther(MIN_BNB) })
     const window = await pub.readContract({ address: NETWORKS[chainId].policy, abi: [{ type: 'function', name: 'disputeWindow', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }] as const, functionName: 'disputeWindow' })
     const jobs = rowsOf(await db().execute(sql`select job_id, intent_id is null as outside from commerce_job where chain_id = ${chainId} and state in ('SUBMITTED', 'DISPUTED')
-      and (intent_id is not null or lower(provider) in (${sql.join([...ours].map((w) => sql`${w}`), sql`, `)}))
+      and ${ours.size ? sql`(intent_id is not null or lower(provider) in (${sql.join([...ours].map((w) => sql`${w}`), sql`, `)}))` : sql`intent_id is not null`}
       order by (intent_id is null), job_id::numeric limit 200`))
     const block = await pub.getBlock()
     const due: bigint[] = []

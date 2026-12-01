@@ -36,8 +36,15 @@ SELF="$(dirname "$(readlink -f "$0")")"; CDIR="$(dirname "$(readlink -f "$CONF")
 skip() { case "$1" in "$SELF"/*|"$CDIR"/*|/root/signer-check-*.txt) return 0 ;; esac; local p; while read -r p; do [ -n "$p" ] || continue; case "$1" in $p) return 0 ;; esac; done <<<"$CHANGED"; return 1; }
 
 BOOT="$(conf first_boot_utc)"; FOUNDER="$(conf founder_key)"; AGENT="$(conf agent_key)"
-for k in host_key first_boot_utc founder_key agent_key; do [ -n "$(conf "$k")" ] || { echo "FAIL: $k is missing from $CONF"; exit 1; }; done
+for k in host_key first_boot_utc founder_key agent_key agent_cutoff_utc; do [ -n "$(conf "$k")" ] || { echo "FAIL: $k is missing from $CONF"; exit 1; }; done
 BOOT_S=$(date -u -d "$BOOT" +%s) || { echo "FAIL: first_boot_utc is not a time"; exit 1; }
+CUT_S=$(date -u -d "$(conf agent_cutoff_utc)" +%s) && [ "$CUT_S" -le "$(date -u +%s)" ] || { echo "FAIL: agent_cutoff_utc is not a time in the past"; exit 1; }
+# agent_final_login FROM TO: one more setup-key login is allowed in this window, the one that removes the key. Its
+# exact time cannot be listed, because this file is finished and reviewed before the key is removed.
+FROM_S=0; TO_S=0; FINAL="$(conf agent_final_login)"
+if [ -n "$FINAL" ]; then
+  [ "$(wc -l <<<"$FINAL")" = 1 ] && [ "$(wc -w <<<"$FINAL")" = 2 ] && FROM_S=$(date -u -d "${FINAL% *}" +%s) && TO_S=$(date -u -d "${FINAL#* }" +%s) && [ "$FROM_S" -lt "$TO_S" ] || { echo "FAIL: agent_final_login needs one line with a start time and a later end time"; exit 1; }
+fi
 [ "$(grep -c . <<<"$FOUNDER")" = 3 ] || { echo "FAIL: expected.conf must list exactly three founder keys"; exit 1; }
 say "Signing host check, $(date -u +%FT%TZ). Times are UTC."
 
@@ -49,11 +56,11 @@ LOG="$(journalctl --no-pager -q -o short-unix -t sshd -t sshd-session 2>/dev/nul
 FIRST="$(journalctl --no-pager -q -o short-unix 2>/dev/null | head -1 | cut -d. -f1)"
 if [ -n "$FIRST" ] && [ $((FIRST - BOOT_S)) -le 120 ] && [ $((BOOT_S - FIRST)) -le 120 ]; then ok "the log starts at the first boot"; else bad "the system log does not start at the first boot, so logins could be missing"; fi
 V="$(journalctl --verify 2>&1)"; if grep -qi 'FAIL' <<<"$V"; then bad "journalctl --verify reports damaged log files"; else ok "log files are readable and not damaged"; fi
-na=0; nf=0
+na=0; nf=0; final=0; KEYS="$(ssh-keygen -lf /root/.ssh/authorized_keys 2>/dev/null | awk '{print $2}' | sort)"
 # Each listed time may explain only one login, even when two listed times are the same second.
-declare -a T_agent=() T_password=() T_console=(); declare -A TAKEN=()
+declare -a T_agent=() T_password=() T_console=() T_rootsudo=(); declare -A TAKEN=()
 load() { local -n arr="T_$1"; local t; while read -r t; do [ -n "$t" ] && arr+=("$(date -u -d "$t" +%s)"); done < <(sort); }
-load agent < <(conf agent_login); load password < <(conf confirmed_login | awk '$1=="password"{print $2}'); load console < <(conf confirmed_login | awk '$1=="console"{print $2}')
+load agent < <(conf agent_login); load password < <(conf confirmed_login | awk '$1=="password"{print $2}'); load console < <(conf confirmed_login | awk '$1=="console"{print $2}'); load rootsudo < <(conf agent_root_sudo)
 # take LIST SECONDS: use up the earliest unused time that is at most 1 s after, or 3 s before, the login. Not in a subshell.
 take() { local -n arr="T_$1"; local i d; for i in "${!arr[@]}"; do [ -n "${TAKEN[$1:$i]:-}" ] && continue; d=$(( $2 - arr[i] )); if [ "$d" -ge -1 ] && [ "$d" -le 3 ]; then TAKEN[$1:$i]=1; return 0; fi; done; return 1; }
 while read -r l; do
@@ -63,19 +70,40 @@ while read -r l; do
   if ! grep -q 'Accepted publickey' <<<"$l"; then
     if take password "$t"; then say "  note  password login at $when, which the founder confirmed"; NOTES=$((NOTES+1)); else bad "login without a key at $when"; fi
   elif [ "$fp" = "$AGENT" ]; then
-    if take agent "$t"; then na=$((na+1)); else bad "setup-key login at $when is not on the session list"; fi
+    if take agent "$t"; then na=$((na+1))
+    elif [ "$final" = 0 ] && [ "$t" -ge "$FROM_S" ] && [ "$t" -le "$TO_S" ]; then final=1; say "  note  one more setup-key login at $when. It must be the one that removed the key: compare it with the time you were given"; NOTES=$((NOTES+1))
+    else bad "setup-key login at $when is not on the session list"; fi
   elif has_line "$fp" "$FOUNDER"; then nf=$((nf+1)); say "        founder key ending ${fp: -4} at $when"
   else bad "login with an unknown key at $when"; fi
 done < <(grep 'Accepted ' <<<"$LOG")
 listed=${#T_agent[@]}
 if [ "$na" = "$listed" ]; then ok "all $na setup-key logins match the session list"; else bad "$na setup-key logins found, but the session list has $listed"; fi
+if [ -n "$FINAL" ] && [ "$final" = 0 ] && ! has_line "$AGENT" "$KEYS"; then bad "the setup key is gone, but the login that removed it was not found"; fi
 ok "$nf logins used the founder's three keys: check that you recognise the times above"
 while read -r l; do
   [ -n "$l" ] || continue; t="${l%%.*}"; when="$(date -u -d "@$t" '+%F %T')"
   if take console "$t"; then say "  note  console login at $when, which the founder confirmed"; NOTES=$((NOTES+1)); else bad "console login at $when is not confirmed"; fi
 done < <(journalctl --no-pager -q -o short-unix -t login 2>/dev/null | grep -E 'ROOT LOGIN|LOGIN ON')
-S="$(journalctl --no-pager -q -o cat -t sudo -t su 2>/dev/null | grep -cE 'COMMAND=|session opened')"
-if [ "$S" = 0 ]; then ok "sudo and su have not been used"; else bad "sudo or su was used $S times"; fi
+# The rehearsal tested sudo as the operator user, and those lines stay in the log. They pass only before the cutoff. A
+# root line passes only at a time listed as agent_root_sudo. A session line passes only with its own accepted command.
+begin; so=0; nr=0; declare -A RUN=(); RE='^([0-9]+)\.[0-9]+ [^ ]+ (sudo|su)\[([0-9]+)\]: +(.*)$'
+while read -r l; do
+  [ -n "$l" ] || continue
+  if [[ "$l" =~ $RE ]]; then
+    t="${BASH_REMATCH[1]}"; tag="${BASH_REMATCH[2]}"; pid="${BASH_REMATCH[3]}"; m="${BASH_REMATCH[4]}"
+    if [ "$tag" = sudo ] && [ "$t" -lt "$CUT_S" ]; then
+      case "$m" in
+        'operator : '*COMMAND=*) so=$((so+1)); RUN[$pid]=command; continue ;;
+        'root : '*COMMAND=*) if take rootsudo "$t"; then nr=$((nr+1)); RUN[$pid]=command; continue; fi ;;
+        'pam_unix(sudo:session): session opened '*) if [ "${RUN[$pid]:-}" = command ]; then RUN[$pid]=open; continue; fi ;;
+        'pam_unix(sudo:session): session closed '*) if [ "${RUN[$pid]:-}" = open ]; then unset "RUN[$pid]"; continue; fi ;;
+      esac
+    fi
+    bad "unexpected sudo or su line at $(date -u -d "@$t" '+%F %T')"
+  else bad "a sudo or su log line could not be read"; fi
+done < <(journalctl --no-pager -q -o short-unix -t sudo -t su 2>/dev/null)
+if [ $((so + nr)) -gt 0 ]; then say "  note  before the cutoff, the rehearsal's operator user used sudo $so times and root used it $nr times (each root use is listed)"; NOTES=$((NOTES+1)); fi
+group "no other sudo or su use"
 
 say "3. Users, sudo and SSH keys"
 U="$(awk -F: '$3==0 {print $1}' /etc/passwd | sort | paste -sd' ')"; if [ "$U" = root ]; then ok "only root has user ID 0"; else bad "users with ID 0: $U"; fi
@@ -86,7 +114,8 @@ begin
 while read -r f; do if [ "$f" = /etc/sudoers.d/README ] || [ "$f" = /etc/sudoers ] || allowed "$f"; then :; else bad "unexpected sudo rule file: $f"; fi; done < <(find /etc/sudoers /etc/sudoers.d -type f 2>/dev/null); group "sudo rule files are as expected (setup removes the image's ubuntu rule)"
 AK="$(find / -xdev \( -name 'authorized_keys' -o -name 'authorized_keys2' \) -type f -size +0 -not -path '/usr/share/*' 2>/dev/null | sort | paste -sd' ')"
 if [ "$AK" = /root/.ssh/authorized_keys ]; then ok "SSH keys are only in root's file"; else bad "authorized_keys files with content: $AK"; fi
-KEYS="$(ssh-keygen -lf /root/.ssh/authorized_keys 2>/dev/null | awk '{print $2}' | sort)"
+# Show each founder key's label, so the founder can tell whose device it is without trusting expected.conf.
+while read -r _ fp rest; do if has_line "$fp" "$FOUNDER"; then c="$(sed -E 's/ ?\([A-Z0-9-]+\)$//' <<<"$rest" | tr -cd '[:alnum:] ._@:+-')"; case "$c" in ''|'no comment') c='(no label)' ;; esac; say "        founder key ending ${fp: -4}: $c"; fi; done < <(ssh-keygen -lf /root/.ssh/authorized_keys 2>/dev/null)
 if [ "$KEYS" = "$(sort <<<"$FOUNDER")" ]; then ok "root accepts exactly the founder's three keys"; elif has_line "$AGENT" "$KEYS"; then bad "the temporary setup key has not been removed"; else bad "root's SSH keys are not exactly the founder's three"; fi
 begin; C="$(sshd -T 2>/dev/null)"
 for w in 'passwordauthentication no' 'kbdinteractiveauthentication no' 'permitemptypasswords no' 'authenticationmethods publickey' 'authorizedkeyscommand none' 'trustedusercakeys none' 'authorizedprincipalscommand none' 'authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2' 'forcecommand none' 'port 22'; do has_line "$w" "$C" || bad "SSH setting is not '$w'"; done
