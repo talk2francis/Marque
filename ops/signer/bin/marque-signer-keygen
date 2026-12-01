@@ -1,5 +1,5 @@
 #!/bin/bash -p
-# Creates every key in services.conf that does not exist yet, each as its own user, and one encrypted backup of them all.
+# Creates every key in services.conf, each as its own user, and one encrypted backup of them all. Stops if any key exists.
 # Takes no options. Prints only public addresses, results and the backup's path. Never replaces a key.
 set -euo pipefail
 . /opt/marque-signer/admin/lib.sh

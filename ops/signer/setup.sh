@@ -74,7 +74,7 @@ step "Installing the settings and commands"
 install -m 644 -o root -g root "$HERE/services.conf" "$HERE/approved-commit" "$HERE/backup-recipient" "$ETC/"
 install -m 644 -o root -g root "$HERE/lib.sh" "$OPT/admin/lib.sh"
 install -m 755 -o root -g root "$HERE"/bin/marque-signer-* /usr/local/sbin/
-install -m 755 -o root -g root "$HERE/login-alert.sh" "$HERE/run-seller.sh" "$HERE/run-worker.sh" "$OPT/admin/"
+install -m 755 -o root -g root "$HERE/login-alert.sh" "$HERE/run-seller.sh" "$HERE/run-worker.sh" "$HERE/notify.sh" "$HERE/health.sh" "$OPT/admin/"
 grep -qE '^DATABASE_URL=postgres://signer_keeper:[A-Za-z0-9_-]{40,}@10\.77\.0\.1:5433/[a-z_]+$' "$HERE/keeper.env" && [ "$(grep -c . "$HERE/keeper.env")" = 1 ] || die "keeper.env must hold only the keeper's database address"
 grep -vE '^\s*(#|$)' "$HERE/old-keys.expected" | grep -qvE '^([a-z][a-z0-9-]{1,40} 0x[0-9a-fA-F]{40}|charters-session-master secret)$' && die "old-keys.expected has a line that is not valid"
 install -m 644 -o root -g root "$HERE/old-keys.expected" "$ETC/old-keys.expected"
@@ -241,6 +241,30 @@ UNIT
   chmod 644 "/etc/systemd/system/marque-signer-$name.service" "/etc/systemd/system/marque-signer-claim-$name".{service,timer}
 done < <(services 1 2 3 4 5 6)
 systemctl daemon-reload
+
+step "Adding the health check"
+cat > /etc/systemd/system/marque-signer-health.service <<UNIT
+[Unit]
+Description=Signing server health check
+
+[Service]
+Type=oneshot
+ExecStart=$OPT/admin/health.sh
+TimeoutStartSec=240
+UNIT
+cat > /etc/systemd/system/marque-signer-health.timer <<UNIT
+[Unit]
+Description=Signing server health check, every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
+UNIT
+chmod 644 /etc/systemd/system/marque-signer-health.service /etc/systemd/system/marque-signer-health.timer
+systemctl daemon-reload; systemctl enable -q --now marque-signer-health.timer </dev/null
 
 step "Turning off crash dumps, and adding login alerts"
 # A crash dump could hold a key. Ubuntu's crash reporter sets its own dump handler at every boot, after the setting
