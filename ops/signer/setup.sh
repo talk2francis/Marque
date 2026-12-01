@@ -12,11 +12,20 @@ step() { echo "- $*"; }
 # 1. The check must have passed in the last hour. MARQUE_SIGNER_TEST=1 skips that for a rehearsal with throwaway keys.
 # It also marks the host, and the real setup stops while the mark or anything else from a rehearsal is still there.
 TESTMARK=/root/.marque-signer-rehearsal
+# FIRST=1 is the first real run. It uses no key or program that was already here, because someone else could have made
+# it. If it does not finish, it removes the two keys it made, so the next try also makes new ones.
+FIRST=0; NEW=(); WGKEY=/etc/wireguard/wg-marque.key; AGEKEY="$VAR/retiring/age.key"
+undo() { [ "$FIRST" = 1 ] && [ ! -e "$ETC/setup-complete" ] && [ "${#NEW[@]}" -gt 0 ] && rm -f -- "${NEW[@]}"; return 0; }
+trap undo EXIT
 if [ "${MARQUE_SIGNER_TEST:-}" = 1 ]; then
   touch "$TESTMARK"; echo "REHEARSAL: use throwaway keys only"
 else
   [ ! -e "$TESTMARK" ] || die "a rehearsal was run here and has not been cleaned up"
-  [ -z "$(ls -A "$VAR/keys" 2>/dev/null)" ] || [ -e "$ETC/setup-complete" ] || die "there are key folders from an earlier run"
+  [ -z "$(find "$VAR/keys" ! -type d -print -quit 2>/dev/null)" ] || [ -e "$ETC/setup-complete" ] || die "there are key files from an earlier run"
+  if [ ! -e "$ETC/setup-complete" ]; then
+    for f in "$WGKEY" "$AGEKEY"; do [ ! -e "$f" ] && [ ! -L "$f" ] || die "$f is already here, but this is the first setup. Stop, and do not delete it"; done
+    FIRST=1
+  fi
   R="$(find /root -maxdepth 1 -name 'signer-check-*.txt' -mmin -60 | sort | tail -1)"
   [ -n "$R" ] && [ "$(tail -1 "$R")" = "ALL CHECKS PASSED" ] || die "run check.sh first: its newest report must say ALL CHECKS PASSED and be less than an hour old"
 fi
@@ -45,6 +54,7 @@ apt-get update -qq </dev/null >/dev/null
 apt-get install -y -qq --no-install-recommends age git ca-certificates curl xz-utils wireguard-tools iproute2 sudo </dev/null >/dev/null
 
 step "Installing Node and pnpm (each download must match its saved SHA-256)"
+[ "$FIRST" = 0 ] || rm -rf -- /opt/marque-signer /var/lib/marque-signer/build
 mkdir -p "$OPT/releases" "$OPT/admin" "$ETC"; chmod 755 "$OPT" "$OPT/releases" "$OPT/admin" "$ETC"
 T="$(mktemp -d)"
 if [ ! -x "$NODE" ] || [ "$("$NODE" --version)" != "$NODE_V" ]; then
@@ -78,7 +88,7 @@ add_user() { id "$1" >/dev/null 2>&1 || useradd --system --user-group --no-creat
 while read -r u; do add_user "$u"; done < <(services 2 | sort -u)
 # The store for old keys. No service runs as this user. Its age key opens the old keys and is used for nothing else.
 add_user signer-retiring; install -d -m 700 -o signer-retiring -g signer-retiring "$VAR/retiring"
-if [ ! -e "$VAR/retiring/age.key" ]; then as_user signer-retiring sh -c 'umask 377; age-keygen -o "$1" 2>/dev/null' _ "$VAR/retiring/age.key"; fi
+if [ ! -e "$AGEKEY" ]; then NEW+=("$AGEKEY"); as_user signer-retiring sh -c 'umask 377; age-keygen -o "$1" 2>/dev/null' _ "$AGEKEY"; fi
 [ "$(stat -c '%U %a' "$VAR/retiring/age.key")" = "signer-retiring 400" ] || die "the old-key store's key has the wrong owner or mode"
 add_user signer-builder; install -d -m 700 -o signer-builder -g signer-builder "$VAR/build"
 # Ubuntu already has a system group named "operator", so this user gets a group of its own instead.
@@ -248,7 +258,7 @@ sshd -t
 step "Setting up the private link to the web server"
 # This host connects out, so it needs no new public port. Through the link the web server can reach the seller ports only.
 W=/etc/wireguard; install -d -m 700 -o root -g root "$W"
-[ -s "$W/wg-marque.key" ] || ( umask 077; wg genkey > "$W/wg-marque.key" )
+[ -s "$WGKEY" ] || { NEW+=("$WGKEY"); ( umask 077; wg genkey > "$WGKEY" ); }
 chmod 600 "$W/wg-marque.key"
 ( umask 077; cat > "$W/wg-marque.conf" <<WG
 [Interface]
