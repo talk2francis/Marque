@@ -1,23 +1,29 @@
 name: Restore drill
 
-# Runs the restore script on a new Ubuntu 24.04 machine with a small made-up backup. No real data or secret is used.
+# Runs the restore script on new Ubuntu 24.04 machines with a small made-up backup. No real data or secret is used.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - 'ops/restore/**'
+      - 'ops/edge/**'
       - 'ops/web-upstream.caddy'
       - 'scripts/build-web.sh'
+      - 'ecosystem.config.cjs'
       - '.github/workflows/restore-drill.yml'
 
 permissions:
   contents: read
 
 jobs:
-  drill:
-    name: Restore on a new server
+  restore:
+    name: Restore on a new server (${{ matrix.mode }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [drill, rebuild]
     services:
       postgres:
         image: postgres:16
@@ -52,10 +58,33 @@ jobs:
           ls -l "$RUNNER_TEMP/in"
       - name: Bad inputs are refused before anything changes
         run: sudo bash ops/restore/test-refusals.sh "$RUNNER_TEMP/in" "$COMMIT" "$RUNNER_TEMP/refusals"
+
       - name: Run the drill
+        if: matrix.mode == 'drill'
         run: sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --host drill.marque.trade --ci-test
       - name: Check what the drill copy serves and refuses
+        if: matrix.mode == 'drill'
         run: sudo bash ops/restore/test-drill.sh drill.marque.trade
+
+      - name: Make a rebuild settings file with test-only secrets
+        if: matrix.mode == 'rebuild'
+        run: |
+          set -euo pipefail
+          P="$(openssl rand -hex 24)"; S="$RUNNER_TEMP/settings.env"
+          cp ops/restore/drill.env "$S"
+          {
+            echo "MARQUE_PUBLIC_URL=https://marque.trade"
+            echo "DATABASE_URL=postgresql://marque:$P@127.0.0.1:5432/marque"
+            echo "CHARTERS_DATABASE_URL=postgresql://marque:$P@127.0.0.1:5432/marque_charters"
+            echo "MARQUE_CLAIM_SECRET=$(openssl rand -hex 32)"
+          } >> "$S"
+      - name: Run the rebuild
+        if: matrix.mode == 'rebuild'
+        run: sudo bash ops/restore/restore-new-host.sh --rebuild --in "$RUNNER_TEMP/in" --commit "$COMMIT" --settings "$RUNNER_TEMP/settings.env" --ci-test
+      - name: Check that the rebuilt site is private
+        if: matrix.mode == 'rebuild'
+        run: sudo bash ops/restore/test-rebuild.sh "$RUNNER_TEMP/settings.env"
+
       - name: A second run on the same server is refused
         run: |
           if out="$(sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --ci-test 2>&1)"; then echo "a second run was allowed"; exit 1; fi
