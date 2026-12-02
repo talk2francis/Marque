@@ -21,7 +21,8 @@ const apps = module.exports.apps
 
 test('every process that opens database connections has its own limit', () => {
   const uses = (app) => app.cwd.endsWith('/apps/worker') || app.cwd.endsWith('/apps/web')
-  assert.ok(apps.filter(uses).length >= 14)
+  // 13 since 2 Dec 2026: the keeper moved to the signing server.
+  assert.ok(apps.filter(uses).length >= 13)
   for (const app of apps.filter(uses)) {
     for (const key of ['PGPOOL_MAX', 'CHARTERS_PGPOOL_MAX']) assert.match(String(app.env[key]), /^[1-5]$/, `${app.name} ${key}`)
   }

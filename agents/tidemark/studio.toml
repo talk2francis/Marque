@@ -27,7 +27,7 @@ kind = "evm-local"
 signer = "local"
 keystore_dir = ".studio/wallets"
 # address = "0x..."   # filled by `bag wallet new`
-address = "0x8122991297DC98Dc5c735fDE90a501528922aFdC"
+address = "0x477141aF409Cc0d7f03084C4aD3Bd647d8517273"
 
 [llm]
 provider = "anthropic"

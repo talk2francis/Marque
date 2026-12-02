@@ -30,7 +30,7 @@ const OPS_CHAT = env.MARQUE_TELEGRAM_OPS_CHAT_ID || ''
 const OPS_ONLY = new Set(['disk', 'pm2_restart_loop', 'seller_memory', 'keeper_bnb'])
 const STATE = '/root/.marque/alerts-state.json'
 const ACCESS_LOG = '/var/log/caddy/marque-access.log'
-const KEEPER = '0x781ee69bf9f9C14E2BC496181714f4DF5348556a'
+const KEEPER = '0x8c97dE21658c0831DBA8431153e56d8aD0ee05F8'
 const KEEPER_MIN_BNB = 0.0005
 const sql = postgres(env.DATABASE_URL, { max: 2, idle_timeout: 20 })
 

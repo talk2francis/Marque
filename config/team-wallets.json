@@ -2,7 +2,7 @@
   "$comment": "Wallets the team runs for Marque, plus some other team and test wallets. This is not a complete list, so a wallet that is missing from it is not shown to be outside the team. Activity from these is flagged team_wallet and never counts toward the Set and Earn quest (SPEC-TRACKING 9).",
   "wallets": [
     {
-      "address": "0x5B1c9fBc684a1722Bb5C66C0B22F149dA69768d6",
+      "address": "0x9836825c48713Acc7fC27E2E1674e96ea56F7e4F",
       "role": "reference seller Bound (agent wallet and owner)",
       "chainIds": [
         56,
@@ -10,7 +10,15 @@
       ]
     },
     {
-      "address": "0x5aAF7b5B2170986C59279682Bd714c475ae8C718",
+      "address": "0x5B1c9fBc684a1722Bb5C66C0B22F149dA69768d6",
+      "role": "reference seller Bound (agent wallet and owner), old wallet until 2 Dec 2026",
+      "chainIds": [
+        56,
+        97
+      ]
+    },
+    {
+      "address": "0xA6E73F468CdA31f95f7Ca33068AB39D5B6A73656",
       "role": "reference seller Lattice",
       "chainIds": [
         56,
@@ -18,7 +26,15 @@
       ]
     },
     {
-      "address": "0x253F7Ad5D52099C4a2293418a661e9974DfB5e84",
+      "address": "0x5aAF7b5B2170986C59279682Bd714c475ae8C718",
+      "role": "reference seller Lattice, old wallet until 2 Dec 2026",
+      "chainIds": [
+        56,
+        97
+      ]
+    },
+    {
+      "address": "0x2BC3621625387385804A674AFF9794E3151115ab",
       "role": "reference seller Sluicegate",
       "chainIds": [
         56,
@@ -26,7 +42,15 @@
       ]
     },
     {
-      "address": "0xdF1074a272C53A1a10b96Fa0201Eb58bbbaaFe00",
+      "address": "0x253F7Ad5D52099C4a2293418a661e9974DfB5e84",
+      "role": "reference seller Sluicegate, old wallet until 2 Dec 2026",
+      "chainIds": [
+        56,
+        97
+      ]
+    },
+    {
+      "address": "0x8BBBcAEB2DB5CC7483541BcF49b44c0ce9b10Cbb",
       "role": "reference seller Keel",
       "chainIds": [
         56,
@@ -34,7 +58,15 @@
       ]
     },
     {
-      "address": "0x1F0D0eF5a279888E3b86c8a99A8A99F19fCEc587",
+      "address": "0xdF1074a272C53A1a10b96Fa0201Eb58bbbaaFe00",
+      "role": "reference seller Keel, old wallet until 2 Dec 2026",
+      "chainIds": [
+        56,
+        97
+      ]
+    },
+    {
+      "address": "0x9848D619D26ec15Ee3d553D30aaaE2dF31ba9e0c",
       "role": "reference seller Redcell",
       "chainIds": [
         56,
@@ -42,7 +74,15 @@
       ]
     },
     {
-      "address": "0x8122991297DC98Dc5c735fDE90a501528922aFdC",
+      "address": "0x1F0D0eF5a279888E3b86c8a99A8A99F19fCEc587",
+      "role": "reference seller Redcell, old wallet until 2 Dec 2026",
+      "chainIds": [
+        56,
+        97
+      ]
+    },
+    {
+      "address": "0x477141aF409Cc0d7f03084C4aD3Bd647d8517273",
       "role": "reference seller Tidemark (second first-party yield agent)",
       "chainIds": [
         56,
@@ -50,8 +90,24 @@
       ]
     },
     {
-      "address": "0x781ee69bf9f9C14E2BC496181714f4DF5348556a",
+      "address": "0x8122991297DC98Dc5c735fDE90a501528922aFdC",
+      "role": "reference seller Tidemark (second first-party yield agent), old wallet until 2 Dec 2026",
+      "chainIds": [
+        56,
+        97
+      ]
+    },
+    {
+      "address": "0x8c97dE21658c0831DBA8431153e56d8aD0ee05F8",
       "role": "keeper (router.settle, P2-05)",
+      "chainIds": [
+        56,
+        97
+      ]
+    },
+    {
+      "address": "0x781ee69bf9f9C14E2BC496181714f4DF5348556a",
+      "role": "keeper (router.settle, P2-05), old wallet until 2 Dec 2026",
       "chainIds": [
         56,
         97
@@ -259,6 +315,12 @@
         97
       ]
     },
-    { "address": "0x7f0CD650b3b8586945905027eE3925F5571E172C", "role": "Charters demo wallet (owned the last three armed mainnet Charters, ended 30 November 2026)", "chainIds": [56] }
+    {
+      "address": "0x7f0CD650b3b8586945905027eE3925F5571E172C",
+      "role": "Charters demo wallet (owned the last three armed mainnet Charters, ended 30 November 2026)",
+      "chainIds": [
+        56
+      ]
+    }
   ]
 }

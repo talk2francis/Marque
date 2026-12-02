@@ -27,11 +27,11 @@ const n = (v: number | null, dp = 0) => (v === null ? 'not measured' : v.toLocal
 // Public addresses only (2 Nov). Every one is also in config/team-wallets.json, which keeps team activity out of every count.
 const KEY_ADDRESSES: Record<string, Array<[string, string]>> = {
   'Six reference seller keys (Bound, Lattice, Sluicegate, Keel, Redcell, Tidemark)': [
-    ['Bound', '0x5B1c9fBc684a1722Bb5C66C0B22F149dA69768d6'], ['Lattice', '0x5aAF7b5B2170986C59279682Bd714c475ae8C718'],
-    ['Sluicegate', '0x253F7Ad5D52099C4a2293418a661e9974DfB5e84'], ['Keel', '0xdF1074a272C53A1a10b96Fa0201Eb58bbbaaFe00'],
-    ['Redcell', '0x1F0D0eF5a279888E3b86c8a99A8A99F19fCEc587'], ['Tidemark', '0x8122991297DC98Dc5c735fDE90a501528922aFdC'],
+    ['Bound', '0x9836825c48713Acc7fC27E2E1674e96ea56F7e4F'], ['Lattice', '0xA6E73F468CdA31f95f7Ca33068AB39D5B6A73656'],
+    ['Sluicegate', '0x2BC3621625387385804A674AFF9794E3151115ab'], ['Keel', '0x8BBBcAEB2DB5CC7483541BcF49b44c0ce9b10Cbb'],
+    ['Redcell', '0x9848D619D26ec15Ee3d553D30aaaE2dF31ba9e0c'], ['Tidemark', '0x477141aF409Cc0d7f03084C4aD3Bd647d8517273'],
   ],
-  'Keeper key': [['Keeper', '0x781ee69bf9f9C14E2BC496181714f4DF5348556a']],
+  'Keeper key': [['Keeper', '0x8c97dE21658c0831DBA8431153e56d8aD0ee05F8']],
   'Testnet operator key': [['Operator', '0x9598AB46aAB33389C2e9Ffe0511effD330f67F9B']],
   'Mainnet deployer key': [['Deployer', '0x2e010AaDFdFEbC2AdFCAFA5F83e9687ffA47C573']],
 }
