@@ -14,13 +14,13 @@ import { evaluatorRouterAbi } from '../src/generated.js'
 const SUBMIT_TX = '0x024bc968bade5d0808844a9a2d452a3a4a5b39664d4c9dae47feaf5e41d86124' as Hex // Keel, testnet job 1346
 const SETTLE_TX = '0xbfea5732e1c732a2bd2a181beec4857aba5df37ee5ea3079291466d982afeec8' as Hex // router.settle, testnet
 const WALLETS: Array<[string, Address, 'submit' | 'settle']> = [
-  ['Bound', '0x5B1c9fBc684a1722Bb5C66C0B22F149dA69768d6', 'submit'],
-  ['Lattice', '0x5aAF7b5B2170986C59279682Bd714c475ae8C718', 'submit'],
-  ['Sluicegate', '0x253F7Ad5D52099C4a2293418a661e9974DfB5e84', 'submit'],
-  ['Keel', '0xdF1074a272C53A1a10b96Fa0201Eb58bbbaaFe00', 'submit'],
-  ['Redcell', '0x1F0D0eF5a279888E3b86c8a99A8A99F19fCEc587', 'submit'],
-  ['Tidemark', '0x8122991297DC98Dc5c735fDE90a501528922aFdC', 'submit'],
-  ['Keeper', '0x781ee69bf9f9C14E2BC496181714f4DF5348556a', 'settle'],
+  ['Bound', '0x9836825c48713Acc7fC27E2E1674e96ea56F7e4F', 'submit'],
+  ['Lattice', '0xA6E73F468CdA31f95f7Ca33068AB39D5B6A73656', 'submit'],
+  ['Sluicegate', '0x2BC3621625387385804A674AFF9794E3151115ab', 'submit'],
+  ['Keel', '0x8BBBcAEB2DB5CC7483541BcF49b44c0ce9b10Cbb', 'submit'],
+  ['Redcell', '0x9848D619D26ec15Ee3d553D30aaaE2dF31ba9e0c', 'submit'],
+  ['Tidemark', '0x477141aF409Cc0d7f03084C4aD3Bd647d8517273', 'submit'],
+  ['Keeper', '0x8c97dE21658c0831DBA8431153e56d8aD0ee05F8', 'settle'],
 ]
 const t97 = chainClient(97), m = chainClient(56)
 const [sub, subR, set] = await Promise.all([t97.getTransaction({ hash: SUBMIT_TX }), t97.getTransactionReceipt({ hash: SUBMIT_TX }), t97.getTransactionReceipt({ hash: SETTLE_TX })])

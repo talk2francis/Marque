@@ -1,12 +1,15 @@
 {
   "$comment": "Marque's own reference agents, applied to rows ingested from the ERC-8004 registry (AGENTS invariant 29). Owners and token ids are public on-chain facts; the registry is the source of every other field.",
-  "identityRegistry": { "56": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432", "97": "0x8004A818BFB912233c491871b3d84c89A494BD9e" },
+  "identityRegistry": {
+    "56": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    "97": "0x8004A818BFB912233c491871b3d84c89A494BD9e"
+  },
   "agents": [
-    { "chainId": 56, "tokenId": 341553, "slug": "bound", "category": "rebalancing",      "owner": "0x5B1c9fBc684a1722Bb5C66C0B22F149dA69768d6", "legacyId": "marque:bound",      "testnet": { "chainId": 97, "tokenId": 2234 } },
-    { "chainId": 56, "tokenId": 341554, "slug": "lattice", "category": "grid",    "owner": "0x5aAF7b5B2170986C59279682Bd714c475ae8C718", "legacyId": "marque:lattice",    "testnet": { "chainId": 97, "tokenId": 2236 } },
-    { "chainId": 56, "tokenId": 341555, "slug": "sluicegate", "category": "yield", "owner": "0x253F7Ad5D52099C4a2293418a661e9974DfB5e84", "legacyId": "marque:sluicegate", "testnet": { "chainId": 97, "tokenId": 2237 } },
-    { "chainId": 56, "tokenId": 341556, "slug": "keel", "category": "health_factor",       "owner": "0xdF1074a272C53A1a10b96Fa0201Eb58bbbaaFe00", "legacyId": "marque:keel",       "testnet": { "chainId": 97, "tokenId": 2238 } },
-    { "chainId": 56, "tokenId": 341557, "slug": "redcell", "category": "security",    "owner": "0x1F0D0eF5a279888E3b86c8a99A8A99F19fCEc587", "legacyId": "marque:redcell",    "testnet": { "chainId": 97, "tokenId": 2239 } },
-    { "chainId": 56, "tokenId": 358786, "slug": "tidemark", "category": "yield",    "owner": "0x8122991297DC98Dc5c735fDE90a501528922aFdC", "legacyId": "marque:tidemark",    "testnet": { "chainId": 97, "tokenId": 2495 }, "standard": "MCS-RYIELD-1" }
+    {"chainId": 56, "tokenId": 341553, "slug": "bound", "category": "rebalancing", "owner": "0x9836825c48713Acc7fC27E2E1674e96ea56F7e4F", "legacyId": "marque:bound", "testnet": {"chainId": 97, "tokenId": 2234}, "previousOwners": ["0x5b1c9fbc684a1722bb5c66c0b22f149da69768d6"]},
+    {"chainId": 56, "tokenId": 341554, "slug": "lattice", "category": "grid", "owner": "0xA6E73F468CdA31f95f7Ca33068AB39D5B6A73656", "legacyId": "marque:lattice", "testnet": {"chainId": 97, "tokenId": 2236}, "previousOwners": ["0x5aaf7b5b2170986c59279682bd714c475ae8c718"]},
+    {"chainId": 56, "tokenId": 341555, "slug": "sluicegate", "category": "yield", "owner": "0x2BC3621625387385804A674AFF9794E3151115ab", "legacyId": "marque:sluicegate", "testnet": {"chainId": 97, "tokenId": 2237}, "previousOwners": ["0x253f7ad5d52099c4a2293418a661e9974dfb5e84"]},
+    {"chainId": 56, "tokenId": 341556, "slug": "keel", "category": "health_factor", "owner": "0x8BBBcAEB2DB5CC7483541BcF49b44c0ce9b10Cbb", "legacyId": "marque:keel", "testnet": {"chainId": 97, "tokenId": 2238}, "previousOwners": ["0xdf1074a272c53a1a10b96fa0201eb58bbbaafe00"]},
+    {"chainId": 56, "tokenId": 341557, "slug": "redcell", "category": "security", "owner": "0x9848D619D26ec15Ee3d553D30aaaE2dF31ba9e0c", "legacyId": "marque:redcell", "testnet": {"chainId": 97, "tokenId": 2239}, "previousOwners": ["0x1f0d0ef5a279888e3b86c8a99a8a99f19fcec587"]},
+    {"chainId": 56, "tokenId": 358786, "slug": "tidemark", "category": "yield", "owner": "0x477141aF409Cc0d7f03084C4aD3Bd647d8517273", "legacyId": "marque:tidemark", "testnet": {"chainId": 97, "tokenId": 2495}, "standard": "MCS-RYIELD-1", "previousOwners": ["0x8122991297dc98dc5c735fde90a501528922afdc"]}
   ]
 }

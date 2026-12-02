@@ -26,30 +26,6 @@ function loadEnv() {
   return out
 }
 
-/**
- * Per-agent secrets.
- *
- * Each reference agent owns an encrypted keystore and the password that
- * unlocks it, and both live beside the agent in `.studio/` — outside the repo,
- * gitignored, 0600. Merged on top of the shared secrets so an agent process
- * gets exactly its own key and no other agent's.
- */
-function loadAgentEnv(name) {
-  const file = `/root/marque/agents/${name}/.studio/.env.local`
-  const out = {}
-  if (!fs.existsSync(file)) return out
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eq = trimmed.indexOf('=')
-    if (eq === -1) continue
-    const key = trimmed.slice(0, eq)
-    const value = trimmed.slice(eq + 1)
-    if (value !== '') out[key] = value
-  }
-  return out
-}
-
 const env = loadEnv()
 const ROOT = '/root/marque'
 // Name resolution (dns.lookup), file reads and compression share Node's thread pool, four threads by default. A few
@@ -72,86 +48,10 @@ function releaseOf(directory) {
 const keyless = Object.fromEntries(Object.entries(env).filter(([k]) => !/(_PK$|PRIVATE|MNEMONIC|SEED|WALLET_PASSWORD|TELEGRAM|ANTHROPIC|OPENAI|DEEPSEEK|ELEVENLABS)/.test(k)))
 
 /**
- * The five reference agents (P8a).
- *
- * Self-hosted from the BNB Agent Studio scaffold, on their own ports behind
- * Caddy. Deliberately NOT `bag deploy --provider bnb`: that is a 48-hour
- * testnet trial in the operator's cloud and signing material leaves our
- * control (AGENTS.md gotcha 2). The emitted TypeScript is ours, so it runs
- * here under the same supervision as everything else.
+ * The six reference sellers (mainnet and testnet) and the keeper moved to the signing server on 2 Dec 2026 and sign
+ * with new wallets there (ops/signer). They are deliberately not in this file, so no PM2 start or restart here can
+ * bring back an old seller or a second keeper.
  */
-const REFERENCE_AGENTS = [
-  { name: 'bound', port: 8611 },
-  { name: 'lattice', port: 8612 },
-  { name: 'sluicegate', port: 8613 },
-  { name: 'redcell', port: 8614 },
-  { name: 'keel', port: 8610 },
-  { name: 'tidemark', port: 8615 },
-]
-
-const agentApps = REFERENCE_AGENTS.map(({ name, port }) => ({
-  name: `marque-${name}`,
-  cwd: `${ROOT}/agents/${name}`,
-  // Sellers stay on the tsx wrapper: under PM2, `node --import tsx` exits at startup for the
-  // seller runtime (it runs fine by hand; 27 Sep). PM2's ceiling below therefore sees the
-  // wrapper, so ops/marque-alerts.mjs watches each seller's real process-tree memory.
-  script: `${ROOT}/node_modules/.bin/tsx`,
-  args: 'src/unifiedMain.ts',
-  interpreter: 'none',
-  env: {
-    ...env,
-    ...loadAgentEnv(name),
-    NODE_ENV: 'production',
-    AGENT_PORT: String(port),
-    AGENT_BIND_HOST: '127.0.0.1',
-    MARQUE_AGENT_PUBLIC_URL: `${env.MARQUE_PUBLIC_URL || 'https://marque.trade'}/agents/${name}`,
-    // Where the seller runtime publishes each ERC-8183 deliverable; the URL goes on chain
-    // with submit(), so it must be public (Caddy routes /agents/<name>/* to this agent).
-    ERC8183_AGENT_URL: `${env.MARQUE_PUBLIC_URL || 'https://marque.trade'}/agents/${name}/erc8183`,
-  },
-  autorestart: true,
-  max_restarts: 50,
-  restart_delay: 3000,
-  // Five agents share this box with the web app and three workers, and an OOM
-  // here once took the PM2 daemon down with it. A ceiling per agent is cheaper
-  // than finding out again.
-  max_memory_restart: '300M',
-  time: true,
-  out_file: `/root/.pm2/logs/marque-${name}-out.log`,
-  error_file: `/root/.pm2/logs/marque-${name}-err.log`,
-}))
-
-/**
- * The practice lane's reference sellers (BSC testnet, 97): the same code, engine and wallet
- * as each mainnet seller, run from agents/<name>/.testnet with the config written by
- * scripts/testnet-sellers.mjs (network, testnet U, keystore, escrow only). Caddy routes
- * /agents/<name>/testnet/* here.
- */
-const testnetApps = REFERENCE_AGENTS.map(({ name, port }) => ({
-  name: `marque-${name}-testnet`,
-  cwd: `${ROOT}/agents/${name}/.testnet`,
-  script: `${ROOT}/node_modules/.bin/tsx`,
-  args: `${ROOT}/agents/${name}/src/unifiedMain.ts`,
-  interpreter: 'none',
-  env: {
-    ...env,
-    ...loadAgentEnv(name),
-    NODE_ENV: 'production',
-    TSX_TSCONFIG_PATH: `${ROOT}/agents/${name}/tsconfig.json`,
-    AGENT_PORT: String(port + 10),
-    AGENT_BIND_HOST: '127.0.0.1',
-    MARQUE_AGENT_PUBLIC_URL: `${env.MARQUE_PUBLIC_URL || 'https://marque.trade'}/agents/${name}/testnet`,
-    ERC8183_AGENT_URL: `${env.MARQUE_PUBLIC_URL || 'https://marque.trade'}/agents/${name}/testnet/erc8183`,
-  },
-  autorestart: true,
-  max_restarts: 50,
-  restart_delay: 3000,
-  max_memory_restart: '300M',
-  time: true,
-  out_file: `/root/.pm2/logs/marque-${name}-testnet-out.log`,
-  error_file: `/root/.pm2/logs/marque-${name}-testnet-err.log`,
-}))
-
 /**
  * Database pool per process: [main, charters]. Postgres allows 100 connections and keeps 3 for superusers. Without
  * these, every process could open 10 (plus 4 for Charters), and a deploy runs both web slots (8 processes) at once.
@@ -161,7 +61,7 @@ const testnetApps = REFERENCE_AGENTS.map(({ name, port }) => ({
 const DB_POOLS = {
   'marque-web': [5, 2], 'marque-web-b': [5, 2], 'marque-mcp': [2, 1],
   'marque-probe': [4, 1], 'marque-ingest': [2, 1], 'marque-indexer': [2, 1], 'marque-quotes': [2, 1],
-  'marque-classify': [2, 1], 'marque-pancake-watch': [2, 1], 'marque-keeper': [2, 1], 'marque-campaign': [2, 1],
+  'marque-classify': [2, 1], 'marque-pancake-watch': [2, 1], 'marque-campaign': [2, 1],
   'marque-conform': [2, 1], 'marque-charters-worker': [2, 2], 'charters-fixture-mm': [2, 1],
 }
 const withPool = (app) => {
@@ -295,25 +195,6 @@ module.exports = {
       error_file: '/root/.pm2/logs/charters-fixture-mm-err.log',
     },
     {
-      name: 'marque-keeper',
-      cwd: `${ROOT}/apps/worker`,
-      script: 'src/keeper.ts',
-      // One process, so PM2's memory limit watches the worker itself (a tsx wrapper
-      // spawns a child and PM2 saw only the 19 MB wrapper; P2-11 memory budget).
-      interpreter: 'node',
-      node_args: '--import tsx',
-      // Mainnet (G-M1, G-M2) and, from 2 Nov, testnet: a practice hire also settles once its 15-minute window
-      // closes, so builders' testnet hires complete. Settles are MegaFuel-sponsored; own gas only above the floor.
-      env: { ...env, NODE_ENV: 'production', KEEPER_CHAINS: '56,97', KEEPER_MAX_PER_HOUR: '50', KEEPER_MIN_BNB: '0.0003' },
-      autorestart: true,
-      max_restarts: 20,
-      restart_delay: 30000,
-      max_memory_restart: '350M',
-      time: true,
-      out_file: '/root/.pm2/logs/marque-keeper-out.log',
-      error_file: '/root/.pm2/logs/marque-keeper-err.log',
-    },
-    {
       name: 'marque-quotes',
       // Finish in-flight quote observations before a maintenance restart.
       kill_timeout: 120000,
@@ -368,8 +249,6 @@ module.exports = {
       out_file: '/root/.pm2/logs/marque-conform-out.log',
       error_file: '/root/.pm2/logs/marque-conform-err.log',
     },
-    ...agentApps,
-    ...testnetApps,
     // Blue/green web (P2-11): two slots behind Caddy. scripts/deploy-web.sh points
     // releases/slot-<port> at a build, starts the idle slot, health-checks it, switches the
     // Caddy upstream (/etc/caddy/marque-upstream.caddy) and stops the old slot 5 min later.

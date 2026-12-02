@@ -12,11 +12,11 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bscTestnet } from 'viem/chains'
 
 const AGENTS = {
-  bound: '0x5B1c9fBc684a1722Bb5C66C0B22F149dA69768d6',
-  keel: '0xdF1074a272C53A1a10b96Fa0201Eb58bbbaaFe00',
-  lattice: '0x5aAF7b5B2170986C59279682Bd714c475ae8C718',
-  redcell: '0x1F0D0eF5a279888E3b86c8a99A8A99F19fCEc587',
-  sluicegate: '0x253F7Ad5D52099C4a2293418a661e9974DfB5e84',
+  bound: '0x9836825c48713Acc7fC27E2E1674e96ea56F7e4F',
+  keel: '0x8BBBcAEB2DB5CC7483541BcF49b44c0ce9b10Cbb',
+  lattice: '0xA6E73F468CdA31f95f7Ca33068AB39D5B6A73656',
+  redcell: '0x9848D619D26ec15Ee3d553D30aaaE2dF31ba9e0c',
+  sluicegate: '0x2BC3621625387385804A674AFF9794E3151115ab',
 }
 const PER_AGENT = parseEther('0.01')
 
