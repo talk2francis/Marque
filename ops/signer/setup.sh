@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Sets up the signing host. Run as root, only after check.sh has passed:   bash setup.sh
 # It makes no signing keys and starts no sellers. It starts only the private link to the web server. It can be run again safely.
-set -euo pipefail
+set -Eeuo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd /
 . "$HERE/lib.sh"
 trap 'echo "FAIL: setup stopped at line $LINENO. No seller was started and no signing key was made."' ERR
 NODE_V=v22.23.2; NODE_SHA=d60acfe00a2932254bb0ad20e01b0d74397a0875595de719654b214f4b03f307

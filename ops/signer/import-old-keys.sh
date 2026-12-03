@@ -3,8 +3,9 @@
 # Downloads the encrypted old keys through the private link. Opens them as signer-retiring with a key used for nothing
 # else, in a folder only that user and root can read. No service uses that folder. Every key must open and match
 # old-keys.expected exactly. Prints only names and public addresses, then deletes the encrypted copy.
-set -euo pipefail
+set -Eeuo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd /
 . "$HERE/lib.sh"
 [ $# = 0 ] || die "this command takes no options"
 U=signer-retiring S="$VAR/retiring" IN="$VAR/retiring/incoming.age" NEW="$VAR/retiring/keys.new" X="$ETC/old-keys.expected"
