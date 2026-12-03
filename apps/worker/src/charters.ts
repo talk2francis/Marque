@@ -29,6 +29,7 @@ import { CHARTER_CHAINS, KEEL_WATCHER, isCharterChain, type CharterChainId } fro
 import { indexOnce } from './charters/indexer.js'
 import { altanaFor, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
+import { signingFloor } from './charters/signing-scope.js'
 import { indexOnceV2 } from './charters/v2/indexer.js'
 import { watchOnceV2 } from './charters/v2/watch.js'
 import { EXECUTORS, V2, type CharterKind } from '@marque/charters'
@@ -79,6 +80,7 @@ function rollDay() { if (spend.day !== day()) { spend.day = day(); spend.relay.c
 
 async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
+  const scopedTestnet = CHAINS.map((chainId) => signingFloor(chainId)).some((floor) => floor !== '0')
   for (const c of CHAINS) if (!CHARTER_CHAINS[c].factory) throw new Error(`no CharterFactory on chain ${c}`)
   mkdirSync(DIR, { recursive: true })
   // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master.
@@ -99,10 +101,16 @@ async function main() {
     altana = await altanaFor(CHAINS, keel)
   }
   const backupAccount = BACKUP_ON ? privateKeyToAccount(loadKeystore(`${DIR}/backup-watcher`)) : null
+  if (scopedTestnet && backupAccount && backupAccount.address.toLowerCase() !== EXECUTORS.backup.toLowerCase()) {
+    throw new Error('backup watcher does not match the published address')
+  }
   const backups = new Map<CharterChainId, WalletClient>()
   if (backupAccount) for (const c of CHAINS) backups.set(c, createWalletClient({ account: backupAccount, chain: c === 56 ? bsc : bscTestnet, transport: http(RPC[c][0], { timeout: 20_000 }) }))
   // Sluicegate sends Yield Sweep actions from its own executor account (open kind, frequent, low value: no relay fee).
   const sluice = V2_ON && V2_KINDS.has('yield') ? privateKeyToAccount(loadKeystore(`${DIR}/sluicegate-executor`)) : null
+  if (scopedTestnet && sluice && sluice.address.toLowerCase() !== EXECUTORS.sluicegate.toLowerCase()) {
+    throw new Error('Sluicegate executor does not match the published address')
+  }
   const sluices = new Map<CharterChainId, WalletClient>()
   log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE })
 

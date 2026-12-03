@@ -5,6 +5,7 @@ import { chartersDb as db } from '@marque/db'
 import { EXECUTORS, KIND_BY_CODE, OPEN_KINDS, AGENT_FOR_KIND, type CharterChainId, type CharterKind, type ReferenceAgent } from '@marque/charters'
 import { deriveSessionKeyV2 } from '@marque/charters/session-key'
 import { networkOf, type AltanaClient } from '../sessions.js'
+import { signingFloor } from '../signing-scope.js'
 
 /**
  * v2 Altana sessions (AGENTS.md C9): for every final, armed charter of a kind that uses Altana, one session key
@@ -34,22 +35,30 @@ export function wantsSession(kind: CharterKind, executors: string[], altanaKinds
 export interface KeysPass { granted: number; revoked: number; skipped: number; failed: Array<{ charter: string; step: string; error: string }> }
 
 // Read by the pass below and by the key-free check that decides whether a pass is needed (../pending.ts).
+const executorForKind = sql`case c.kind ${sql.join(
+  Object.entries(KIND_BY_CODE).map(([code, kind]) => sql`when ${Number(code)} then ${EXECUTORS[AGENT_FOR_KIND[kind]].toLowerCase()}`),
+  sql` `,
+)} end`
 
 /** Final, armed charters with at least ten minutes left and no key row yet, or a failure old enough to retry. */
 export async function v2GrantQueue(chainId: CharterChainId) {
+  const floor = signingFloor(chainId)
   return rowsOf<{ address: string; kind: number; executors: string[]; expires_at: string }>(await db().execute(sql`
     select c.address, c.kind, c.executors, c.expires_at from charter_v2 c
     left join charter_watch_key k on k.chain_id = c.chain_id and k.guard = c.address
     where c.chain_id = ${chainId} and c.final and c.ended_at is null and c.expires_at > now() + interval '10 minutes'
+      and (${floor}::bigint = 0 or (c.created_block >= ${floor}::bigint and (k.guard is null or k.wallet_address = ${executorForKind})))
       and (k.guard is null or (k.status = 'failed' and k.updated_at < now() - make_interval(secs => ${RETRY_MS / 1000})))
     order by c.created_block limit 10`))
 }
 
 /** Sessions of charters that ended or expired and may still be live on KeyStore. */
 export async function v2RevokeQueue(chainId: CharterChainId) {
+  const floor = signingFloor(chainId)
   return rowsOf<{ guard: string; kind: number; agent: ReferenceAgent; session: unknown; key_id: string }>(await db().execute(sql`
     select k.guard, k.kind, k.agent, k.session, k.key_id from charter_watch_key k join charter_v2 c on c.chain_id = k.chain_id and c.address = k.guard
     where k.chain_id = ${chainId} and k.version = 2 and k.status in ('registered', 'revoking') and (c.ended_at is not null or c.expires_at <= now())
+      and (${floor}::bigint = 0 or (c.created_block >= ${floor}::bigint and k.wallet_address = ${executorForKind}))
     limit 10`))
 }
 

@@ -1,0 +1,33 @@
+[Unit]
+Description=Marque Testnet Charter watcher
+After=network-online.target wg-quick@wg-marque.service
+Wants=network-online.target wg-quick@wg-marque.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+User=signer-charter-watch
+Group=signer-charter-watch
+EnvironmentFile=/etc/marque-signer/charter-testnet-watch.env
+WorkingDirectory=/var/lib/marque-signer/charters-testnet/watch
+ExecStart=/bin/bash -p /opt/marque-signer/current/ops/signer/run-charter-testnet.sh watch
+UMask=0077
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=150s
+MemoryMax=700M
+TasksMax=64
+LimitCORE=0
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/marque-signer/charters-testnet/watch
+InaccessiblePaths=/var/lib/marque-signer/charters-staged /var/lib/marque-signer/retiring /var/lib/marque-signer/charters-testnet/keys
+
+[Install]
+WantedBy=multi-user.target

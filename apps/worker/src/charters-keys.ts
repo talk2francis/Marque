@@ -17,6 +17,7 @@ import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, type AgentAdmin } from './charters/v2/keys.js'
 import { anyKeyWork, pendingKeyWork } from './charters/pending.js'
+import { signingFloor } from './charters/signing-scope.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -31,6 +32,7 @@ const readEnv = (name: string) => { try { return readFileSync(`${DIR}/charters.e
 
 async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
+  const scopedTestnet = CHAINS.map((chainId) => signingFloor(chainId)).some((floor) => floor !== '0')
   process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
   const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
   if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
@@ -52,6 +54,7 @@ async function main() {
   if (keel.address.toLowerCase() !== KEEL_WATCHER.toLowerCase()) throw new Error('Keel watcher does not match the published address')
   const admins = new Map<ReferenceAgent, AgentAdmin>([['keel', { agent: 'keel', key: keelKey, address: keel.address }]])
   for (const [agent, dir] of [['lattice', 'lattice-executor'], ['bound', 'bound-executor'], ['sluicegate', 'sluicegate-executor']] as const) {
+    if (scopedTestnet && agent === 'sluicegate') continue
     const key = loadKeystore(`${DIR}/${dir}`)
     const address = privateKeyToAccount(key).address
     if (address.toLowerCase() !== EXECUTORS[agent].toLowerCase()) throw new Error(`${agent} executor does not match the published address`)

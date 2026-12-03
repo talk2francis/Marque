@@ -2,8 +2,9 @@ import { sql } from 'drizzle-orm'
 import { keccak256, parseAbi, parseEther, type Address, type Hex, type PublicClient } from 'viem'
 import { BNB, BNB_TESTNET, createClient, deserializeSession, serializeSession, signerFromPrivateKey, type Session } from '@altananetwork/sdk'
 import { chartersDb as db } from '@marque/db'
-import type { CharterChainId } from '@marque/charters'
+import { KEEL_WATCHER, type CharterChainId } from '@marque/charters'
 import { deriveSessionKey } from '@marque/charters/session-key'
+import { signingFloor } from './signing-scope.js'
 
 /**
  * Keel's Altana sessions (AGENTS.md C7): for every final, armed guard, one session key whose only permission is
@@ -53,19 +54,23 @@ export interface SessionPass { granted: number; revoked: number; failed: Array<{
 
 /** Grant: final, not ended, not expired, at least ten minutes left, and no key yet (or a failure old enough to retry). */
 export async function sessionGrantQueue(chainId: CharterChainId) {
+  const floor = signingFloor(chainId)
   return rowsOf<{ address: string; expires_at: string }>(await db().execute(sql`
     select g.address, g.expires_at from charter_guard g
     left join charter_watch_key k on k.chain_id = g.chain_id and k.guard = g.address
     where g.chain_id = ${chainId} and g.final and g.ended_at is null and g.expires_at > now() + interval '10 minutes'
+      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and (k.guard is null or k.wallet_address = ${KEEL_WATCHER.toLowerCase()})))
       and (k.guard is null or (k.status = 'failed' and k.updated_at < now() - make_interval(secs => ${RETRY_MS / 1000})))
     order by g.created_block limit 10`))
 }
 
 /** Revoke: the guard ended or expired and Keel's key may still be live. */
 export async function sessionRevokeQueue(chainId: CharterChainId) {
+  const floor = signingFloor(chainId)
   return rowsOf<{ guard: string; session: unknown; key_id: string }>(await db().execute(sql`
     select k.guard, k.session, k.key_id from charter_watch_key k join charter_guard g on g.chain_id = k.chain_id and g.address = k.guard
     where k.chain_id = ${chainId} and k.status in ('registered', 'revoking') and (g.ended_at is not null or g.expires_at <= now())
+      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and k.wallet_address = ${KEEL_WATCHER.toLowerCase()}))
     limit 10`))
 }
 

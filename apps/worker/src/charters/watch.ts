@@ -4,6 +4,7 @@ import { chartersDb as db } from '@marque/db'
 import { loanGuardAbi, STATE_CODES, type CharterChainId, type GuardState } from '@marque/charters'
 import { networkOf, sessionFor, type AltanaClient, type Keel } from './sessions.js'
 import { LATE_LANDING_WINDOW_MS, STALE_ERROR, droppedTx, lateLanding, staleOutcome } from './settle.js'
+import { signingFloor } from './signing-scope.js'
 
 /**
  * Watching and acting (AGENTS.md C1, C9). The chain decides: a guard is only ever asked, never told. Every send is
@@ -102,11 +103,15 @@ async function close(id: string, status: string, fields: { tx?: string | null; e
 
 /** Settle what is in flight before deciding anything new. */
 async function reconcile(ctx: WatchContext, out: WatchPass) {
+  const floor = signingFloor(ctx.chainId)
   // Superseded relay calls are followed for a day too, so a primary that lands late is recorded (review R-03).
   const open = rowsOf<{ id: string; address: string; path: Path; status: string; calls_id: string | null; tx_hash: string | null; lease_until: string; sent_at: string | null }>(await db().execute(sql`
-    select id, address, path, status, calls_id, tx_hash, lease_until, sent_at from charter_attempt
+    select id, address, path, status, calls_id, tx_hash, lease_until, sent_at from charter_attempt a
     where chain_id = ${ctx.chainId} and (status in ('prepared', 'sent', 'pending')
-      or (status = 'superseded' and path = 'altana' and calls_id is not null and closed_at > now() - make_interval(secs => ${LATE_LANDING_WINDOW_MS / 1000})))`))
+      or (status = 'superseded' and path = 'altana' and calls_id is not null and closed_at > now() - make_interval(secs => ${LATE_LANDING_WINDOW_MS / 1000})))
+      and (${floor}::bigint = 0
+        or exists (select 1 from charter_guard g where g.chain_id = a.chain_id and g.address = a.address and g.created_block >= ${floor}::bigint)
+        or exists (select 1 from charter_v2 c where c.chain_id = a.chain_id and c.address = a.address and c.created_block >= ${floor}::bigint))`))
   for (const a of open) {
     try {
       if (a.path === 'altana' && a.calls_id) {
@@ -175,11 +180,13 @@ async function sendBackup(ctx: WatchContext, guard: string, id: string): Promise
 }
 
 export async function watchOnce(ctx: WatchContext): Promise<WatchPass> {
+  const floor = signingFloor(ctx.chainId)
   const out: WatchPass = { armed: 0, wouldAct: 0, sampled: 0, sent: [], closed: [], readErrors: 0, states: {} }
   await reconcile(ctx, out)
 
   const armed = rowsOf<{ address: string }>(await db().execute(sql`
-    select address from charter_guard where chain_id = ${ctx.chainId} and ended_at is null and expires_at > now() order by created_block`))
+    select address from charter_guard where chain_id = ${ctx.chainId} and ended_at is null and expires_at > now()
+      and (${floor}::bigint = 0 or created_block >= ${floor}::bigint) order by created_block`))
   out.armed = armed.length
   if (!armed.length) return out
   const block = await ctx.client.getBlockNumber()
@@ -206,7 +213,8 @@ export async function watchOnce(ctx: WatchContext): Promise<WatchPass> {
     const [openRow] = rowsOf<{ id: string; path: Path; status: string; sent_at: string | null }>(await db().execute(sql`
       select id, path, status, sent_at from charter_attempt where chain_id = ${ctx.chainId} and address = ${guard} and status in ('prepared', 'sent', 'pending') limit 1`))
     const [key] = rowsOf<{ session: unknown; status: string }>(await db().execute(sql`
-      select session, status from charter_watch_key where chain_id = ${ctx.chainId} and guard = ${guard}`))
+      select session, status from charter_watch_key where chain_id = ${ctx.chainId} and guard = ${guard}
+        and (${floor}::bigint = 0 or wallet_address = ${ctx.keel?.address.toLowerCase() ?? ''})`))
     const altanaReady = ctx.altanaEnabled && ctx.keel !== null && ctx.altana !== null && key?.status === 'registered' && key.session !== null
       && (altanaDegradedUntil.get(guard) ?? 0) < Date.now()
     const choice = choosePath({ open: openRow ? { path: openRow.path, status: openRow.status, sentAt: openRow.sent_at ? new Date(openRow.sent_at).getTime() : null } : null, altanaReady, now: Date.now(), graceMs: ctx.graceMs })

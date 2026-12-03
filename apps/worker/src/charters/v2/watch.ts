@@ -9,6 +9,7 @@ import {
 import { sessionForV2 } from './keys.js'
 import type { AltanaClient } from '../sessions.js'
 import { LATE_LANDING_WINDOW_MS, STALE_ERROR, droppedTx, lateLanding } from '../settle.js'
+import { signingFloor } from '../signing-scope.js'
 
 /**
  * Watching and acting for v2 charters (AGENTS.md C1, C10). The chain decides: a charter is only ever asked. Every
@@ -108,12 +109,14 @@ async function close(id: string, status: string, f: { tx?: string | null; error?
 /** Settle direct and backup sends of v2 charters (relay calls are settled by the v1 reconcile, which reads every attempt). */
 async function reconcileV2(ctx: WatchV2Context): Promise<number> {
   let n = 0
+  const floor = signingFloor(ctx.chainId)
   // Superseded direct sends are followed for a day too, so a primary that lands late is recorded (review R-03).
   const open = rowsOf<{ id: string; address: string; path: PathV2; status: string; tx_hash: string | null; lease_until: string; sent_at: string | null }>(await db().execute(sql`
     select a.id, a.address, a.path, a.status, a.tx_hash, a.lease_until, a.sent_at from charter_attempt a
     join charter_v2 c on c.chain_id = a.chain_id and c.address = a.address
     where a.chain_id = ${ctx.chainId} and a.path in ('direct', 'backup') and (a.status in ('prepared', 'sent')
-      or (a.status = 'superseded' and a.tx_hash is not null and a.closed_at > now() - make_interval(secs => ${LATE_LANDING_WINDOW_MS / 1000})))`))
+      or (a.status = 'superseded' and a.tx_hash is not null and a.closed_at > now() - make_interval(secs => ${LATE_LANDING_WINDOW_MS / 1000})))
+      and (${floor}::bigint = 0 or c.created_block >= ${floor}::bigint)`))
   for (const a of open) {
     if (a.tx_hash) {
       const r = await ctx.client.getTransactionReceipt({ hash: a.tx_hash as Hex }).catch(() => null)
@@ -168,6 +171,7 @@ async function send(ctx: WatchV2Context, kind: CharterKind, charter: Address, pa
 }
 
 export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
+  const floor = signingFloor(ctx.chainId)
   const out: WatchV2Pass = { armed: {}, wouldAct: 0, sent: [], readErrors: {}, states: {}, closed: 0 }
   out.closed = await reconcileV2(ctx)
   for (const kind of ORDER) {
@@ -176,7 +180,8 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
     if (Date.now() < (nextRead.get(key) ?? 0)) continue
     nextRead.set(key, Date.now() + CADENCE_MS[kind][ctx.chainId])
     const armed = rowsOf<{ address: string; executors: string[]; created_at: string }>(await db().execute(sql`
-      select address, executors, created_at from charter_v2 where chain_id = ${ctx.chainId} and kind = ${KIND_CODES[kind]} and ended_at is null and expires_at > now() order by created_block`))
+      select address, executors, created_at from charter_v2 where chain_id = ${ctx.chainId} and kind = ${KIND_CODES[kind]} and ended_at is null and expires_at > now()
+        and (${floor}::bigint = 0 or created_block >= ${floor}::bigint) order by created_block`))
     out.armed[kind] = armed.length
     if (!armed.length) continue
     const block = await ctx.client.getBlockNumber()
@@ -199,7 +204,9 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
 
       const [openRow] = rowsOf<{ id: string; path: PathV2; status: string; sent_at: string | null }>(await db().execute(sql`
         select id, path, status, sent_at from charter_attempt where chain_id = ${ctx.chainId} and address = ${charter.toLowerCase()} and status in ('prepared', 'sent', 'pending') limit 1`))
-      const [k] = rowsOf<{ session: unknown; status: string }>(await db().execute(sql`select session, status from charter_watch_key where chain_id = ${ctx.chainId} and guard = ${charter.toLowerCase()}`))
+      const [k] = rowsOf<{ session: unknown; status: string }>(await db().execute(sql`
+        select session, status from charter_watch_key where chain_id = ${ctx.chainId} and guard = ${charter.toLowerCase()}
+          and (${floor}::bigint = 0 or wallet_address = ${EXECUTORS[agentFor(kind)].toLowerCase()})`))
       const altanaReady = ctx.enabled.altana && ctx.altanaKinds.has(kind) && ctx.altana !== null && ctx.master !== null && k?.status === 'registered' && k.session !== null && (degraded.get(charter) ?? 0) < Date.now()
       const allowed = allowedPaths(kind, armed[i]!.executors, ctx.enabled.direct && Boolean(ctx.direct[kind]))
       const choice = choosePathV2({
