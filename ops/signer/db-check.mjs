@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
-const url = readFileSync(0, 'utf8').match(/^DATABASE_URL=(postgres:\/\/signer_keeper:[A-Za-z0-9_-]{40,}@10\.77\.0\.1:5433\/[a-z_]+)$/m)?.[1]
+const url = readFileSync(0, 'utf8').match(/^DATABASE_URL=(postgres:\/\/signer_keeper:[A-Za-z0-9_-]{40,}@10\.77\.0\.1:5433\/[a-z][a-z0-9_]{0,62})$/m)?.[1]
 const postgres = createRequire(new URL('../../packages/db/package.json', import.meta.url))('postgres')
 try {
   if (!url) throw new Error('not a keeper.env file')

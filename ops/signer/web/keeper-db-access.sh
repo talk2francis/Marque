@@ -19,7 +19,7 @@ case "$MODE" in
   *) usage ;;
 esac
 # Uses the local postgres admin login over its socket, so there is no admin address or password to protect.
-NAME="$2"; [[ "$NAME" =~ ^[a-z_]+$ ]] || { echo "FAIL: unexpected database name"; exit 1; }
+NAME="$2"; [[ "$NAME" =~ ^[a-z][a-z0-9_]{0,62}$ && "$NAME" != postgres ]] || { echo "FAIL: unexpected database name"; exit 1; }
 sql() { ( cd / && setpriv --reuid=postgres --regid=postgres --init-groups psql -d "$NAME" -XqAt -v ON_ERROR_STOP=1 "$@" ); }
 DB="$(sql -c 'select current_database()')"; [ "$DB" = "$NAME" ] || { echo "FAIL: wrong database"; exit 1; }
 HAS="$(sql -c "select count(*) from pg_roles where rolname = 'signer_keeper'")"
