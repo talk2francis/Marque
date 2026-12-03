@@ -25,13 +25,15 @@ refuse() { # refuse "expected words" CONF [SSH_CONNECTION]
   say "  nothing changed" "$(changed)" no
 }
 say "before: nothing is set up yet" "$(changed)" no
-# GitHub's machines come with an extra key file. The setup must refuse it, as it would on a real server. After that,
-# it is renamed (not deleted), so the other checks can run.
-P=/home/packer/.ssh/authorized_keys
-if [ -s "$P" ]; then
-  refuse "another file also accepts SSH keys: $P" "$W/good.conf"
-  mv -n -- "$P" "$P.from-the-image"
-fi
+# Some GitHub runner images include a key file for packer or ubuntu. Verify that setup refuses it, then preserve it
+# under a fixture-only filename so the remaining cases run with just the three test keys.
+for P in /home/packer/.ssh/authorized_keys /home/ubuntu/.ssh/authorized_keys; do
+  if [ -s "$P" ]; then
+    refuse "another file also accepts SSH keys:" "$W/good.conf"
+    mv -n -- "$P" "$P.from-the-image"
+    [ ! -e "$P" ] || { echo "FAIL could not prepare the disposable runner image"; exit 1; }
+  fi
+done
 
 head -2 "$W/good.conf" > "$W/two-keys.conf"; echo "block_ssh_from 203.0.113.10" >> "$W/two-keys.conf"
 refuse "exactly three founder_key lines" "$W/two-keys.conf"
