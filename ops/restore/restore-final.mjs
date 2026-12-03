@@ -10,7 +10,7 @@ import { createGunzip } from 'node:zlib'
 const current = '/root/.marque/secrets.env'
 const names = ['DATABASE_URL', 'CHARTERS_DATABASE_URL']
 const prefixes = ['marque', 'charters']
-const hostEnv = { PATH: '/usr/bin:/bin', LC_ALL: 'C.UTF-8' }
+const hostEnv = { PATH: '/usr/sbin:/usr/bin:/bin', LC_ALL: 'C.UTF-8' }
 const stop = (message) => { throw new Error(message) }
 const privateFile = (file) => {
   const info = lstatSync(file)
