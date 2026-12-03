@@ -77,6 +77,7 @@ jobs:
             echo "DATABASE_URL=postgresql://marque:$P@127.0.0.1:5432/marque"
             echo "CHARTERS_DATABASE_URL=postgresql://marque:$P@127.0.0.1:5432/marque_charters"
             echo "MARQUE_CLAIM_SECRET=$(openssl rand -hex 32)"
+            echo "MARQUE_ACTION_SECRET=$(openssl rand -hex 32)"
           } >> "$S"
       - name: Run the rebuild
         if: matrix.mode == 'rebuild'
@@ -84,6 +85,18 @@ jobs:
       - name: Check that the rebuilt site is private
         if: matrix.mode == 'rebuild'
         run: sudo bash ops/restore/test-rebuild.sh "$RUNNER_TEMP/settings.env"
+      - name: Stage a second database pair without switching the site
+        if: matrix.mode == 'rebuild'
+        run: |
+          set -euo pipefail
+          staging="$(sudo mktemp -d)"
+          sudo install -m 600 "$RUNNER_TEMP/in/"*.sql.gz "$staging/"
+          before="$(sudo sha256sum /root/.marque/secrets.env)"
+          sudo node ops/restore/restore-final.mjs "$staging" marque_final charters_final "$staging/staged.env"
+          test "$before" = "$(sudo sha256sum /root/.marque/secrets.env)"
+          test "$(sudo -u postgres psql -XAt -d marque_final -c "select count(*) from worker_status where worker='keeper'")" = 1
+          test "$(sudo -u postgres psql -XAt -d charters_final -c 'select count(*) from charter_v2')" = 0
+          curl --fail --silent --output /dev/null http://127.0.0.1:3200/api/health
 
       - name: A second run on the same server is refused
         run: |

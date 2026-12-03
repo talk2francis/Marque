@@ -14,6 +14,19 @@ if (!['drill', 'rebuild'].includes(mode) || !arg) stop('usage: settings.mjs dril
 const OUT = '/root/.marque/secrets.env'
 const FORBIDDEN = /(_PK$|PRIVATE_?KEY|WALLET_PASSWORD|KEYSTORE|MNEMONIC|SEED|SESSION_MASTER)/i
 const DATABASES = ['DATABASE_URL', 'CHARTERS_DATABASE_URL']
+const REQUIRED_SETTINGS = [
+  ...DATABASES, 'REDIS_URL', 'MARQUE_PUBLIC_URL', 'MARQUE_CLAIM_SECRET', 'MARQUE_ACTION_SECRET',
+]
+const OPTIONAL_SETTINGS = [
+  'BOUND_PUBLIC_URL', 'BSC_ARCHIVE_RPC_URL', 'BSC_ERC8004_REGISTRY', 'BSC_RPC_URLS', 'BSC_TESTNET_RPC',
+  'CHARTERS_FIXTURE_MM', 'CHARTERS_NEW_UNTIL', 'CHARTERS_PUBLIC', 'DAILY_LLM_USD_CAP',
+  'DEEPSEEK_API_KEY', 'DEMO_ADDRESS', 'KEEL_PUBLIC_URL', 'LATTICE_PUBLIC_URL',
+  'MARQUE_OPERATOR_ADDRESS', 'MARQUE_REGISTRY_ADDRESS_TESTNET', 'MARQUE_TELEGRAM_BOT_TOKEN',
+  'MARQUE_TELEGRAM_CHAT_ID', 'MARQUE_TELEGRAM_THREAD_ID', 'NODEREAL_API_KEY', 'NODE_ENV',
+  'PANCAKE_DEMO_ADDRESS', 'PER_AGENT_LLM_USD_CAP', 'PGPOOL_MAX', 'PORT', 'REDCELL_PUBLIC_URL',
+  'SCAN_API_KEY', 'SLUICEGATE_PUBLIC_URL', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'WEB_PORT',
+]
+const APPROVED_SETTINGS = new Set([...REQUIRED_SETTINGS, ...OPTIONAL_SETTINGS])
 
 /**
  * Reads plain NAME=value lines. The build reads this file as shell, systemd reads it in its own way, and PM2's settings
@@ -28,6 +41,7 @@ function parse(text) {
     if (!m) stop(`line ${i + 1} of the settings is not a plain NAME=value line (quotes, spaces and symbols like & or $ are not allowed)`)
     if (out.has(m[1])) stop(`${m[1]} is in the settings twice`)
     if (FORBIDDEN.test(m[1])) stop(`${m[1]} must never be on this server`)
+    if (!APPROVED_SETTINGS.has(m[1])) stop(`line ${i + 1} has a setting outside the approved list`)
     out.set(m[1], m[2])
   }
   return out
@@ -41,9 +55,15 @@ if (mode === 'drill') {
   env.set('DATABASE_URL', `postgresql://marque:${password}@127.0.0.1:5432/marque`)
   env.set('CHARTERS_DATABASE_URL', `postgresql://marque:${password}@127.0.0.1:5432/marque_charters`)
   env.set('MARQUE_CLAIM_SECRET', randomBytes(32).toString('hex'))
+  env.set('MARQUE_ACTION_SECRET', randomBytes(32).toString('hex'))
 } else {
   env = parse(readFileSync(arg, 'utf8'))
-  for (const k of [...DATABASES, 'REDIS_URL', 'MARQUE_PUBLIC_URL', 'MARQUE_CLAIM_SECRET']) if (!env.get(k)) stop(`${k} is missing from the settings`)
+  for (const k of REQUIRED_SETTINGS) if (!env.get(k)) stop(`${k} is missing from the settings`)
+  const claim = env.get('MARQUE_CLAIM_SECRET').toLowerCase()
+  const action = env.get('MARQUE_ACTION_SECRET').toLowerCase()
+  if (!/^[a-f0-9]{64}$/.test(claim) || !/^[a-f0-9]{64}$/.test(action) || claim === action) {
+    stop('make MARQUE_CLAIM_SECRET and MARQUE_ACTION_SECRET from two separate 32-byte random values in hex')
+  }
 }
 
 // Every database is on this server. Two databases may share a login, but then they must share its password too.
