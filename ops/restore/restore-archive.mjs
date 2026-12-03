@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createReadStream, lstatSync } from 'node:fs'
-import { pipeline } from 'node:stream/promises'
+import { closeSync, fstatSync, openSync, constants } from 'node:fs'
 
 function asDatabaseOwner(url, command, args, stdio) {
   const db = url.pathname.slice(1)
@@ -31,18 +30,25 @@ function finished(child) {
 
 /** Import a custom-format pg_dump as its database owner and an unprivileged Unix user. */
 export async function restoreArchive(path, url) {
-  const file = lstatSync(path)
-  if (!file.isFile() || file.uid !== 0 || (file.mode & 0o777) !== 0o600) {
-    throw new Error('restore archive must be root-owned with mode 600')
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  let child
+  try {
+    const file = fstatSync(fd)
+    if (!file.isFile() || file.uid !== 0 || (file.mode & 0o777) !== 0o600) {
+      throw new Error('restore archive must be root-owned with mode 600')
+    }
+    // Keep the file seekable for pg_restore. The child gets this descriptor rather than access to the private folder.
+    child = asDatabaseOwner(url, 'pg_restore', [
+      '--no-owner', '--no-privileges', '--single-transaction',
+    ], [fd, 'ignore', 'pipe'])
+  } finally {
+    closeSync(fd)
   }
-  const child = asDatabaseOwner(url, 'pg_restore', [
-    '--no-owner', '--no-privileges', '--single-transaction',
-  ], ['pipe', 'ignore', 'pipe'])
   let diagnostics = ''
   child.stderr.setEncoding('utf8').on('data', (text) => {
     diagnostics = (diagnostics + text).slice(-4096)
   })
-  try { await Promise.all([finished(child), pipeline(createReadStream(path), child.stdin)]) }
+  try { await finished(child) }
   catch {
     // Report only a fixed category. PostgreSQL errors can contain private row data or URLs.
     const categories = [
@@ -50,7 +56,8 @@ export async function restoreArchive(path, url) {
       [/authentication failed|no password supplied|no pg_hba/i, 'database login was refused'],
       [/connection refused|connection timed out|could not connect/i, 'local database is unreachable'],
       [/permission denied|must be (owner|superuser)/i, 'database permissions were insufficient'],
-      [/unexpected end|could not read from input|does not appear to be a valid archive/i, 'archive was unreadable'],
+      [/could not seek|unexpected end|could not read from input|does not appear to be a valid archive/i, 'archive was unreadable'],
+      [/setpriv:|not found|failed to execute|could not open/i, 'restricted client could not be started'],
     ]
     const category = categories.find(([pattern]) => pattern.test(diagnostics))?.[1]
     throw new Error(`the restricted archive import failed${category ? ` (${category})` : ''}`)
