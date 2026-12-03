@@ -55,6 +55,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/in"
           pg_dump --no-owner --no-privileges "$DATABASE_URL" | gzip > "$RUNNER_TEMP/in/marque-20260101T000000Z.sql.gz"
           pg_dump --no-owner --no-privileges "$DATABASE_URL" | gzip > "$RUNNER_TEMP/in/charters-20260101T000000Z.sql.gz"
+          umask 077
+          mkdir "$RUNNER_TEMP/archives"
+          for name in marque charters; do
+            pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL" > "$RUNNER_TEMP/archives/$name-20260101T000000Z.dump"
+          done
           ls -l "$RUNNER_TEMP/in"
       - name: Bad inputs are refused before anything changes
         run: sudo bash ops/restore/test-refusals.sh "$RUNNER_TEMP/in" "$COMMIT" "$RUNNER_TEMP/refusals"
@@ -81,7 +86,11 @@ jobs:
           } >> "$S"
       - name: Run the rebuild
         if: matrix.mode == 'rebuild'
-        run: sudo bash ops/restore/restore-new-host.sh --rebuild --in "$RUNNER_TEMP/in" --commit "$COMMIT" --settings "$RUNNER_TEMP/settings.env" --ci-test
+        run: |
+          set -euo pipefail
+          sudo install -d -m 700 "$RUNNER_TEMP/rebuild-archives"
+          sudo install -m 600 "$RUNNER_TEMP/archives/"*.dump "$RUNNER_TEMP/rebuild-archives/"
+          sudo bash ops/restore/restore-new-host.sh --rebuild --in "$RUNNER_TEMP/rebuild-archives" --commit "$COMMIT" --settings "$RUNNER_TEMP/settings.env" --ci-test
       - name: Check that the rebuilt site is private
         if: matrix.mode == 'rebuild'
         run: sudo bash ops/restore/test-rebuild.sh "$RUNNER_TEMP/settings.env"
@@ -90,11 +99,12 @@ jobs:
         run: |
           set -euo pipefail
           staging="$(sudo mktemp -d)"
-          sudo install -m 600 "$RUNNER_TEMP/in/"*.sql.gz "$staging/"
+          sudo install -m 600 "$RUNNER_TEMP/archives/"*.dump "$staging/"
           before="$(sudo sha256sum /root/.marque/secrets.env)"
           sudo node ops/restore/restore-final.mjs "$staging" marque_final charters_final "$staging/staged.env"
           test "$before" = "$(sudo sha256sum /root/.marque/secrets.env)"
           test "$(sudo -u postgres psql -XAt -d marque_final -c "select count(*) from worker_status where worker='keeper'")" = 1
+          test "$(sudo -u postgres psql -XAt -d marque_final -c "select tableowner from pg_tables where schemaname='public' and tablename='worker_status'")" = marque
           test "$(sudo -u postgres psql -XAt -d charters_final -c 'select count(*) from charter_v2')" = 0
           curl --fail --silent --output /dev/null http://127.0.0.1:3200/api/health
 

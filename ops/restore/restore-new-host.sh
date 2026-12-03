@@ -5,8 +5,8 @@
 #   bash restore-new-host.sh --drill   --in DIR --commit ID [--host drill.marque.trade]
 #   bash restore-new-host.sh --rebuild --in DIR --commit ID --settings FILE
 #
-# DIR holds one decrypted marque-*.sql.gz and one decrypted charters-*.sql.gz. ID is the full ID of a commit on main,
-# and this script must be the copy in that commit.
+# DIR holds one decrypted marque and one decrypted charters file. Rebuild uses .dump, drill uses .sql.gz.
+# ID is the full ID of a commit on main, and this script must be the copy in that commit.
 #
 # --drill    needs no Marque secret: it makes its own database password and uses public settings. It serves the site
 #            over HTTPS at --host, behind a password, and refuses anything except reading pages.
@@ -61,14 +61,27 @@ step() { local now; now=$(date +%s); echo "[$(date -u +%FT%TZ)] +$((now - T0))s 
 for p in "$APP" /root/.marque "$WORK"; do [ ! -e "$p" ] && [ ! -L "$p" ] || die "$p is already here. Use a new server"; done
 [ "$(awk '/^MemTotal:/{print int($2/1048576)}' /proc/meminfo)" -ge 7 ] || die "this needs at least 8 GB of memory"
 [ "$CI" = 1 ] || [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -ge 50 ] || die "this needs at least 50 GB of free disk"
-M=("$IN"/marque-*.sql.gz); C=("$IN"/charters-*.sql.gz)
-[ "${#M[@]}" = 1 ] && [ -f "${M[0]}" ] || die "$IN must hold exactly one marque-*.sql.gz"
-[ "${#C[@]}" = 1 ] && [ -f "${C[0]}" ] || die "$IN must hold exactly one charters-*.sql.gz"
-MAIN="${M[0]}"; CHARTERS="${C[0]}"
-for f in "$MAIN" "$CHARTERS"; do gzip -t "$f" 2>/dev/null || die "$(basename "$f") is damaged or was not decrypted"; done
 if [ -n "$SETTINGS" ]; then
   BAD="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z0-9_]+)=.*/\2/p' "$SETTINGS" | grep -iE '(_PK$|PRIVATE_?KEY|WALLET_PASSWORD|KEYSTORE|MNEMONIC|SEED|SESSION_MASTER)' | paste -sd' ' || true)"
   [ -z "$BAD" ] || die "the settings file names signing keys or wallet passwords, which never go on this server: $BAD"
+fi
+extension=sql.gz
+[ "$MODE" = drill ] || extension=dump
+M=("$IN"/marque-*."$extension"); C=("$IN"/charters-*."$extension")
+[ "${#M[@]}" = 1 ] && [ -f "${M[0]}" ] || die "$IN must hold exactly one marque-*.$extension"
+[ "${#C[@]}" = 1 ] && [ -f "${C[0]}" ] || die "$IN must hold exactly one charters-*.$extension"
+MAIN="${M[0]}"; CHARTERS="${C[0]}"
+for f in "$MAIN" "$CHARTERS"; do
+  if [ "$MODE" = drill ]; then
+    gzip -t "$f" 2>/dev/null || die "$(basename "$f") is damaged or was not decrypted"
+  else
+    [ ! -L "$f" ] && [ "$(stat -c '%u %a' "$f")" = '0 600' ] &&
+      [ "$(head -c 5 "$f")" = PGDMP ] || die "$(basename "$f") must be a private custom-format PostgreSQL archive"
+  fi
+done
+if [ "$MODE" = rebuild ]; then
+  [[ "${MAIN##*/}" =~ ^marque-[0-9]{8}T[0-9]{6}Z\.dump$ && "${CHARTERS##*/}" = "charters-${MAIN##*/marque-}" ]] ||
+    die "the two archives must have the same backup timestamp"
 fi
 step "checks passed: $MODE, commit $COMMIT, $(basename "$MAIN"), $(basename "$CHARTERS")"
 
@@ -122,15 +135,32 @@ q() { local key="$1"; shift; ( cd / && sudo -u postgres env PGOPTIONS="-c role=$
 step "made the settings file, the database logins and two empty databases"
 
 # 5. The data.
-restore() { gunzip -c "$2" | q "$1" -q >/dev/null; q "$1" -qc 'ANALYZE' >/dev/null; }
+restore() {
+  if [ "$MODE" = rebuild ]; then
+    /usr/local/bin/node "$APP/ops/restore/restore-trial.mjs" "$1" "$(realpath "$2")"
+    /usr/local/bin/node "$APP/ops/restore/restore-trial.mjs" "$1" --analyze
+  else
+    gunzip -c "$2" | q "$1" -q >/dev/null
+    q "$1" -qc 'ANALYZE' >/dev/null
+  fi
+}
+count() {
+  if [ "$MODE" = rebuild ]; then
+    /usr/local/bin/node "$APP/ops/restore/restore-trial.mjs" "$1" --count "$2"
+  else
+    q "$1" -Atc "select count(*) from $2"
+  fi
+}
 restore CHARTERS_DATABASE_URL "$CHARTERS"
 step "restored the Charters database"
 restore DATABASE_URL "$MAIN"
 step "restored the main database"
 for t in agent probe conformance_result receipt sealed_call commerce_job commerce_event hire_intent rating; do
-  echo "    $t: $(q DATABASE_URL -Atc "select count(*) from $t") rows"
+  n="$(count DATABASE_URL "$t")"
+  echo "    $t: $n rows"
 done
-echo "    charter_v2: $(q CHARTERS_DATABASE_URL -Atc 'select count(*) from charter_v2') rows"
+n="$(count CHARTERS_DATABASE_URL charter_v2)"
+echo "    charter_v2: $n rows"
 
 # 6. The website.
 cd "$APP"

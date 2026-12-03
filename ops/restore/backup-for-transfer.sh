@@ -23,7 +23,7 @@ for key in "${keys[@]}"; do
 done
 args=()
 for key in "${keys[@]}"; do args+=(-r "$key"); done
-for program in age gzip pg_dump runuser sha256sum; do
+for program in age pg_dump runuser sha256sum; do
   command -v "$program" >/dev/null || die "missing $program"
 done
 
@@ -35,15 +35,15 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 dump() {
   (
     cd /
-    runuser -u postgres -- env -i PATH="$PATH" LC_ALL=C pg_dump --no-password --no-owner --no-privileges --dbname="$1"
-  ) | gzip -9 | age "${args[@]}" -o "$out/$2.partial"
+    runuser -u postgres -- env -i PATH="$PATH" LC_ALL=C pg_dump --format=custom --no-password --no-owner --no-privileges --dbname="$1"
+  ) | age "${args[@]}" -o "$out/$2.partial"
   mv -T -- "$out/$2.partial" "$out/$2"
 }
-dump "$main" "marque-$stamp.sql.gz.age"
-dump "$charters" "charters-$stamp.sql.gz.age"
+dump "$main" "marque-$stamp.dump.age"
+dump "$charters" "charters-$stamp.dump.age"
 (
   cd "$out"
-  sha256sum -- "marque-$stamp.sql.gz.age" "charters-$stamp.sql.gz.age" > SHA256SUMS.partial
+  sha256sum -- "marque-$stamp.dump.age" "charters-$stamp.dump.age" > SHA256SUMS.partial
   mv -T -- SHA256SUMS.partial SHA256SUMS
 )
 echo "PASS: both transfer backups are encrypted. Verify SHA256SUMS on the receiving server."
