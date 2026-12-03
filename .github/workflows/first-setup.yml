@@ -1,0 +1,32 @@
+name: First setup
+
+# Runs the new server's first setup on a throwaway Ubuntu 24.04 machine, with test keys and example addresses.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ops/restore/first-setup*'
+      - 'ops/restore/test-first-setup.sh'
+      - '.github/workflows/first-setup.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  first-setup:
+    name: First setup of a new server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Start SSH, as on a real server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openssh-server ufw
+          sudo systemctl start ssh
+          systemctl is-active ssh
+          sudo find / -xdev \( -name authorized_keys -o -name authorized_keys2 \) -type f -size +0 2>/dev/null || true
+      - name: Refusals, a good run, real logins and a second run
+        run: sudo --preserve-env=GITHUB_ACTIONS bash ops/restore/test-first-setup.sh "$RUNNER_TEMP/first-setup"

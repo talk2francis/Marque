@@ -1,0 +1,9 @@
+# Private. Copy to first-setup.conf beside first-setup.sh. It is read as data and never run.
+# founder_key     the SHA256 fingerprint of one of the three SSH keys that root may accept (exactly three lines)
+# block_ssh_from  an address of the old web server, which must never be able to log in here (one line for each address).
+#                 Use a single IPv4 address, or an IPv6 range of /48 or smaller
+founder_key SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+founder_key SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+founder_key SHA256:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+block_ssh_from 203.0.113.10
+block_ssh_from 2001:db8::/64
