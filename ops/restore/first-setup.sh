@@ -11,7 +11,18 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C DEBIAN_FRONTEND=noninteractiv
 die() { echo "FAIL: $*"; exit 1; }
 trap 'echo "FAIL: stopped at line $LINENO. Keep this login open, and do not restart the server"' ERR
 [ "$(id -u)" = 0 ] || die "run this as root"
-[ $# = 1 ] && [ -f "$1" ] || die "usage: first-setup.sh first-setup.conf"
+show_logins() {
+  local boots log accepted
+  boots="$(journalctl --list-boots --utc --no-pager)" || die "could not read the journal's boot history"
+  [ -n "$boots" ] || die "the journal has no boot history"
+  log="$(journalctl --utc --no-pager -q -o short-iso-precise -t sshd -t sshd-session)" ||
+    die "could not read the SSH login history"
+  accepted="$(awk '/: Accepted / { print }' <<<"$log")"
+  [ -n "$accepted" ] || die "the journal has no accepted SSH logins"
+  printf '%s\n' '- Retained boot history (UTC):' "$boots" '- Accepted SSH logins across all retained boots (UTC):' "$accepted"
+}
+if [ "${1:-}" = --show-logins ] && [ "$#" = 1 ]; then show_logins; exit 0; fi
+[ $# = 1 ] && [ -f "$1" ] || die "usage: first-setup.sh --show-logins | first-setup.sh first-setup.conf"
 CONF="$1"
 conf() { awk -v k="$1" '$1==k { print $2 }' "$CONF"; }
 AK=/root/.ssh/authorized_keys
@@ -56,6 +67,7 @@ if [ -e "$HARD" ] || [ -L "$HARD" ]; then [ ! -L "$HARD" ] && [ "$(cat "$HARD")"
 grep -qE '^Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config || die "the SSH settings do not read /etc/ssh/sshd_config.d"
 if [ -e "$SWAP" ] || [ -L "$SWAP" ]; then grep -q "^$SWAP " /proc/swaps || die "$SWAP is already here, but is not in use"; fi
 if [ ! -e "$SWAP" ] && [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 60 ]; then die "this needs at least 60 GB of free disk"; fi
+show_logins
 echo "- checks passed. Root accepts exactly these three SSH keys:"
 while read -r _ fp rest; do
   label="$(sed -E 's/ ?\([A-Z0-9-]+\)$//' <<<"$rest" | tr -cd '[:alnum:] ._@:+-')"

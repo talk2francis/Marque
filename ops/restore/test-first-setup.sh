@@ -48,6 +48,13 @@ cat "$W/one.pub" "$W/two.pub" "$W/three.pub" > "$AK"
 install -d -m 700 /opt/test-home/.ssh; cp "$W/four.pub" /opt/test-home/.ssh/authorized_keys; refuse "another file also accepts SSH keys" "$W/good.conf"
 : > /opt/test-home/.ssh/authorized_keys
 
+try() { ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile="$W/known" -o IdentitiesOnly=yes -o ConnectTimeout=10 "$@" root@127.0.0.1 'echo LOGIN-WORKED' 2>&1; }
+say "a listed key can log in before setup" "$(try -i "$W/one" | grep -c '^LOGIN-WORKED$')" 1
+journalctl --sync
+login_report="$(bash "$S" --show-logins)"
+say "the report includes the accepted login" "$(grep -c 'Accepted publickey for root from 127.0.0.1' <<<"$login_report")" 1
+say "the report made no setup changes" "$(changed)" no
+
 echo "== a good run"
 if bash "$S" "$W/good.conf"; then echo "ok   it passed"; else echo "FAIL the good run failed"; bad=1; fi
 T="$(sshd -T)"
@@ -59,7 +66,6 @@ say "the swap file is in use, private, and starts at boot" "$(grep -c '^/swapfil
 say "root still accepts exactly the three keys" "$(ssh-keygen -lf "$AK" | awk '{print $2}' | sort | paste -sd' ')" "$(printf '%s\n' "$(fp one)" "$(fp two)" "$(fp three)" | sort | paste -sd' ')"
 
 echo "== real logins on this machine, through SSH"
-try() { ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile="$W/known" -o IdentitiesOnly=yes -o ConnectTimeout=10 "$@" root@127.0.0.1 'echo LOGIN-WORKED' 2>&1; }
 say "CONTROL: a listed key can log in" "$(try -i "$W/one" | grep -c '^LOGIN-WORKED$')" 1
 say "a key that is not listed is refused" "$(try -i "$W/four" | grep -c 'Permission denied (publickey)')" 1
 say "a password is not even offered" "$(ssh -o BatchMode=no -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o StrictHostKeyChecking=no -o UserKnownHostsFile="$W/known" root@127.0.0.1 true </dev/null 2>&1 | grep -c 'Permission denied (publickey)')" 1
