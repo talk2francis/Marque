@@ -37,9 +37,24 @@ export async function restoreArchive(path, url) {
   }
   const child = asDatabaseOwner(url, 'pg_restore', [
     '--no-owner', '--no-privileges', '--single-transaction',
-  ], ['pipe', 'ignore', 'ignore'])
+  ], ['pipe', 'ignore', 'pipe'])
+  let diagnostics = ''
+  child.stderr.setEncoding('utf8').on('data', (text) => {
+    diagnostics = (diagnostics + text).slice(-4096)
+  })
   try { await Promise.all([finished(child), pipeline(createReadStream(path), child.stdin)]) }
-  catch { throw new Error('the restricted archive import failed') }
+  catch {
+    // Report only a fixed category. PostgreSQL errors can contain private row data or URLs.
+    const categories = [
+      [/unsupported version|unrecognized configuration parameter/i, 'incompatible PostgreSQL versions'],
+      [/authentication failed|no password supplied|no pg_hba/i, 'database login was refused'],
+      [/connection refused|connection timed out|could not connect/i, 'local database is unreachable'],
+      [/permission denied|must be (owner|superuser)/i, 'database permissions were insufficient'],
+      [/unexpected end|could not read from input|does not appear to be a valid archive/i, 'archive was unreadable'],
+    ]
+    const category = categories.find(([pattern]) => pattern.test(diagnostics))?.[1]
+    throw new Error(`the restricted archive import failed${category ? ` (${category})` : ''}`)
+  }
 }
 
 export async function checkRestoredDatabase(url, sql) {

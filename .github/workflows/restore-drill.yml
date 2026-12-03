@@ -57,6 +57,8 @@ jobs:
           pg_dump --no-owner --no-privileges "$DATABASE_URL" | gzip > "$RUNNER_TEMP/in/charters-20260101T000000Z.sql.gz"
           umask 077
           mkdir "$RUNNER_TEMP/archives"
+          pg_dump --version
+          pg_restore --version
           for name in marque charters; do
             pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL" > "$RUNNER_TEMP/archives/$name-20260101T000000Z.dump"
           done
