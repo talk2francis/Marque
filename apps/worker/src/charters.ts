@@ -25,7 +25,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
-import { CHARTER_CHAINS, isCharterChain, type CharterChainId } from '@marque/charters'
+import { CHARTER_CHAINS, KEEL_WATCHER, isCharterChain, type CharterChainId } from '@marque/charters'
 import { indexOnce } from './charters/indexer.js'
 import { altanaFor, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
@@ -88,9 +88,14 @@ async function main() {
   let altana: AltanaClient | null = null
   if (ALTANA_ON) {
     if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
-    // The watcher's address is public; its admin key is loaded here only when grants run in this process.
-    const key = loadKeystore(`${DIR}/keel-watcher`)
-    keel = KEYS_IN_WORKER ? { key, address: privateKeyToAccount(key).address, master } : { address: privateKeyToAccount(key).address, master }
+    if (KEYS_IN_WORKER) {
+      const key = loadKeystore(`${DIR}/keel-watcher`)
+      const address = privateKeyToAccount(key).address
+      if (address.toLowerCase() !== KEEL_WATCHER.toLowerCase()) throw new Error('Keel watcher does not match the published address')
+      keel = { key, address, master }
+    } else {
+      keel = { address: KEEL_WATCHER, master }
+    }
     altana = await altanaFor(CHAINS, keel)
   }
   const backupAccount = BACKUP_ON ? privateKeyToAccount(loadKeystore(`${DIR}/backup-watcher`)) : null

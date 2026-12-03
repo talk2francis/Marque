@@ -12,7 +12,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
-import { V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marque/charters'
+import { EXECUTORS, KEEL_WATCHER, V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marque/charters'
 import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, type AgentAdmin } from './charters/v2/keys.js'
@@ -30,14 +30,15 @@ const log = (event: string, data: Record<string, unknown>) => console.log(JSON.s
 const readEnv = (name: string) => { try { return readFileSync(`${DIR}/charters.env`, 'utf8').match(new RegExp(`^${name}=(.+)$`, 'm'))?.[1]?.trim() } catch { return undefined } }
 
 async function main() {
+  if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
   process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
   const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
   if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
   // Unlocking the four keystores is the costly part of a pass (scrypt, by design), and most minutes there is nothing
   // to grant or revoke. Read the pass's own queues first, without any key, and stop here when all are empty. The
-  // keystores, their strength and the pass itself are unchanged. If the queues cannot be read, run the pass as before.
-  const pending = await pendingKeyWork(CHAINS).catch((e) => { log('keys_pending_unreadable', { error: e instanceof Error ? e.message.slice(0, 200) : String(e) }); return null })
-  if (pending && !anyKeyWork(pending)) {
+  // If the queues cannot be read, stop before unlocking anything. The next scheduled pass can retry.
+  const pending = await pendingKeyWork(CHAINS).catch(() => { throw new Error('Charter key queues could not be read') })
+  if (!anyKeyWork(pending)) {
     try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify({ at: new Date().toISOString(), idle: true, pending }, null, 2)) } catch { /* best effort */ }
     await closeDb()
     // PM2 counts an exit inside its first second as a failed start and stops restarting after max_restarts of them.
@@ -45,13 +46,16 @@ async function main() {
     await new Promise((r) => setTimeout(r, Math.max(0, 2000 - process.uptime() * 1000)))
     return
   }
-  if (pending) log('keys_pending', { pending })
+  log('keys_pending', { pending })
   const keelKey = loadKeystore(`${DIR}/keel-watcher`)
   const keel = { key: keelKey, address: privateKeyToAccount(keelKey).address, master }
+  if (keel.address.toLowerCase() !== KEEL_WATCHER.toLowerCase()) throw new Error('Keel watcher does not match the published address')
   const admins = new Map<ReferenceAgent, AgentAdmin>([['keel', { agent: 'keel', key: keelKey, address: keel.address }]])
   for (const [agent, dir] of [['lattice', 'lattice-executor'], ['bound', 'bound-executor'], ['sluicegate', 'sluicegate-executor']] as const) {
     const key = loadKeystore(`${DIR}/${dir}`)
-    admins.set(agent, { agent, key, address: privateKeyToAccount(key).address })
+    const address = privateKeyToAccount(key).address
+    if (address.toLowerCase() !== EXECUTORS[agent].toLowerCase()) throw new Error(`${agent} executor does not match the published address`)
+    admins.set(agent, { agent, key, address })
   }
   const status: Record<string, unknown> = { at: new Date().toISOString() }
   for (const c of CHAINS) {
