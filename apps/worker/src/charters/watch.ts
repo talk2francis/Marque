@@ -4,7 +4,7 @@ import { chartersDb as db } from '@marque/db'
 import { loanGuardAbi, STATE_CODES, type CharterChainId, type GuardState } from '@marque/charters'
 import { networkOf, sessionFor, type AltanaClient, type Keel } from './sessions.js'
 import { LATE_LANDING_WINDOW_MS, STALE_ERROR, droppedTx, lateLanding, staleOutcome } from './settle.js'
-import { signingFloor } from './signing-scope.js'
+import { assertTestnetChain, checkTestnetCharter, signingFloor } from './signing-scope.js'
 
 /**
  * Watching and acting (AGENTS.md C1, C9). The chain decides: a guard is only ever asked, never told. Every send is
@@ -173,6 +173,7 @@ async function sendBackup(ctx: WatchContext, guard: string, id: string): Promise
   const w = ctx.backup!
   const gas = (await ctx.client.estimateGas({ account: w.account!, to: guard as Address, data: ACT_DATA })) * 13n / 10n
   const gasPrice = await ctx.client.getGasPrice()
+  if (signingFloor(ctx.chainId) !== '0') await assertTestnetChain(w)
   const hash = await w.sendTransaction({ account: w.account!, chain: w.chain, to: guard as Address, data: ACT_DATA, gas, gasPrice })
   ctx.onBackupSpend(gas * gasPrice)
   await db().execute(sql`update charter_attempt set status = 'sent', tx_hash = ${hash}, sent_at = now() where id = ${id}`)
@@ -184,8 +185,8 @@ export async function watchOnce(ctx: WatchContext): Promise<WatchPass> {
   const out: WatchPass = { armed: 0, wouldAct: 0, sampled: 0, sent: [], closed: [], readErrors: 0, states: {} }
   await reconcile(ctx, out)
 
-  const armed = rowsOf<{ address: string }>(await db().execute(sql`
-    select address from charter_guard where chain_id = ${ctx.chainId} and ended_at is null and expires_at > now()
+  const armed = rowsOf<{ address: string; created_tx: string }>(await db().execute(sql`
+    select address, created_tx from charter_guard where chain_id = ${ctx.chainId} and ended_at is null and expires_at > now()
       and (${floor}::bigint = 0 or created_block >= ${floor}::bigint) order by created_block`))
   out.armed = armed.length
   if (!armed.length) return out
@@ -220,8 +221,10 @@ export async function watchOnce(ctx: WatchContext): Promise<WatchPass> {
     const choice = choosePath({ open: openRow ? { path: openRow.path, status: openRow.status, sentAt: openRow.sent_at ? new Date(openRow.sent_at).getTime() : null } : null, altanaReady, now: Date.now(), graceMs: ctx.graceMs })
     if (choice.action === 'wait') continue
     if (choice.path === 'backup' && (!ctx.backupEnabled || !ctx.backup)) { ctx.log('backup_unavailable', { chainId: ctx.chainId, guard }); continue }
-    if (ctx.dryRun) { ctx.log('would_send', { chainId: ctx.chainId, guard, path: choice.path }); continue }
     const from = (choice.path === 'altana' ? ctx.keel!.address : ctx.backup!.account!.address) as Address
+    try { await checkTestnetCharter(ctx.client, { floor, kind: 'v1', charter: guard, createdTx: armed[i]!.created_tx, executor: from }) }
+    catch { ctx.log('testnet_charter_refused', { chainId: ctx.chainId, guard }); continue }
+    if (ctx.dryRun) { ctx.log('would_send', { chainId: ctx.chainId, guard, path: choice.path }); continue }
     const reason = await simulate(ctx, from, guard as Address)
     if (reason) { ctx.log('simulation_refused', { chainId: ctx.chainId, guard, path: choice.path, reason }); continue }
     // Only now, with the chain saying the guard still needs it, does the backup take over from Keel's late call.

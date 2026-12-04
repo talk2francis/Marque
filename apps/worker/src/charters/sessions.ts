@@ -2,9 +2,9 @@ import { sql } from 'drizzle-orm'
 import { keccak256, parseAbi, parseEther, type Address, type Hex, type PublicClient } from 'viem'
 import { BNB, BNB_TESTNET, createClient, deserializeSession, serializeSession, signerFromPrivateKey, type Session } from '@altananetwork/sdk'
 import { chartersDb as db } from '@marque/db'
-import { KEEL_WATCHER, type CharterChainId } from '@marque/charters'
+import type { CharterChainId } from '@marque/charters'
 import { deriveSessionKey } from '@marque/charters/session-key'
-import { signingFloor } from './signing-scope.js'
+import { assertTestnetChain, assertTestnetRelay, checkTestnetCharter, signingExecutors, signingFloor } from './signing-scope.js'
 
 /**
  * Keel's Altana sessions (AGENTS.md C7): for every final, armed guard, one session key whose only permission is
@@ -31,6 +31,11 @@ export type AltanaClient = ReturnType<typeof createClient>
 
 /** An Altana client for exactly the chains the worker runs on, with Keel's account set up on each (no transaction). */
 export async function altanaFor(chains: CharterChainId[], keel: Keel): Promise<AltanaClient> {
+  if (chains.some((chainId) => signingFloor(chainId) !== '0')) {
+    const relay = networkOf(97).relayUrl
+    if (!relay) throw new Error('the Charter Testnet relay is missing')
+    await assertTestnetRelay(relay)
+  }
   const client = createClient({ chains: chains.map(networkOf), defaultChainId: chains[0] })
   if (!keel.key) return client // session-only client: execute() through a session needs no admin key
   const w = await client.createWallet({ signer: signerFromPrivateKey(keel.key) })
@@ -55,11 +60,12 @@ export interface SessionPass { granted: number; revoked: number; failed: Array<{
 /** Grant: final, not ended, not expired, at least ten minutes left, and no key yet (or a failure old enough to retry). */
 export async function sessionGrantQueue(chainId: CharterChainId) {
   const floor = signingFloor(chainId)
-  return rowsOf<{ address: string; expires_at: string }>(await db().execute(sql`
-    select g.address, g.expires_at from charter_guard g
+  const keel = signingExecutors(floor).keel.toLowerCase()
+  return rowsOf<{ address: string; created_tx: string; expires_at: string }>(await db().execute(sql`
+    select g.address, g.created_tx, g.expires_at from charter_guard g
     left join charter_watch_key k on k.chain_id = g.chain_id and k.guard = g.address
     where g.chain_id = ${chainId} and g.final and g.ended_at is null and g.expires_at > now() + interval '10 minutes'
-      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and (k.guard is null or k.wallet_address = ${KEEL_WATCHER.toLowerCase()})))
+      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and (k.guard is null or k.wallet_address = ${keel})))
       and (k.guard is null or (k.status = 'failed' and k.updated_at < now() - make_interval(secs => ${RETRY_MS / 1000})))
     order by g.created_block limit 10`))
 }
@@ -67,15 +73,17 @@ export async function sessionGrantQueue(chainId: CharterChainId) {
 /** Revoke: the guard ended or expired and Keel's key may still be live. */
 export async function sessionRevokeQueue(chainId: CharterChainId) {
   const floor = signingFloor(chainId)
+  const keel = signingExecutors(floor).keel.toLowerCase()
   return rowsOf<{ guard: string; session: unknown; key_id: string }>(await db().execute(sql`
     select k.guard, k.session, k.key_id from charter_watch_key k join charter_guard g on g.chain_id = k.chain_id and g.address = k.guard
     where k.chain_id = ${chainId} and k.status in ('registered', 'revoking') and (g.ended_at is not null or g.expires_at <= now())
-      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and k.wallet_address = ${KEEL_WATCHER.toLowerCase()}))
+      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and k.wallet_address = ${keel}))
     limit 10`))
 }
 
 export async function sessionsOnce(client: PublicClient, altana: AltanaClient, chainId: CharterChainId, keel: Keel, opts: { dryRun: boolean; log: (e: string, d: Record<string, unknown>) => void }): Promise<SessionPass> {
   const out: SessionPass = { granted: 0, revoked: 0, failed: [] }
+  const floor = signingFloor(chainId)
   if (!keel.key) throw new Error('sessionsOnce needs the watcher admin key (charters-keys process only)')
   const admin = signerFromPrivateKey(keel.key)
   const wallet = { address: keel.address }
@@ -83,6 +91,8 @@ export async function sessionsOnce(client: PublicClient, altana: AltanaClient, c
   const toGrant = await sessionGrantQueue(chainId)
   for (const g of toGrant) {
     const expiry = Math.floor(new Date(g.expires_at).getTime() / 1000)
+    try { await checkTestnetCharter(client, { floor, kind: 'v1', charter: g.address, createdTx: g.created_tx, executor: keel.address, expiry }) }
+    catch { opts.log('testnet_charter_refused', { chainId, guard: g.address }); continue }
     if (opts.dryRun) { opts.log('session_would_grant', { chainId, guard: g.address }); continue }
     await db().execute(sql`insert into charter_watch_key (chain_id, guard, wallet_address, expiry, status, updated_at)
       values (${chainId}, ${g.address}, ${keel.address.toLowerCase()}, ${new Date(expiry * 1000).toISOString()}, 'granting', now())
@@ -123,6 +133,7 @@ export async function sessionsOnce(client: PublicClient, altana: AltanaClient, c
       const stillValid = await keyIsValid(client, chainId, keel.address, k.key_id as Hex)
       let tx: string | null = null
       if (stillValid) {
+        if (floor !== '0') await assertTestnetChain(client)
         const r = await altana.revokeSession({ wallet, signer: admin, session: sessionFor(keel, chainId, k.guard, k.session), chainId })
         tx = r.transactionHash ?? null
       }

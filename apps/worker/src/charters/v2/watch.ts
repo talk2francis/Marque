@@ -9,7 +9,7 @@ import {
 import { sessionForV2 } from './keys.js'
 import type { AltanaClient } from '../sessions.js'
 import { LATE_LANDING_WINDOW_MS, STALE_ERROR, droppedTx, lateLanding } from '../settle.js'
-import { signingFloor } from '../signing-scope.js'
+import { assertTestnetChain, checkTestnetCharter, signingExecutors, signingFloor } from '../signing-scope.js'
 
 /**
  * Watching and acting for v2 charters (AGENTS.md C1, C10). The chain decides: a charter is only ever asked. Every
@@ -33,12 +33,12 @@ const actData = (kind: CharterKind) => encodeFunctionData({ abi: ABI[kind], func
 export type PathV2 = 'altana' | 'direct' | 'backup'
 
 /** Who may send for this charter, from its kind and the executors the owner named. */
-export function allowedPaths(kind: CharterKind, executors: string[], agentDirect: boolean): { direct: boolean; backup: boolean } {
-  const named = new Set(executors.map((e) => e.toLowerCase()))
+export function allowedPaths(kind: CharterKind, namedExecutors: string[], agentDirect: boolean, executors: Readonly<typeof EXECUTORS> = EXECUTORS): { direct: boolean; backup: boolean } {
+  const named = new Set(namedExecutors.map((e) => e.toLowerCase()))
   const open = OPEN_KINDS.has(kind)
   return {
-    direct: agentDirect && (open || named.has(EXECUTORS[agentFor(kind)].toLowerCase())),
-    backup: open || named.has(EXECUTORS.backup.toLowerCase()),
+    direct: agentDirect && (open || named.has(executors[agentFor(kind)].toLowerCase())),
+    backup: open || named.has(executors.backup.toLowerCase()),
   }
 }
 const agentFor = (k: CharterKind) => ({ loan: 'keel', yield: 'sluicegate', grid: 'lattice', range: 'bound' } as const)[k]
@@ -164,6 +164,7 @@ async function send(ctx: WatchV2Context, kind: CharterKind, charter: Address, pa
   const via = (kind === 'grid' || kind === 'range') && ctx.privateSend && w === ctx.backup ? ctx.privateSend : w
   const gas = (await ctx.client.estimateGas({ account: w.account!, to: charter, data })) * 13n / 10n
   const gasPrice = await ctx.client.getGasPrice()
+  if (signingFloor(ctx.chainId) !== '0') await assertTestnetChain(via)
   const hash = await via.sendTransaction({ account: w.account!, chain: w.chain, to: charter, data, gas, gasPrice })
   ctx.onSpend(path, gas * gasPrice)
   await db().execute(sql`update charter_attempt set status = 'sent', tx_hash = ${hash}, sent_at = now() where id = ${id}`)
@@ -172,6 +173,7 @@ async function send(ctx: WatchV2Context, kind: CharterKind, charter: Address, pa
 
 export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
   const floor = signingFloor(ctx.chainId)
+  const executors = signingExecutors(floor)
   const out: WatchV2Pass = { armed: {}, wouldAct: 0, sent: [], readErrors: {}, states: {}, closed: 0 }
   out.closed = await reconcileV2(ctx)
   for (const kind of ORDER) {
@@ -179,8 +181,8 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
     const key = `${ctx.chainId}:${kind}`
     if (Date.now() < (nextRead.get(key) ?? 0)) continue
     nextRead.set(key, Date.now() + CADENCE_MS[kind][ctx.chainId])
-    const armed = rowsOf<{ address: string; executors: string[]; created_at: string }>(await db().execute(sql`
-      select address, executors, created_at from charter_v2 where chain_id = ${ctx.chainId} and kind = ${KIND_CODES[kind]} and ended_at is null and expires_at > now()
+    const armed = rowsOf<{ address: string; executors: string[]; created_at: string; created_tx: string }>(await db().execute(sql`
+      select address, executors, created_at, created_tx from charter_v2 where chain_id = ${ctx.chainId} and kind = ${KIND_CODES[kind]} and ended_at is null and expires_at > now()
         and (${floor}::bigint = 0 or created_block >= ${floor}::bigint) order by created_block`))
     out.armed[kind] = armed.length
     if (!armed.length) continue
@@ -206,9 +208,9 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
         select id, path, status, sent_at from charter_attempt where chain_id = ${ctx.chainId} and address = ${charter.toLowerCase()} and status in ('prepared', 'sent', 'pending') limit 1`))
       const [k] = rowsOf<{ session: unknown; status: string }>(await db().execute(sql`
         select session, status from charter_watch_key where chain_id = ${ctx.chainId} and guard = ${charter.toLowerCase()}
-          and (${floor}::bigint = 0 or wallet_address = ${EXECUTORS[agentFor(kind)].toLowerCase()})`))
+          and (${floor}::bigint = 0 or wallet_address = ${executors[agentFor(kind)].toLowerCase()})`))
       const altanaReady = ctx.enabled.altana && ctx.altanaKinds.has(kind) && ctx.altana !== null && ctx.master !== null && k?.status === 'registered' && k.session !== null && (degraded.get(charter) ?? 0) < Date.now()
-      const allowed = allowedPaths(kind, armed[i]!.executors, ctx.enabled.direct && Boolean(ctx.direct[kind]))
+      const allowed = allowedPaths(kind, armed[i]!.executors, ctx.enabled.direct && Boolean(ctx.direct[kind]), executors)
       const choice = choosePathV2({
         open: openRow ? { path: openRow.path, status: openRow.status, sentAt: openRow.sent_at ? new Date(openRow.sent_at).getTime() : null } : null,
         altanaReady, direct: allowed.direct, backup: allowed.backup && ctx.enabled.backup && ctx.backup !== null, now: Date.now(), graceMs: ctx.graceMs,
@@ -222,11 +224,13 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
       // The relay takes one pending call per agent account at a time: an agent's next session call waits for its last.
       if (choice.path === 'altana') {
         const [busy] = rowsOf<{ n: number }>(await db().execute(sql`select count(*)::int as n from charter_attempt where chain_id = ${ctx.chainId}
-          and path = 'altana' and status in ('prepared', 'pending') and sender = ${EXECUTORS[agentFor(kind)].toLowerCase()}`))
+          and path = 'altana' and status in ('prepared', 'pending') and sender = ${executors[agentFor(kind)].toLowerCase()}`))
         if ((busy?.n ?? 0) > 0) continue
       }
+      const from = (choice.path === 'altana' ? executors[agentFor(kind)] : choice.path === 'direct' ? ctx.direct[kind]!.account!.address : ctx.backup!.account!.address) as Address
+      try { await checkTestnetCharter(ctx.client, { floor, kind, charter, createdTx: armed[i]!.created_tx, executor: from }) }
+      catch { ctx.log('testnet_charter_refused', { chainId: ctx.chainId, charter, kind }); continue }
       if (ctx.dryRun) { ctx.log('v2_would_send', { chainId: ctx.chainId, charter, kind, path: choice.path }); continue }
-      const from = (choice.path === 'altana' ? EXECUTORS[agentFor(kind)] : choice.path === 'direct' ? ctx.direct[kind]!.account!.address : ctx.backup!.account!.address) as Address
       let reason: string | null = null
       try { await ctx.client.simulateContract({ account: from, address: charter, abi: ABI[kind], functionName: 'act' }) } catch (e) { reason = revertReasonV2(kind, e) }
       if (reason) { ctx.log('v2_simulation_refused', { chainId: ctx.chainId, charter, kind, path: choice.path, reason }); continue }
