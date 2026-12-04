@@ -2,7 +2,7 @@ import {
   CHARTER_CHAINS, EXECUTORS, OPEN_KINDS, V2, charterFactoryAbi, gridBandFactoryAbi,
   loanGuardFactoryV2Abi, rangeKeeperFactoryAbi, yieldSweepFactoryAbi, type CharterChainId, type CharterKind,
 } from '@marque/charters'
-import { createPublicClient, getAbiItem, http, isAddress, padHex, parseAbi, toEventSelector, type Address, type Hex, type PublicClient } from 'viem'
+import { createPublicClient, getAbiItem, http, isAddress, padHex, parseAbi, toEventSelector, type Address, type Hex, type PublicClient, type Transport } from 'viem'
 
 const SERVER02_TESTNET_EXECUTORS = {
   keel: '0x0700786a37d54114F4632e84885E0c60a685c075',
@@ -26,6 +26,20 @@ export async function assertTestnetEndpoints(urls: readonly string[]) {
   await Promise.all([...new Set(urls)].map((url) =>
     assertTestnetChain(createPublicClient({ transport: http(url, { timeout: 8000, retryCount: 0 }) })),
   ))
+}
+
+/** An RPC returning a null receipt should not prevent the next verified fallback from answering. */
+export function testnetReceiptTransport(url: string): Transport {
+  const transport = http(url, { timeout: 20_000, retryCount: 1 })
+  return (options) => {
+    const node = transport(options)
+    const request = async (...[args, requestOptions]: Parameters<typeof node.request>) => {
+      const result = await node.request(args, requestOptions)
+      if (args.method === 'eth_getTransactionReceipt' && result === null) throw new Error('the Testnet RPC has no receipt')
+      return result
+    }
+    return { ...node, request: request as typeof node.request }
+  }
 }
 
 /** Altana's relay uses chain-keyed capabilities in place of eth_chainId. */

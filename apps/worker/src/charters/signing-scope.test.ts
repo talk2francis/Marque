@@ -1,7 +1,7 @@
 import { V2, gridBandFactoryAbi } from '@marque/charters'
-import { getAbiItem, padHex, toEventSelector } from 'viem'
+import { createPublicClient, fallback, getAbiItem, padHex, toEventSelector } from 'viem'
 import { describe, expect, it, vi } from 'vitest'
-import { assertTestnetRelay, checkTestnetCharter, signingFloor } from './signing-scope'
+import { assertTestnetRelay, checkTestnetCharter, signingFloor, testnetReceiptTransport } from './signing-scope'
 
 const dedicatedTestnet = {
   CHARTERS_S02_TESTNET: '1',
@@ -40,6 +40,19 @@ describe('Server 02 Charter scope', () => {
       fetch.mockResolvedValueOnce(Response.json({ result: { '0x61': { contracts: {} } } }))
       await expect(assertTestnetRelay('https://fixture.invalid')).resolves.toBeUndefined()
       expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body)).params).toEqual([['0x61']])
+    } finally { fetch.mockRestore() }
+  })
+
+  it('uses the next configured RPC when the first replies with a null receipt', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    try {
+      fetch.mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 1, result: null }))
+      const actual = { transactionHash: `0x${'0'.repeat(64)}` as const }
+      fetch.mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 2, result: actual }))
+      const transport = fallback(['https://first.fixture.invalid', 'https://second.fixture.invalid'].map(testnetReceiptTransport))
+      const client = createPublicClient({ transport })
+      expect(await client.request({ method: 'eth_getTransactionReceipt', params: [actual.transactionHash] })).toEqual(actual)
+      expect(fetch).toHaveBeenCalledTimes(2)
     } finally { fetch.mockRestore() }
   })
 

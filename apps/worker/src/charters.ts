@@ -29,7 +29,7 @@ import { CHARTER_CHAINS, isCharterChain, type CharterChainId } from '@marque/cha
 import { indexOnce } from './charters/indexer.js'
 import { altanaFor, networkOf, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
-import { assertTestnetEndpoints, signingExecutors, signingFloor } from './charters/signing-scope.js'
+import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 import { indexOnceV2 } from './charters/v2/indexer.js'
 import { watchOnceV2 } from './charters/v2/watch.js'
 import { V2, type CharterKind } from '@marque/charters'
@@ -65,7 +65,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const clients = new Map<CharterChainId, PublicClient>()
 const client = (c: CharterChainId) => {
   let x = clients.get(c)
-  if (!x) { x = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(RPC[c].map((u) => http(u, { timeout: 20_000, retryCount: 1 }))) }) as PublicClient; clients.set(c, x) }
+  if (!x) {
+    const scoped = signingFloor(c) !== '0'
+    const transports = RPC[c].map((url) => scoped ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
+    x = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
+    clients.set(c, x)
+  }
   return x
 }
 

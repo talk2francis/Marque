@@ -17,7 +17,7 @@ import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, type AgentAdmin } from './charters/v2/keys.js'
 import { anyKeyWork, pendingKeyWork } from './charters/pending.js'
-import { assertTestnetEndpoints, signingExecutors, signingFloor } from './charters/signing-scope.js'
+import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -67,7 +67,8 @@ async function main() {
   }
   const status: Record<string, unknown> = { at: new Date().toISOString() }
   for (const c of CHAINS) {
-    const client = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback((c === 97 ? testnet : RPC[56]).map((u) => http(u, { timeout: 20_000, retryCount: 1 }))) }) as PublicClient
+    const transports = (c === 97 ? testnet : RPC[56]).map((url) => scopedTestnet ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
+    const client = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
     try {
       const altanaKeel = await altanaFor([c], keel)
       const v1 = await sessionsOnce(client, altanaKeel, c, keel, { dryRun: DRY, log })
