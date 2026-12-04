@@ -25,13 +25,14 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
-import { CHARTER_CHAINS, KEEL_WATCHER, isCharterChain, type CharterChainId } from '@marque/charters'
+import { CHARTER_CHAINS, isCharterChain, type CharterChainId } from '@marque/charters'
 import { indexOnce } from './charters/indexer.js'
-import { altanaFor, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
+import { altanaFor, networkOf, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
+import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 import { indexOnceV2 } from './charters/v2/indexer.js'
 import { watchOnceV2 } from './charters/v2/watch.js'
-import { EXECUTORS, V2, type CharterKind } from '@marque/charters'
+import { V2, type CharterKind } from '@marque/charters'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -64,7 +65,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const clients = new Map<CharterChainId, PublicClient>()
 const client = (c: CharterChainId) => {
   let x = clients.get(c)
-  if (!x) { x = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(RPC[c].map((u) => http(u, { timeout: 20_000, retryCount: 1 }))) }) as PublicClient; clients.set(c, x) }
+  if (!x) {
+    const scoped = signingFloor(c) !== '0'
+    const transports = RPC[c].map((url) => scoped ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
+    x = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
+    clients.set(c, x)
+  }
   return x
 }
 
@@ -79,6 +85,13 @@ function rollDay() { if (spend.day !== day()) { spend.day = day(); spend.relay.c
 
 async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
+  const floor = CHAINS.map((chainId) => signingFloor(chainId)).find((block) => block !== '0') ?? '0'
+  const scopedTestnet = floor !== '0'
+  const executors = signingExecutors(floor)
+  const privateTestnetRpc = process.env['CHARTERS_PRIVATE_RPC_97']
+  if (scopedTestnet) await assertTestnetEndpoints([
+    ...RPC[97], networkOf(97).publicRpcUrl, ...(privateTestnetRpc ? [privateTestnetRpc] : []),
+  ])
   for (const c of CHAINS) if (!CHARTER_CHAINS[c].factory) throw new Error(`no CharterFactory on chain ${c}`)
   mkdirSync(DIR, { recursive: true })
   // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master.
@@ -91,18 +104,24 @@ async function main() {
     if (KEYS_IN_WORKER) {
       const key = loadKeystore(`${DIR}/keel-watcher`)
       const address = privateKeyToAccount(key).address
-      if (address.toLowerCase() !== KEEL_WATCHER.toLowerCase()) throw new Error('Keel watcher does not match the published address')
+      if (address.toLowerCase() !== executors.keel.toLowerCase()) throw new Error('Keel watcher does not match the configured address')
       keel = { key, address, master }
     } else {
-      keel = { address: KEEL_WATCHER, master }
+      keel = { address: executors.keel, master }
     }
     altana = await altanaFor(CHAINS, keel)
   }
   const backupAccount = BACKUP_ON ? privateKeyToAccount(loadKeystore(`${DIR}/backup-watcher`)) : null
+  if (scopedTestnet && backupAccount && backupAccount.address.toLowerCase() !== executors.backup.toLowerCase()) {
+    throw new Error('backup watcher does not match the configured address')
+  }
   const backups = new Map<CharterChainId, WalletClient>()
   if (backupAccount) for (const c of CHAINS) backups.set(c, createWalletClient({ account: backupAccount, chain: c === 56 ? bsc : bscTestnet, transport: http(RPC[c][0], { timeout: 20_000 }) }))
   // Sluicegate sends Yield Sweep actions from its own executor account (open kind, frequent, low value: no relay fee).
   const sluice = V2_ON && V2_KINDS.has('yield') ? privateKeyToAccount(loadKeystore(`${DIR}/sluicegate-executor`)) : null
+  if (scopedTestnet && sluice && sluice.address.toLowerCase() !== executors.sluicegate.toLowerCase()) {
+    throw new Error('Sluicegate executor does not match the configured address')
+  }
   const sluices = new Map<CharterChainId, WalletClient>()
   log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE })
 
@@ -172,8 +191,8 @@ async function main() {
         // fee reserve, which shows only as "Invalid parameters"; Status says it plainly instead.
         const LOW = parseEther(env('CHARTERS_LOW_BNB', '0.002'))
         const agents: Record<string, { address: string; balanceBnb: string; low: boolean }> = {}
-        for (const [name, address] of Object.entries(EXECUTORS)) {
-          const b = await pub.getBalance({ address: address as `0x${string}` }).catch(() => null)
+        for (const [name, address] of Object.entries(executors)) {
+          const b = await pub.getBalance({ address }).catch(() => null)
           if (b !== null) agents[name] = { address, balanceBnb: formatEther(b), low: b < LOW }
           if (b !== null && b < LOW) log('agent_balance_low', { chainId: c, agent: name, balanceBnb: formatEther(b) })
         }

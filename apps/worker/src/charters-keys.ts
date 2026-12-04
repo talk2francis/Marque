@@ -12,11 +12,12 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
-import { EXECUTORS, KEEL_WATCHER, V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marque/charters'
+import { V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marque/charters'
 import { signerFromPrivateKey } from '@altananetwork/sdk'
-import { altanaFor, sessionsOnce } from './charters/sessions.js'
+import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, type AgentAdmin } from './charters/v2/keys.js'
 import { anyKeyWork, pendingKeyWork } from './charters/pending.js'
+import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -31,6 +32,12 @@ const readEnv = (name: string) => { try { return readFileSync(`${DIR}/charters.e
 
 async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
+  const floor = CHAINS.map((chainId) => signingFloor(chainId)).find((block) => block !== '0') ?? '0'
+  const scopedTestnet = floor !== '0'
+  const executors = signingExecutors(floor)
+  const configured = (process.env['BSC_TESTNET_RPC'] ?? '').split(',').map((url) => url.trim()).filter(Boolean)
+  const testnet = scopedTestnet ? [...configured, ...RPC[97]] : RPC[97]
+  if (scopedTestnet) await assertTestnetEndpoints([...testnet, networkOf(97).publicRpcUrl])
   process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
   const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
   if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
@@ -49,17 +56,19 @@ async function main() {
   log('keys_pending', { pending })
   const keelKey = loadKeystore(`${DIR}/keel-watcher`)
   const keel = { key: keelKey, address: privateKeyToAccount(keelKey).address, master }
-  if (keel.address.toLowerCase() !== KEEL_WATCHER.toLowerCase()) throw new Error('Keel watcher does not match the published address')
+  if (keel.address.toLowerCase() !== executors.keel.toLowerCase()) throw new Error('Keel watcher does not match the configured address')
   const admins = new Map<ReferenceAgent, AgentAdmin>([['keel', { agent: 'keel', key: keelKey, address: keel.address }]])
   for (const [agent, dir] of [['lattice', 'lattice-executor'], ['bound', 'bound-executor'], ['sluicegate', 'sluicegate-executor']] as const) {
+    if (scopedTestnet && agent === 'sluicegate') continue
     const key = loadKeystore(`${DIR}/${dir}`)
     const address = privateKeyToAccount(key).address
-    if (address.toLowerCase() !== EXECUTORS[agent].toLowerCase()) throw new Error(`${agent} executor does not match the published address`)
+    if (address.toLowerCase() !== executors[agent].toLowerCase()) throw new Error(`${agent} executor does not match the configured address`)
     admins.set(agent, { agent, key, address })
   }
   const status: Record<string, unknown> = { at: new Date().toISOString() }
   for (const c of CHAINS) {
-    const client = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(RPC[c].map((u) => http(u, { timeout: 20_000, retryCount: 1 }))) }) as PublicClient
+    const transports = (c === 97 ? testnet : RPC[56]).map((url) => scopedTestnet ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
+    const client = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
     try {
       const altanaKeel = await altanaFor([c], keel)
       const v1 = await sessionsOnce(client, altanaKeel, c, keel, { dryRun: DRY, log })

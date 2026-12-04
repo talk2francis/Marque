@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { EXECUTORS } from '@marque/charters'
+import { signingExecutors } from '../signing-scope.js'
 import { allowedPaths, choosePathV2 } from './watch.js'
 import { fold } from './indexer.js'
 import { wantsSession } from './keys.js'
@@ -14,6 +15,17 @@ describe('allowedPaths', () => {
     expect(allowedPaths('grid', [EXECUTORS.lattice], false)).toEqual({ direct: false, backup: false })
     expect(allowedPaths('grid', [EXECUTORS.lattice, EXECUTORS.backup.toLowerCase()], false).backup).toBe(true)
     expect(allowedPaths('range', [], true)).toEqual({ direct: false, backup: false })
+  })
+
+  it('uses the five new addresses for scoped execution and keeps the legacy map separate', () => {
+    const staged = signingExecutors('100')
+    expect(new Set(Object.values(staged).map(v => v.toLowerCase())).size).toBe(5)
+    for (const address of Object.values(EXECUTORS)) expect(Object.values(staged)).not.toContain(address)
+    expect(signingExecutors('0')).toBe(EXECUTORS)
+    expect(allowedPaths('grid', [EXECUTORS.lattice, EXECUTORS.backup], true, staged)).toEqual({ direct: false, backup: false })
+    expect(allowedPaths('grid', [staged.lattice, staged.backup], true, staged)).toEqual({ direct: true, backup: true })
+    expect(wantsSession('range', [EXECUTORS.bound], ALTANA, staged)).toBe(false)
+    expect(wantsSession('range', [staged.bound], ALTANA, staged)).toBe(true)
   })
 })
 

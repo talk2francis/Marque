@@ -1,0 +1,128 @@
+import {
+  CHARTER_CHAINS, EXECUTORS, OPEN_KINDS, V2, charterFactoryAbi, gridBandFactoryAbi,
+  loanGuardFactoryV2Abi, rangeKeeperFactoryAbi, yieldSweepFactoryAbi, type CharterChainId, type CharterKind,
+} from '@marque/charters'
+import { createPublicClient, getAbiItem, http, isAddress, padHex, parseAbi, toEventSelector, type Address, type Hex, type PublicClient, type Transport } from 'viem'
+
+const SERVER02_TESTNET_EXECUTORS = {
+  keel: '0x0700786a37d54114F4632e84885E0c60a685c075',
+  lattice: '0x2cE832635747D72967325C3a80E6436e05556692',
+  bound: '0x788aB81E9EBEAcAa6e9a3FE5db072d0D692eAc5D',
+  sluicegate: '0x6D9B2CEF7A97457eC820c0b246E5568741F71231',
+  backup: '0x6aB2263D86019a7c79Ce4aBc7ebe7cbE04F07c9b',
+} as const satisfies typeof EXECUTORS
+
+export function signingExecutors(floor: string): Readonly<typeof EXECUTORS> {
+  return floor === '0' ? EXECUTORS : SERVER02_TESTNET_EXECUTORS
+}
+
+export async function assertTestnetChain(client: { getChainId(): Promise<number> }) {
+  const actual = await client.getChainId().catch(() => null)
+  if (actual !== 97) throw new Error('a Charter RPC did not verify as chain 97')
+}
+
+/** Prove every real endpoint individually. A healthy primary does not vouch for a fallback. */
+export async function assertTestnetEndpoints(urls: readonly string[]) {
+  await Promise.all([...new Set(urls)].map((url) =>
+    assertTestnetChain(createPublicClient({ transport: http(url, { timeout: 8000, retryCount: 0 }) })),
+  ))
+}
+
+/** An RPC returning a null receipt should not prevent the next verified fallback from answering. */
+export function testnetReceiptTransport(url: string): Transport {
+  const transport = http(url, { timeout: 20_000, retryCount: 1 })
+  return (options) => {
+    const node = transport(options)
+    const request = async (...[args, requestOptions]: Parameters<typeof node.request>) => {
+      const result = await node.request(args, requestOptions)
+      if (args.method === 'eth_getTransactionReceipt' && result === null) throw new Error('the Testnet RPC has no receipt')
+      return result
+    }
+    return { ...node, request: request as typeof node.request }
+  }
+}
+
+/** Altana's relay uses chain-keyed capabilities in place of eth_chainId. */
+export async function assertTestnetRelay(url: string) {
+  try {
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'wallet_getCapabilities', params: [['0x61']] }),
+    })
+    const payload = await response.json() as { result?: Record<string, { contracts?: unknown }>; error?: unknown }
+    if (response.ok && !payload.error && Object.keys(payload.result ?? {}).join(',') === '0x61' &&
+        payload.result?.['0x61']?.contracts) return
+  } catch { /* Do not log endpoints or upstream error bodies. */ }
+  throw new Error('the Charter relay did not verify its chain 97 capabilities')
+}
+
+const factoryAbi = parseAbi(['function isGuard(address) view returns (bool)', 'function isCharter(address) view returns (bool)'])
+const instanceAbi = parseAbi([
+  'function factory() view returns (address)', 'function expiresAt() view returns (uint64)',
+  'function ended() view returns (bool)', 'function isExecutor(address) view returns (bool)',
+])
+const created = {
+  v1: toEventSelector(getAbiItem({ abi: charterFactoryAbi, name: 'GuardCreated' })),
+  loan: toEventSelector(getAbiItem({ abi: loanGuardFactoryV2Abi, name: 'Created' })),
+  yield: toEventSelector(getAbiItem({ abi: yieldSweepFactoryAbi, name: 'Created' })),
+  grid: toEventSelector(getAbiItem({ abi: gridBandFactoryAbi, name: 'Created' })),
+  range: toEventSelector(getAbiItem({ abi: rangeKeeperFactoryAbi, name: 'Created' })),
+}
+
+/** Prove the creation receipt and the current Charter state, without needing old archive state. */
+export async function checkTestnetCharter(client: Pick<PublicClient, 'getChainId' | 'getBlock' | 'getTransactionReceipt' | 'readContract'>, input: {
+  floor: string; kind: CharterKind | 'v1'; charter: string; createdTx: string; executor: Address; expiry?: number
+}): Promise<void> {
+  if (input.floor === '0') return
+  if (!isAddress(input.charter) || !/^0x[0-9a-f]{64}$/i.test(input.createdTx)) throw new Error('the Charter address or creation transaction is invalid')
+  await assertTestnetChain(client)
+  const cutover = BigInt(input.floor)
+  const factories = V2[97]
+  const factory = input.kind === 'v1' ? CHARTER_CHAINS[97].factory
+    : { loan: factories.loanFactory, yield: factories.yieldFactory, grid: factories.gridFactory, range: factories.rangeFactory }[input.kind]
+  const block = await client.getBlock()
+  if (!factory || block.number < cutover) throw new Error('the Charter factory or cutover block is unavailable')
+  const charter = input.charter
+  const receipt = await client.getTransactionReceipt({ hash: input.createdTx as Hex })
+  const creation = receipt.logs.some((log) => log.address.toLowerCase() === factory.toLowerCase() &&
+    log.topics[0] === created[input.kind] && log.topics[2]?.toLowerCase() === padHex(charter.toLowerCase() as Address, { size: 32 }))
+  if (receipt.status !== 'success' || receipt.blockNumber < cutover || receipt.blockNumber > block.number || !creation) {
+    throw new Error('the Charter creation receipt did not match the factory and cutover')
+  }
+  const anchor = receipt.blockNumber === block.number ? block : await client.getBlock({ blockNumber: receipt.blockNumber })
+  if (anchor.hash !== receipt.blockHash) throw new Error('the Charter creation receipt is no longer canonical')
+  const membership = { address: factory, abi: factoryAbi, functionName: input.kind === 'v1' ? 'isGuard' : 'isCharter', args: [charter] } as const
+  const instance = { address: charter, abi: instanceAbi, blockNumber: block.number } as const
+  const named = input.kind !== 'v1' && !OPEN_KINDS.has(input.kind)
+  const [member, actualFactory, expiry, ended, allowed] = await Promise.all([
+    client.readContract({ ...membership, blockNumber: block.number }),
+    client.readContract({ ...instance, functionName: 'factory' }),
+    client.readContract({ ...instance, functionName: 'expiresAt' }),
+    client.readContract({ ...instance, functionName: 'ended' }),
+    named ? client.readContract({ ...instance, functionName: 'isExecutor', args: [input.executor] }) : true,
+  ])
+  if (!member || actualFactory.toLowerCase() !== factory.toLowerCase() || ended ||
+      expiry <= block.timestamp || !allowed || (input.expiry !== undefined && BigInt(input.expiry) !== expiry)) {
+    throw new Error('the Charter failed the factory, cutover, expiry or executor check')
+  }
+}
+
+/** Server 02 acts only on Testnet Charters created at or after the approved cutover block. */
+export function signingFloor(chainId: CharterChainId, env = process.env): string {
+  const flag = env['CHARTERS_S02_TESTNET']
+  if (flag === undefined) return '0'
+  if (flag !== '1' || chainId !== 97 || env['CHARTERS_CHAINS'] !== '97') {
+    throw new Error('Server 02 Charter signing requires exactly chain 97')
+  }
+  if (!env['CHARTERS_DATABASE_URL'] || env['DATABASE_URL'] ||
+      (env['CHARTERS_KEYS_IN_WORKER'] ?? '0') !== '0') {
+    throw new Error('Server 02 Charter signing requires a dedicated database and separate key process')
+  }
+  if ((env['CHARTERS_ALTANA_KINDS'] ?? 'loan,grid,range').split(',').some((kind) =>
+    !['loan', 'grid', 'range'].includes(kind))) {
+    throw new Error('Server 02 Yield Sweep uses its direct executor')
+  }
+  const block = env['CHARTERS_CUTOVER_BLOCK'] ?? ''
+  if (!/^[1-9][0-9]{0,17}$/.test(block)) throw new Error('Server 02 Charter signing requires the approved cutover block')
+  return block
+}
