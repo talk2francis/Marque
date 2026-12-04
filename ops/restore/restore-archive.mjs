@@ -30,6 +30,7 @@ function finished(child) {
 
 /** Import a custom-format pg_dump as its database owner and an unprivileged Unix user. */
 export async function restoreArchive(path, url) {
+  await checkRestoreAuthority(url)
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
   let child
   try {
@@ -62,6 +63,7 @@ export async function restoreArchive(path, url) {
     const category = categories.find(([pattern]) => pattern.test(diagnostics))?.[1]
     throw new Error(`the restricted archive import failed${category ? ` (${category})` : ''}`)
   }
+  await checkRestoreAuthority(url)
 }
 
 export async function checkRestoredDatabase(url, sql) {
@@ -74,4 +76,34 @@ export async function checkRestoredDatabase(url, sql) {
   })()
   const [, output] = await Promise.all([exit, reading])
   return output
+}
+
+/** Check the authenticated login, rather than a role selected inside an administrator session. */
+export async function checkRestoreAuthority(url) {
+  const expected = `${url.username}|${url.pathname.slice(1)}|t`
+  const actual = await checkRestoredDatabase(url, `
+    select session_user, current_database(),
+      current_user = session_user and d.datdba = r.oid and r.rolcanlogin
+      and not (r.rolsuper or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
+      and not exists (select from pg_auth_members m where m.member = r.oid)
+      and not exists (
+        select from pg_roles elevated
+        where elevated.rolname in ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program')
+          and pg_has_role(r.oid, elevated.oid, 'MEMBER')
+      )
+      and has_database_privilege(d.oid, 'CONNECT') and has_database_privilege(d.oid, 'CREATE')
+    from pg_database d join pg_roles r on r.rolname = session_user
+    where d.datname = current_database()
+  `)
+  if (actual !== expected) throw new Error('restore requires its actual database owner login without administrative privileges or memberships')
+}
+
+/** The legacy gzip stream has the same database and Unix privilege boundary as custom archives. */
+export async function restoreLegacySql(url) {
+  await checkRestoreAuthority(url)
+  const child = asDatabaseOwner(url, 'psql', [
+    '-X', '-q', '--set=ON_ERROR_STOP=1', '--single-transaction', '--file=-',
+  ], ['inherit', 'ignore', 'ignore'])
+  await finished(child)
+  await checkRestoreAuthority(url)
 }

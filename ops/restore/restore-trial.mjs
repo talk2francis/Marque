@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from 'node:fs'
-import { checkRestoredDatabase, restoreArchive } from './restore-archive.mjs'
+import { checkRestoreAuthority, checkRestoredDatabase, restoreArchive, restoreLegacySql } from './restore-archive.mjs'
 
 try {
   const [key, operation, table] = process.argv.slice(2)
@@ -13,7 +13,12 @@ try {
   if (lines.length !== 1) throw new Error('expected one configured application database address')
   let url
   try { url = new URL(lines[0].slice(key.length + 1)) } catch { throw new Error('invalid application database address') }
-  if (operation === '--analyze' && !table) await checkRestoredDatabase(url, 'ANALYZE')
+  if (operation === '--legacy-sql' && !table) await restoreLegacySql(url)
+  else if (operation === '--verify-login' && !table) {
+    await checkRestoreAuthority(url)
+    console.log('PASS: authenticated database owner has no administrative role or membership.')
+  }
+  else if (operation === '--analyze' && !table) await checkRestoredDatabase(url, 'ANALYZE')
   else if (operation === '--count' && ['agent', 'probe', 'conformance_result', 'receipt', 'sealed_call',
     'commerce_job', 'commerce_event', 'hire_intent', 'rating', 'charter_v2'].includes(table)) {
     const count = await checkRestoredDatabase(url, `select count(*) from public."${table}"`)

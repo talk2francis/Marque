@@ -128,28 +128,21 @@ step "cloned the public code at $COMMIT"
 # 4. Settings, database logins and empty databases. settings.mjs prints only "KEY role database".
 install -d -m 700 /root/.marque
 ( umask 077; /usr/local/bin/node "$APP/ops/restore/settings.mjs" "$MODE" "${SETTINGS:-$HOST}" > "$WORK/databases" )
-role() { awk -v k="$1" '$1==k{print $2}' "$WORK/databases"; }
-name() { awk -v k="$1" '$1==k{print $3}' "$WORK/databases"; }
-# Runs as the website's own database login, so it owns everything it restores.
-q() { local key="$1"; shift; ( cd / && sudo -u postgres env PGOPTIONS="-c role=$(role "$key") -c client_min_messages=error" psql -X -d "$(name "$key")" -v ON_ERROR_STOP=1 "$@" ); }
+q() { /usr/local/bin/node "$APP/ops/restore/restore-trial.mjs" "$@"; }
 step "made the settings file, the database logins and two empty databases"
 
 # 5. The data.
 restore() {
   if [ "$MODE" = rebuild ]; then
-    /usr/local/bin/node "$APP/ops/restore/restore-trial.mjs" "$1" "$(realpath "$2")"
-    /usr/local/bin/node "$APP/ops/restore/restore-trial.mjs" "$1" --analyze
+    q "$1" "$(realpath "$2")"
   else
-    gunzip -c "$2" | q "$1" -q >/dev/null
-    q "$1" -qc 'ANALYZE' >/dev/null
+    gunzip -c "$2" | q "$1" --legacy-sql
   fi
+  q "$1" --analyze
+  q "$1" --verify-login
 }
 count() {
-  if [ "$MODE" = rebuild ]; then
-    /usr/local/bin/node "$APP/ops/restore/restore-trial.mjs" "$1" --count "$2"
-  else
-    q "$1" -Atc "select count(*) from $2"
-  fi
+  q "$1" --count "$2"
 }
 restore CHARTERS_DATABASE_URL "$CHARTERS"
 step "restored the Charters database"

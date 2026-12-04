@@ -115,6 +115,17 @@ jobs:
           if out="$(sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --ci-test 2>&1)"; then echo "a second run was allowed"; exit 1; fi
           echo "$out"
           grep -q "is already here. Use a new server" <<<"$out"
+      - name: Recheck the real database login and refuse role membership
+        run: |
+          set -euo pipefail
+          sudo node ops/restore/restore-trial.mjs DATABASE_URL --verify-login
+          owner="$(sudo -u postgres psql -XAt -d postgres -c "select pg_get_userbyid(datdba) from pg_database where datname='marque'")"
+          [[ "$owner" =~ ^[a-z][a-z0-9_]*$ && "$owner" != postgres ]]
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d postgres -c "create role restore_fixture_group; grant restore_fixture_group to $owner;"
+          if out="$(sudo node ops/restore/restore-trial.mjs DATABASE_URL --verify-login 2>&1)"; then exit 1; fi
+          grep -q 'without administrative privileges or memberships' <<<"$out"
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d postgres -c "revoke restore_fixture_group from $owner;"
+          sudo node ops/restore/restore-trial.mjs DATABASE_URL --verify-login
       - name: Service logs
         if: failure()
         run: sudo journalctl --no-pager -n 60 -u marque-restore-web -u marque-restore-edge -u marque-restore-caddy

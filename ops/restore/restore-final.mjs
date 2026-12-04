@@ -69,7 +69,7 @@ async function main() {
   if (occupied !== '0') stop('a target database already exists')
   const logins = [...new Set(urls.map((url) => url.username))]
   for (const login of logins) {
-    const limited = admin(['-c', `select count(*) from pg_roles where rolname='${login}' and rolcanlogin and not rolsuper and not rolcreaterole and not rolcreatedb and not rolreplication and not rolbypassrls`])
+    const limited = admin(['-c', `select count(*) from pg_roles r where rolname='${login}' and rolcanlogin and not rolsuper and not rolcreaterole and not rolcreatedb and not rolreplication and not rolbypassrls and not exists (select from pg_auth_members m where m.member=r.oid)`])
     if (limited !== '1') stop('a website database login is missing or has administrative privileges')
   }
   // Reserve the staging destination before touching Postgres. Do not write usable settings to it until both restores pass.
