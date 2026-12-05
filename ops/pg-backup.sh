@@ -7,6 +7,9 @@
 # env var is the hook, and RUNBOOK.md says what to point it at.
 set -euo pipefail
 umask 077
+# If the scheduled upgrade runs unusually long, wait or fail visibly before a dump.
+exec 8>/run/lock/marque-upgrade-backup.lock
+flock -w 1800 8 || { echo "Backup could not acquire the security-upgrade lock within 30 minutes" >&2; exit 1; }
 exec 9>/root/.marque/backup.lock
 flock -n 9 || { echo "A backup is already running"; exit 1; }
 
