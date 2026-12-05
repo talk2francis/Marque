@@ -16,7 +16,7 @@
 import { readFileSync, writeFileSync, existsSync, statfsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import postgres from 'postgres'
-import { categorySupplyReading } from './alert-readings.mjs'
+import { categorySupplyReading, keeperReadings } from './alert-readings.mjs'
 
 const SECRETS = '/root/.marque/secrets.env'
 const env = Object.fromEntries(readFileSync(SECRETS, 'utf8').split('\n').filter((l) => /^[A-Z0-9_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
@@ -27,7 +27,7 @@ const THREAD = /^\d+$/.test(env.MARQUE_TELEGRAM_THREAD_ID || '') ? Number(env.MA
 // Server housekeeping (disk, memory, restarts, gas floats) is the operator's business, not the community's: those
 // signals go to a private chat when MARQUE_TELEGRAM_OPS_CHAT_ID is set, and to the PM2 log only when it is not.
 const OPS_CHAT = env.MARQUE_TELEGRAM_OPS_CHAT_ID || ''
-const OPS_ONLY = new Set(['disk', 'pm2_restart_loop', 'seller_memory', 'keeper_bnb'])
+const OPS_ONLY = new Set(['disk', 'pm2_restart_loop', 'seller_memory', 'keeper_bnb', 'keeper_heartbeat', 'keeper_settlement_backlog'])
 const STATE = '/root/.marque/alerts-state.json'
 const ACCESS_LOG = '/var/log/caddy/marque-access.log'
 const KEEPER = '0x8c97dE21658c0831DBA8431153e56d8aD0ee05F8'
@@ -58,6 +58,26 @@ const getJson = async (path) => {
   const r = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(20_000), headers: { 'cache-control': 'no-cache' } })
   if (!r.ok) throw new Error(`${path} ${r.status}`)
   return r.json()
+}
+
+// Read the keeper's own completed cycle from PostgreSQL, independently of public pulse.
+let keeperSnapshot
+function readKeeper() {
+  keeperSnapshot ??= (async () => {
+    try {
+      const [row] = await sql.begin('read only', async (conn) => {
+        await conn`set local statement_timeout = '5s'`
+        return conn`select at, status from worker_status where worker = 'keeper'`
+      })
+      return keeperReadings(row)
+    } catch {
+      return {
+        heartbeat: { bad: true, detail: 'could not read the keeper heartbeat from PostgreSQL' },
+        settlements: { bad: false, error: true, detail: 'settlement progress unavailable while the keeper read fails' },
+      }
+    }
+  })()
+  return keeperSnapshot
 }
 
 /**
@@ -113,6 +133,14 @@ const SIGNALS = [
       const rate = total ? err / total : 0
       return { bad: total >= 50 && rate > 0.01, detail: `${err} of ${total} requests in 5 min (${(rate * 100).toFixed(2)}%)` }
     },
+  },
+  {
+    id: 'keeper_heartbeat', title: 'Keeper heartbeat missing or stale', holdMs: 0, retryDelivery: true,
+    read: async () => (await readKeeper()).heartbeat,
+  },
+  {
+    id: 'keeper_settlement_backlog', title: 'Keeper is leaving due settlements incomplete', holdMs: 10 * 60_000, retryDelivery: true,
+    read: async () => (await readKeeper()).settlements,
   },
   {
     id: 'keeper_bnb', title: 'Keeper wallet low on BNB', holdMs: 0,
@@ -209,6 +237,7 @@ function writeState(s) { writeFileSync(STATE, JSON.stringify(s, null, 2)) }
 async function pass({ print = false } = {}) {
   const state = readState()
   pending = {}
+  keeperSnapshot = undefined
   state.signals ??= {}
   for (const s of SIGNALS) {
     let reading
@@ -218,8 +247,8 @@ async function pass({ print = false } = {}) {
     if (reading.bad) {
       cur.since ??= Date.now()
       if (!cur.alerted && Date.now() - cur.since >= s.holdMs) {
-        await telegram(`Marque alert: ${s.title}\n${reading.detail}\n${BASE}/status`, OPS_ONLY.has(s.id))
-        cur.alerted = true
+        const sent = await telegram(`Marque alert: ${s.title}\n${reading.detail}\n${BASE}/status`, OPS_ONLY.has(s.id))
+        cur.alerted = sent || !s.retryDelivery || !TOKEN || !OPS_CHAT
       }
     } else if (!reading.error) {
       if (cur.alerted) await telegram(`Marque recovered: ${s.title}\n${reading.detail}`, OPS_ONLY.has(s.id))

@@ -1,7 +1,13 @@
 [Unit]
 Description=Database proxy for the signing host, on the private link only
-After=wg-quick@wg-marque.service
-Requires=wg-quick@wg-marque.service
+# This socket needs the tunnel, which itself starts after basic.target.
+# The normal socket ordering before sockets.target would form a boot cycle.
+DefaultDependencies=no
+After=sysinit.target wg-quick@wg-marque.service
+BindsTo=wg-quick@wg-marque.service
+PartOf=wg-quick@wg-marque.service
+Before=shutdown.target
+Conflicts=shutdown.target
 
 [Socket]
 ListenStream=10.77.0.1:5433
@@ -9,4 +15,4 @@ FreeBind=no
 MaxConnections=8
 
 [Install]
-WantedBy=sockets.target
+WantedBy=multi-user.target
