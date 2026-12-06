@@ -50,7 +50,7 @@ const V2_KINDS = new Set(env('CHARTERS_V2_KINDS', 'loan,yield,grid,range').split
 const ALTANA_KINDS = new Set(env('CHARTERS_ALTANA_KINDS', 'loan,grid,range').split(',').filter(Boolean) as CharterKind[])
 const KEYS_IN_WORKER = env('CHARTERS_KEYS_IN_WORKER', '0') === '1'
 const RPC_DEFAULT: Record<CharterChainId, string[]> = {
-  56: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc-dataseed1.defibit.io'],
+  56: ['https://bsc-rpc.publicnode.com'],
   97: ['https://bsc-testnet-rpc.publicnode.com', 'https://data-seed-prebsc-1-s1.bnbchain.org:8545', 'https://data-seed-prebsc-2-s1.bnbchain.org:8545'],
 }
 // The operator's own endpoints first (BSC_RPC_URLS, BSC_TESTNET_RPC), then public nodes that serve eth_getLogs.
