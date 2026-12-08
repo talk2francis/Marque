@@ -47,3 +47,29 @@ test('keeper settlement backlog detects partial success and clears after full co
   assert.equal(read(0, [{}]).settlements.bad, true)
   assert.equal(read('0', []).settlements.bad, true)
 })
+
+import { disputeExpiryReading } from './alert-readings.mjs'
+const NOW = 1_765_000_000
+const job = (o) => ({ chain_id: 56, job_id: '100', state: 'FUNDED', expired_at: NOW + 7 * 86400, ...o })
+test('quiet when nothing is disputed or near its deadline', () => {
+  const r = disputeExpiryReading([job({}), job({ job_id: '101', state: 'PAID' }), job({ job_id: '102', state: 'REFUNDED' })], NOW)
+  assert.equal(r.bad, false); assert.equal(r.key, '')
+})
+test('a disputed job still awaiting voters pages on either chain', () => {
+  const r = disputeExpiryReading([job({ chain_id: 97, job_id: '7', state: 'DISPUTED' })], NOW)
+  assert.equal(r.bad, true); assert.match(r.detail, /disputed, voters to act: testnet #7/); assert.equal(r.key, '97:7')
+})
+test('mainnet funded jobs near or past the deadline page; testnet ones do not', () => {
+  const r = disputeExpiryReading([job({ job_id: '1', expired_at: NOW + 3 * 3600 }), job({ job_id: '2', expired_at: NOW - 60 }), job({ chain_id: 97, job_id: '3', expired_at: NOW + 60 })], NOW)
+  assert.equal(r.bad, true); assert.match(r.detail, /deadline within 24 h: #1 \(3 h\)/); assert.match(r.detail, /refund not yet claimed: #2/); assert.equal(r.key, '56:1,56:2')
+})
+test('a new dispute changes the key so it pages again', () => {
+  const a = disputeExpiryReading([job({ job_id: '5', state: 'DISPUTED' })], NOW)
+  const b = disputeExpiryReading([job({ job_id: '5', state: 'DISPUTED' }), job({ job_id: '6', state: 'DISPUTED' })], NOW)
+  assert.notEqual(a.key, b.key)
+})
+test('missing or malformed rows cannot read as healthy', () => {
+  assert.throws(() => disputeExpiryReading(null, NOW))
+  assert.throws(() => disputeExpiryReading([{ chain_id: 56, job_id: 'x' }], NOW))
+  assert.throws(() => disputeExpiryReading([job({ expired_at: null })], NOW))
+})

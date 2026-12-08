@@ -33,3 +33,36 @@ export function keeperReadings(row, now = Date.now()) {
   const pending = mainnet.due - mainnet.settled.length
   return { heartbeat, settlements: { bad: pending > 0, detail: `${pending} of ${mainnet.due} due mainnet settlements incomplete in the latest cycle` } }
 }
+
+const jobKey = (row) => `${row.chain_id}:${row.job_id}`
+const chainName = (id) => (Number(id) === 56 ? 'mainnet' : 'testnet')
+const hoursLeft = (expiredAt, now) => Math.round((Number(expiredAt) - now) / 360) / 10
+
+/**
+ * Internal dispute and deadline signal (DD 03.3). `rows` are open escrow jobs from PostgreSQL:
+ * { chain_id, job_id, state (Marque's projection, packages/commerce/src/state.ts), expired_at (unix seconds) }.
+ * Bad while any job is DISPUTED (the voters must act; past its deadline the buyer may reclaim), or any mainnet job is
+ * FUNDED, undelivered and within `nearSeconds` of its deadline or past it without a refund.
+ * `key` changes when the set of jobs changes, so a new dispute pages again while the signal is held.
+ */
+export function disputeExpiryReading(rows, now = Math.floor(Date.now() / 1000), nearSeconds = 24 * 3600) {
+  if (!Array.isArray(rows)) throw new Error('job rows unavailable')
+  const disputed = []; const nearing = []; const overdue = []
+  for (const r of rows) {
+    if (!r || !Number.isSafeInteger(Number(r.chain_id)) || !/^\d{1,20}$/.test(String(r.job_id))) throw new Error('malformed job row')
+    if (r.state === 'DISPUTED') { disputed.push(r); continue }
+    if (r.state !== 'FUNDED' || Number(r.chain_id) !== 56) continue
+    const exp = Number(r.expired_at)
+    if (!Number.isFinite(exp) || exp <= 0) throw new Error(`job ${jobKey(r)} has no deadline`)
+    if (exp <= now) overdue.push(r)
+    else if (exp - now <= nearSeconds) nearing.push(r)
+  }
+  const sort = (a, b) => jobKey(a).localeCompare(jobKey(b))
+  disputed.sort(sort); nearing.sort(sort); overdue.sort(sort)
+  const parts = []
+  if (disputed.length) parts.push(`disputed, voters to act: ${disputed.map((r) => `${chainName(r.chain_id)} #${r.job_id}`).join(', ')}`)
+  if (nearing.length) parts.push(`undelivered, deadline within ${Math.round(nearSeconds / 3600)} h: ${nearing.map((r) => `#${r.job_id} (${hoursLeft(r.expired_at, now)} h)`).join(', ')}`)
+  if (overdue.length) parts.push(`past deadline, refund not yet claimed: ${overdue.map((r) => `#${r.job_id}`).join(', ')}`)
+  const all = [...disputed, ...nearing, ...overdue]
+  return { bad: all.length > 0, detail: parts.length ? parts.join('; ') : 'no disputed jobs and no mainnet job near its deadline', key: all.map(jobKey).join(',') }
+}
