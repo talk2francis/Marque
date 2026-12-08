@@ -16,7 +16,7 @@
 import { readFileSync, writeFileSync, existsSync, statfsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import postgres from 'postgres'
-import { categorySupplyReading, keeperReadings } from './alert-readings.mjs'
+import { categorySupplyReading, disputeExpiryReading, keeperReadings } from './alert-readings.mjs'
 
 const SECRETS = '/root/.marque/secrets.env'
 const env = Object.fromEntries(readFileSync(SECRETS, 'utf8').split('\n').filter((l) => /^[A-Z0-9_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
@@ -27,7 +27,7 @@ const THREAD = /^\d+$/.test(env.MARQUE_TELEGRAM_THREAD_ID || '') ? Number(env.MA
 // Server housekeeping (disk, memory, restarts, gas floats) is the operator's business, not the community's: those
 // signals go to a private chat when MARQUE_TELEGRAM_OPS_CHAT_ID is set, and to the PM2 log only when it is not.
 const OPS_CHAT = env.MARQUE_TELEGRAM_OPS_CHAT_ID || ''
-const OPS_ONLY = new Set(['disk', 'pm2_restart_loop', 'seller_memory', 'keeper_bnb', 'keeper_heartbeat', 'keeper_settlement_backlog'])
+const OPS_ONLY = new Set(['disk', 'pm2_restart_loop', 'seller_memory', 'keeper_bnb', 'keeper_heartbeat', 'keeper_settlement_backlog', 'disputes_and_deadlines'])
 const STATE = '/root/.marque/alerts-state.json'
 const ACCESS_LOG = '/var/log/caddy/marque-access.log'
 const KEEPER = '0x8c97dE21658c0831DBA8431153e56d8aD0ee05F8'
@@ -216,6 +216,21 @@ const SIGNALS = [
     },
   },
   {
+    // DD 03.3: a dispute needs the voters (the policy guarantees no outcome without a quorum), and a mainnet job that
+    // reaches its deadline undelivered means the buyer's refund is due. Private ops chat only; pages again when the set changes.
+    id: 'disputes_and_deadlines', title: 'Escrow jobs need attention: disputes or deadlines', holdMs: 0,
+    read: async () => {
+      const rows = await sql.begin('read only', async (conn) => {
+        await conn`set local statement_timeout = '5s'`
+        return conn`
+          select j.chain_id, j.job_id, j.state, j.expired_at from commerce_job j
+          where j.state = 'DISPUTED'
+             or (j.state = 'FUNDED' and j.chain_id = 56 and j.expired_at > extract(epoch from now())::bigint - 7 * 86400)`
+      })
+      return disputeExpiryReading(rows.map((r) => ({ ...r, expired_at: r.expired_at === null ? null : Number(r.expired_at) })))
+    },
+  },
+  {
     id: 'stuck_jobs', title: 'Paid jobs with no successful notify', holdMs: 0,
     read: async () => {
       const rows = await sql`
@@ -249,10 +264,15 @@ async function pass({ print = false } = {}) {
       if (!cur.alerted && Date.now() - cur.since >= s.holdMs) {
         const sent = await telegram(`Marque alert: ${s.title}\n${reading.detail}\n${BASE}/status`, OPS_ONLY.has(s.id))
         cur.alerted = sent || !s.retryDelivery || !TOKEN || !OPS_CHAT
+        if (cur.alerted) cur.key = reading.key
+      } else if (cur.alerted && reading.key !== undefined && reading.key !== cur.key) {
+        // The set of affected items changed while the signal was held (for example a second dispute): page the update.
+        await telegram(`Marque alert update: ${s.title}\n${reading.detail}\n${BASE}/status`, OPS_ONLY.has(s.id))
+        cur.key = reading.key
       }
     } else if (!reading.error) {
       if (cur.alerted) await telegram(`Marque recovered: ${s.title}\n${reading.detail}`, OPS_ONLY.has(s.id))
-      cur.since = null; cur.alerted = false
+      cur.since = null; cur.alerted = false; cur.key = undefined
     }
     cur.detail = reading.detail; cur.at = new Date().toISOString()
     state.signals[s.id] = cur

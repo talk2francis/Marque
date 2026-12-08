@@ -163,6 +163,9 @@ export default async function JobRoom({ params }: { params: Promise<{ chainId: s
               rated={job?.rating ? { stars: Number(job.rating.stars ?? Math.round(Number(job.rating.value) / 20)), tx: job.rating.tx ?? null } : null}
               rejectReason={lensData?.terms && lensData.terms.source !== 'standard' && lensData.terms.rows.some((r) => r.state === 'not_met') ? rejectReason(`${cid}:${jobId}`, lensData.terms.rows.filter((r) => r.state === 'not_met'), lensData.checkedAtBlock) : null}
             />
+            {t?.disputable && t.reviewEndsAt ? (
+              <p className={styles.note}>The review window closes {utcStamp(t.reviewEndsAt * 1000)}. <a href={`/jobs/${cid}/${jobId}/review.ics`} download>Add a reminder to your calendar</a> (alerts 24 hours and 1 hour before).</p>
+            ) : null}
             {refusal ? (
               <div className={styles.refused} role="note">
                 <p><strong>The agent refused this task after funding.</strong> It said: &ldquo;{refusal}.&rdquo; Nothing was delivered, so the escrow still holds the full {priceLabel ?? 'amount'}.</p>
@@ -175,7 +178,9 @@ export default async function JobRoom({ params }: { params: Promise<{ chainId: s
             <section className={styles.main} aria-labelledby="deliverable">
               {lensData && lensData.manifest?.raw ? null : <h2 id="deliverable" className={styles.h2}>The delivery</h2>}
               {asked ? (
-                <div className={styles.asked}><span className="t-label">{job?.client ? (job.funderClass === 'team' ? 'Marque team (test) asked' : job.funderClass === 'operator' ? "The agent's own operator asked" : 'The buyer asked') : 'Asked'}</span><p>{asked}</p></div>
+                <div className={styles.asked}><span className="t-label">{job?.client ? (job.funderClass === 'team' ? 'Marque team (test) asked' : job.funderClass === 'operator' ? "The agent's own operator asked" : 'The buyer asked') : 'Asked'}</span>
+                  {/* DD 04.3: collapsed by default so the task is not on screen for every visitor; it stays readable on BNB Chain. */}
+                  <details className={styles.askedText}><summary>Show the task text ({asked.length.toLocaleString('en-US')} characters, public on BNB Chain)</summary><p>{asked}</p></details></div>
               ) : null}
               {lensData && lensData.manifest?.raw ? (
                 <>

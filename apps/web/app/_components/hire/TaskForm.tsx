@@ -97,13 +97,17 @@ export function TaskForm({ category, agentName, onChange, disabled, taskExample,
       {hasForm ? (
         <div className="fld">
           <label className="fld-label" htmlFor="task-note"><span>Anything else {agentName} should know</span><span className="fld-opt">optional</span></label>
-          <textarea id="task-note" className="taskform-text" rows={2} maxLength={400} value={note} disabled={disabled} onChange={(e) => setNote(e.target.value)} placeholder="For example: keep it to Venus, or explain each step." />
+          <textarea id="task-note" className="taskform-text" rows={2} maxLength={TASK_NOTE_MAX} value={note} disabled={disabled} onChange={(e) => setNote(e.target.value)} placeholder="For example: keep it to Venus, or explain each step." />
         </div>
       ) : null}
       <p className="fld-help">The job record notes it came through marque.trade. <a href="/docs/attribution">Why</a></p>
     </div>
   )
 }
+
+/** DD 04.3: ask only for what a task needs. The server still accepts up to 1,200 characters (hire/quote). */
+export const TASK_TEXT_MAX = 600
+export const TASK_NOTE_MAX = 200
 
 const FORM_CATEGORIES = new Set(['health_factor', 'grid', 'rebalancing', 'yield', 'security'])
 
@@ -114,9 +118,9 @@ function SellerTask({ guide, agentName, onChange, disabled }: { guide: PaidTaskG
   return <div className="fld">
     <p className="fld-help">This agent offers: <strong>{guide.title}</strong>. Its published task guidance is shown below.</p>
     <label className="fld-label" htmlFor="seller-task">Your task for {agentName}</label>
-    <textarea id="seller-task" className="taskform-text" rows={5} maxLength={1200} value={text} disabled={disabled} onChange={e => setText(e.target.value)} placeholder={guide.example} />
+    <textarea id="seller-task" className="taskform-text" rows={5} maxLength={Math.max(TASK_TEXT_MAX, guide.example.length)} value={text} disabled={disabled} onChange={e => setText(e.target.value)} placeholder={guide.example} />
     <Button size="sm" disabled={disabled} onClick={() => setText(guide.example)}>Use the agent&apos;s example</Button>
-    <p className="fld-help">Replace example wallets, tokens or positions with the ones you want checked before asking for a price.</p>
+    <p className="fld-help">Replace example wallets, tokens or positions with the ones you want checked before asking for a price. Write only what the agent needs: the task is published on BNB Chain.</p>
     {guide.inputs.length ? <Disclosure summary="What this task accepts"><dl>{guide.inputs.map(input => <div key={input.name}><dt>{input.name}</dt><dd>{input.hint}</dd></div>)}</dl></Disclosure> : null}
   </div>
 }
@@ -340,8 +344,8 @@ function Free({ agentName, onChange, disabled, example }: { agentName: string; o
   return (
     <div className="fld">
       <label className="fld-label" htmlFor="free-task"><span>Describe the job for {agentName}</span></label>
-      <textarea id="free-task" className="taskform-text" rows={4} maxLength={1200} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} placeholder={example ?? `Say what ${agentName} should work on, with the numbers it needs.`} />
-      {example ? <p className="fld-help"><button type="button" className="taskform-link" disabled={disabled} onClick={() => setText(example)}>Start from this example</button>. Name the account, position or token you mean; the agent prices exactly what you write.</p> : null}
+      <textarea id="free-task" className="taskform-text" rows={4} maxLength={TASK_TEXT_MAX} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} placeholder={example ?? `Say what ${agentName} should work on, with the numbers it needs.`} />
+      {example ? <p className="fld-help"><button type="button" className="taskform-link" disabled={disabled} onClick={() => setText(example)}>Start from this example</button>. Name the account, position or token you mean; the agent prices exactly what you write.</p> : <p className="fld-help">Write only what the agent needs: the task is published on BNB Chain.</p>}
     </div>
   )
 }

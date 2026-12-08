@@ -22,6 +22,9 @@
 .h2 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
 .asked { padding: 14px 16px; border-radius: var(--r-2); background: var(--sunk); border: 1px solid var(--hair); }
 .asked p { margin: 6px 0 0; color: var(--ink-2); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.askedText { margin-top: 6px; }
+.askedText summary { cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
+.askedText summary:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; }
 .note { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.6; }
 .note code { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; color: var(--ink); }
 .waiting { display: flex; gap: 14px; align-items: center; padding: 22px; border: 1px dashed var(--hair-2); border-radius: var(--r-3); color: var(--ink-2); }
