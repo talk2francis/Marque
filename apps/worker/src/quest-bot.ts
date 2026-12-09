@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { db, questWatch } from '@marque/db'
 import { questFor, CAMPAIGN, campaignEndMs, isAddress, teamWallets } from '@marque/commerce'
+import { charterEvents, readOwnerCharters, type CharterAlertState } from './charter-alerts.js'
 
 /**
  * @MarqueTradeBot, the quest companion on Telegram (SPEC-ADOPTION 5, rung 1c).
@@ -70,9 +71,9 @@ export function startQuestBot(log: Log, stopping: () => boolean): { stop: () => 
     try {
       const q = await questFor(address)
       await db().execute(sql`update quest_watch set last_state = ${JSON.stringify(stateOf(q))}::jsonb where chat_id = ${chatId} and address = ${lower}`)
-      return `Following ${short(address)}. You will get the deadline reminders and a message when a hire is delivered or a build check turns green.\n\n${progressLines(q)}\n\nSend /stop to stop and delete this.`
+      return `Following ${short(address)}. You will get the deadline reminders and a message when a hire is delivered or a build check turns green.\n\n${progressLines(q)}\n\n${CHARTER_LINE}\n\nSend /stop to stop and delete this.`
     } catch {
-      return `Following ${short(address)}. Progress could not be read just now; it will follow shortly. Send /stop to stop.`
+      return `Following ${short(address)}. Progress could not be read just now; it will follow shortly. ${CHARTER_LINE} Send /stop to stop.`
     }
   }
 
@@ -82,7 +83,7 @@ export function startQuestBot(log: Log, stopping: () => boolean): { stop: () => 
     switch ((cmd ?? '').toLowerCase().replace(/@.*$/, '')) {
       case '/start':
         if (arg && isAddress(arg)) return send(chatId, await watch(chatId, arg))
-        return send(chatId, `Marque follows Set and Earn for you: the deadline (Thu 5 Nov, 12:00 UTC) and your hire and build progress, read from BNB Chain.\n\n/watch 0x… follow a wallet (no signature, nothing is sent)\n/status show progress now\n/stop stop and delete what this chat follows\n\nThe same progress is on ${BASE}/quest`)
+        return send(chatId, `Marque follows Set and Earn for you: the deadline (Thu 5 Nov, 12:00 UTC) and your hire and build progress, read from BNB Chain.\n\n${CHARTER_LINE}\n\n/watch 0x… follow a wallet (no signature, nothing is sent)\n/status show progress now\n/stop stop and delete what this chat follows\n\nThe same progress is on ${BASE}/quest`)
       case '/watch':
         return send(chatId, await watch(chatId, arg))
       case '/status': {
@@ -139,9 +140,21 @@ export function startQuestBot(log: Log, stopping: () => boolean): { stop: () => 
           try {
             const q = await questFor(w.address)
             const next = stateOf(q)
-            if (state) for (const e of eventsBetween(state, next, teamWallets().includes(w.address))) if (!sent.has(e.key)) out.push(e)
-            state = next
+            if (state?.delivered) for (const e of eventsBetween(state, next, teamWallets().includes(w.address))) if (!sent.has(e.key)) out.push(e)
+            state = { ...next, charters: state?.charters }
           } catch { /* next tick */ }
+        }
+        // Charter owner alerts (DD 02.2): read with the same 10-minute cadence, whatever the campaign date.
+        if (readProgress) {
+          try {
+            const readings = await readOwnerCharters(w.address, BASE)
+            const prevCharters = state?.charters ?? {}
+            if (readings.length || Object.keys(prevCharters).length) {
+              const r = charterEvents(prevCharters, readings)
+              out.push(...r.events)
+              if (JSON.stringify(r.state) !== JSON.stringify(prevCharters)) state = { ...(state ?? EMPTY_STATE), charters: r.state }
+            }
+          } catch (e) { log('charter_alert_read_error', { error: e instanceof Error ? e.message.slice(0, 120) : 'error' }) }
         }
         for (const m of out) { await send(w.chat_id, m.text); sent.add(m.key) }
         if (out.length || state !== w.last_state) {
@@ -155,7 +168,9 @@ export function startQuestBot(log: Log, stopping: () => boolean): { stop: () => 
   return { stop: async () => { running = false; clearInterval(tick); await Promise.race([poll, new Promise((r) => setTimeout(r, 2_000))]) } }
 }
 
-interface State { delivered: string[]; distinct: number; hireStatus: string; build: Record<string, { observed: number; independent: number }> }
+interface State { delivered: string[]; distinct: number; hireStatus: string; build: Record<string, { observed: number; independent: number }>; charters?: CharterAlertState }
+const EMPTY_STATE: State = { delivered: [], distinct: 0, hireStatus: '', build: {} }
+const CHARTER_LINE = 'If this wallet owns Charters, you also get a message when a readiness check finds a problem (funds, allowance, price data, a paused market or liquidity) and when the checks clear. The checks are not a full simulation, so a clear result is not a promise.'
 
 export function stateOf(q: Awaited<ReturnType<typeof questFor>>): State {
   return {

@@ -5,9 +5,10 @@ import { chartersDb } from '@marque/db'
 import { chainClient } from '@marque/commerce'
 import {
   V2, KIND_CODES, KIND_BY_CODE, KIND_NAMES, EXECUTORS, OPEN_KINDS, CHARTER_CHAINS, stateName, factoryFor,
-  loanGuardV2Abi, yieldSweepAbi, gridBandAbi, rangeKeeperAbi, gridBandFactoryAbi,
+  loanGuardV2Abi, yieldSweepAbi, gridBandAbi, rangeKeeperAbi, gridBandFactoryAbi, readiness,
   type CharterChainId, type CharterKind,
 } from '@marque/charters'
+import type { PublicClient } from 'viem'
 
 /**
  * Charters v2 reads for the site, the API and the MCP tools (four kinds). Charters and events come from the index
@@ -105,7 +106,7 @@ export async function charterV2Detail(chainId: CharterChainId, address: string) 
         from charter_v2_sample where chain_id = ${chainId} and address = ${a} and read_at > now() - interval '30 days') t
       order by bucket, read_at desc`).then(rowsOf<Record<string, unknown>>),
   ])
-  const [live, allowances] = await Promise.all([livePreview(chainId, charter.kind, charter.address), allowancesOf(chainId, charter)])
+  const [live, allowances, canAct] = await Promise.all([livePreview(chainId, charter.kind, charter.address), allowancesOf(chainId, charter), readinessOf(chainId, charter)])
   const key = keys[0] ?? null
   const agentOf = (addr: string | null) => {
     if (!addr) return null
@@ -113,7 +114,7 @@ export async function charterV2Detail(chainId: CharterChainId, address: string) 
     return hit ? hit[0] : addr.toLowerCase() === charter.owner.toLowerCase() ? 'owner' : 'other'
   }
   return {
-    charter, live, allowances, indexing: false,
+    charter, live, allowances, readiness: canAct, indexing: false,
     events: events.map((e) => ({ event: String(e['event']), blockNumber: String(e['block_number']), txHash: String(e['tx_hash']), logIndex: Number(e['log_index']),
       caller: e['caller'] ? getAddress(String(e['caller'])) : null, callerIs: agentOf(e['caller'] ? String(e['caller']) : null),
       data: e['data'] as Record<string, unknown>, at: iso(e['block_time']), final: Boolean(e['final']) })),
@@ -171,8 +172,17 @@ export async function charterV2FromChain(chainId: CharterChainId, address: Addre
     endedAt: null, endedTx: null, status: values['ended'] ? 'ended' as const : Date.parse(expiresAt) <= Date.now() ? 'expired' as const : 'armed' as const,
     final: false, fixture: pool?.fixture ?? false, pool, lastSample: null,
   }
-  const [live, allowances] = await Promise.all([livePreview(chainId, kind, address), allowancesOf(chainId, charter)])
-  return { charter, live, allowances, indexing: true, events: [], key: null, history: [], readAt: new Date().toISOString() }
+  const [live, allowances, canAct] = await Promise.all([livePreview(chainId, kind, address), allowancesOf(chainId, charter), readinessOf(chainId, charter)])
+  return { charter, live, allowances, readiness: canAct, indexing: true, events: [], key: null, history: [], readAt: new Date().toISOString() }
+}
+
+/** "Can it act right now?" for the owner (DD 02.2): funding, allowance, price data, market pause, liquidity. Read-only. */
+export async function readinessOf(chainId: CharterChainId, c: Pick<CharterV2Summary, 'kind' | 'address' | 'owner' | 'status' | 'params' | 'positionId' | 'pool' | 'totals'>) {
+  return readiness(chainClient(chainId) as unknown as PublicClient, {
+    chainId, kind: c.kind, address: c.address, owner: c.owner, status: c.status,
+    p: (c.params['p'] ?? {}) as Record<string, unknown>, positionId: c.positionId, quote: c.pool?.quote ?? null,
+    spent: String((c.totals as Record<string, unknown>)['spent'] ?? '0'),
+  }).catch(() => ({ canAct: 'unknown' as const, checks: [], blockNumber: null, readAt: new Date().toISOString() }))
 }
 
 /** The tokens a charter may draw from its owner, with the allowance the owner gave it now (what End can clear). */
