@@ -4,6 +4,7 @@ import { grade, type GroundTruth } from './harness.js'
 import { hash, stableHash } from './hash.js'
 import { caseCommitment } from './warrant-contract.js'
 import { MCS_CODE_ANCHOR } from './code-anchor.js'
+import { historicalChecker } from './code-anchor-history.js'
 import { MCS_VERSION, MCS_TOLERANCE_REVISION, type TestId } from './tolerances.js'
 import type { ConformanceOutcome, TestCase } from './types.js'
 
@@ -88,7 +89,15 @@ export function verifyWarrantBundle(input: unknown, options: { now?: Date; expec
     if (options.expectedAgentId && options.expectedAgentId !== r.agentId) return { ...unavailable('wrong_agent'), state: 'FAILED' }
     const evidence = r.request['evidence'] as Record<string, unknown> | null | undefined
     const hasEvidence = evidence?.['version'] === 1
-    const code = !hasEvidence ? 'UNAVAILABLE_LEGACY' : evidence['testCodeHash'] === MCS_CODE_ANCHOR.sha256 && r.testVersion === MCS_VERSION && r.toleranceRevision === MCS_TOLERANCE_REVISION ? 'MATCH' : 'UNSUPPORTED'
+    // A recorded test-code hash that differs from today's anchor is a checker-provenance question, not an integrity
+    // failure: integrity is decided above and below from the digests alone.
+    const sameRevision = r.testVersion === MCS_VERSION && r.toleranceRevision === MCS_TOLERANCE_REVISION
+    const recordedCode = hasEvidence ? evidence['testCodeHash'] : undefined
+    const checker = hasEvidence && sameRevision && typeof recordedCode === 'string' && recordedCode !== MCS_CODE_ANCHOR.sha256
+      ? historicalChecker(recordedCode, r.ranAt, evidence['selectionSource']) : null
+    const code = !hasEvidence ? 'UNAVAILABLE_LEGACY' : !sameRevision ? 'UNSUPPORTED' : recordedCode === MCS_CODE_ANCHOR.sha256 ? 'MATCH'
+      : checker && checker.status !== 'NOT_ESTABLISHED' ? checker.status : 'UNSUPPORTED'
+    const codeAccepted = code === 'MATCH' || code === 'HISTORICAL_MATCH' || code === 'LEGACY_STALE_ANCHOR'
     if (hasEvidence && (evidence['groundTruthHash'] !== c.groundTruthHash || evidence['caseHash'] !== caseCommitment({ ...c, policy: c.policy, blockNumber: BigInt(c.blockNumber) }, c.groundTruthHash) || requestDigest !== 'SORTED_JSON_SHA256')) return { ...unavailable('frozen_input_mismatch'), state: 'FAILED' }
     const service = serviceSchema.safeParse(evidence?.['service'])
     const invocation = invocationSchema.safeParse(evidence?.['invocation'])
@@ -100,15 +109,30 @@ export function verifyWarrantBundle(input: unknown, options: { now?: Date; expec
     const freshness = !Number.isFinite(at) || !Number.isFinite(now) ? 'UNKNOWN' : at > now ? 'FUTURE' : now - at > 72 * 3_600_000 ? 'EXPIRED' : 'CURRENT'
     const captured = typeof evidence?.['caseCapturedAt'] === 'string' ? Date.parse(evidence['caseCapturedAt']) : NaN
     const caseFreshness = !Number.isFinite(captured) || !Number.isFinite(at) ? 'UNKNOWN' : at < captured || at - captured > 5 * 60_000 ? 'STALE_AT_RUN' : 'FRESH_AT_RUN'
+    // The recorded verdict must follow from the recorded diffs by the harness rule (unchanged since September 2026, before
+    // any stored result). This holds for every checker revision, so a break here is an integrity failure.
+    const recordedDiffs = r.diffs.every(d => typeof d === 'object' && d !== null) ? r.diffs as Array<{ field?: unknown; pass?: unknown }> : null
+    const recordedFailing = recordedDiffs?.filter(d => !d.pass).map(d => d.field) ?? []
+    const selfConsistent = recordedDiffs !== null && (r.error === null || recordedDiffs.length === 0)
+      && r.pass === (r.error === null && recordedDiffs.length > 0 && recordedFailing.length === 0)
+      && stableHash(recordedFailing) === stableHash(r.failedFields)
+    if (!selfConsistent) return { ...unavailable('recorded_verdict_inconsistent'), state: 'FAILED' }
     const diffs = r.error ? [] : grade(r.testId as TestId, c.groundTruth as unknown as GroundTruth, r.response)
     const fields = diffs.filter(d => !d.pass).map(d => d.field)
     const replayPass = r.error === null && diffs.length > 0 && fields.length === 0
     const agrees = replayPass === r.pass && stableHash(fields) === stableHash(r.failedFields) && stableHash(diffs) === stableHash(r.diffs)
-    const state = !agrees ? 'FAILED' : r.error ? 'UNAVAILABLE' : !replayPass ? 'FAILED_TEST' : code !== 'MATCH' || !serviceKey || caseFreshness !== 'FRESH_AT_RUN' || freshness === 'UNKNOWN' || freshness === 'FUTURE' ? 'UNAVAILABLE' : freshness === 'EXPIRED' ? 'EXPIRED' : 'PASS_FOR_RECORDED_TEST'
+    // Today's checker can only overrule the record when it is the checker that graded it. Otherwise a disagreement may be a
+    // legitimate change in grading, so the verdict is UNAVAILABLE and the historical replay (with the checker that ran)
+    // decides; it never reads FAILED and never reads PASS.
+    const sameChecker = code === 'MATCH' || (checker !== null && checker.status !== 'NOT_ESTABLISHED' && checker.sourceSha256 === MCS_CODE_ANCHOR.sha256)
+    const disagreement = agrees ? null : sameChecker ? 'SAME_CHECKER' : 'CHECKER_DIFFERS_FROM_RECORDED_RUN'
+    const state = disagreement === 'SAME_CHECKER' ? 'FAILED' : disagreement ? 'UNAVAILABLE' : r.error ? 'UNAVAILABLE' : !replayPass ? 'FAILED_TEST' : !codeAccepted || !serviceKey || caseFreshness !== 'FRESH_AT_RUN' || freshness === 'UNKNOWN' || freshness === 'FUTURE' ? 'UNAVAILABLE' : freshness === 'EXPIRED' ? 'EXPIRED' : 'PASS_FOR_RECORDED_TEST'
     return {
       version: 1, state, integrity: 'MATCH', requestDigest, responseDigest,
-      replay: { checker: 'CURRENT_SOURCE', recordedPass: r.pass, pass: replayPass, agreesWithRecord: agrees, failedFields: fields, error: r.error?.startsWith('case_stale:') ? 'CASE_STALE' : r.error ? 'PROTOCOL_UNAVAILABLE' : null },
-      testCode: code, currentCodeHash: MCS_CODE_ANCHOR.sha256, serviceKey,
+      replay: { checker: 'CURRENT_SOURCE', checkerNote: code === 'MATCH' ? 'same source as the recorded run' : 'today\'s source; for the source that graded the run, see checkerProvenance and scripts/mcs-historical-replay.mts', recordedPass: r.pass, pass: replayPass, agreesWithRecord: agrees, disagreement, failedFields: fields, error: r.error?.startsWith('case_stale:') ? 'CASE_STALE' : r.error ? 'PROTOCOL_UNAVAILABLE' : null },
+      testCode: code, currentCodeHash: MCS_CODE_ANCHOR.sha256, recordedCodeHash: typeof recordedCode === 'string' ? recordedCode : null,
+      checkerProvenance: code === 'MATCH' ? { status: 'CURRENT_SOURCE' } : checker ?? { status: 'NOT_ESTABLISHED', reason: !hasEvidence ? 'no_code_evidence' : 'different_test_or_tolerance_revision' },
+      serviceKey,
       binding: serviceKey ? 'EXACT_RECORDED_SERVICE' : 'UNAVAILABLE', freshness, caseFreshness,
       observedAt: r.ranAt, expiresAt: Number.isFinite(at) ? new Date(at + 72 * 3_600_000).toISOString() : null,
       sampleSize: 1, chainGroundTruth: 'NOT_REPLAYED', issuerAuthentication: 'NOT_PROVIDED', independence: 'UNKNOWN', payment: 'NOT_CLAIMED',

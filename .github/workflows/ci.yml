@@ -36,6 +36,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: MCS code anchor matches the checker source
+        run: node scripts/generate-mcs-code-anchor.mjs --check
       - name: Migrate an empty database
         run: pnpm db:migrate
       - run: pnpm typecheck

@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f",
+  "sha256": "0x46598ef340326f9229c2cda04c26585dd393cb7e5947bb4983ef6a1c8b8c51d0",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -27,7 +27,11 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/check.ts",
-      "sha256": "0xc055f47d711cd53de4ff9a73d28613d92efe52bf3f736cd13d28d79f46dfdc28"
+      "sha256": "0x2b0c9f3551dca4322ea5cf0291f26d808320af33a0644f0ef23cf01654c9e8a4"
+    },
+    {
+      "path": "packages/conformance/src/code-anchor-history.ts",
+      "sha256": "0x18b53085dc0639fae102ae18fefdc61bebe2148cc9d5f4a91de6e8e5b518709e"
     },
     {
       "path": "packages/conformance/src/criteria.ts",
@@ -35,7 +39,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/harness.ts",
-      "sha256": "0x445a8dd1ebd69a42ce30eed249c1560396f6d01c08b924528806318525ee4ae9"
+      "sha256": "0xaf690ea6180cbb27b739f6e5cb4bc9bdf4b812c78777777daff8ad99384e02e1"
     },
     {
       "path": "packages/conformance/src/hash.ts",
@@ -43,7 +47,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/index.ts",
-      "sha256": "0xc17da184a5f5c334dca5550d2c94f7dbebd893073e56dfebb7db7a861ae7f09b"
+      "sha256": "0xcb0fcf1e69b7b57ab50adf799fab17b40bbda2867bf5875b80df93d0e8062e45"
     },
     {
       "path": "packages/conformance/src/lens-checks.ts",
@@ -51,11 +55,15 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/portable.ts",
-      "sha256": "0x0854b737e48ed5f0b53e8faae9e1956d483fbc9a416f26f65f4b6033573fe4c3"
+      "sha256": "0x6df34db447b578ed336c355a554509fc7bdd7606e0eaccfb67e57abc32770fd6"
     },
     {
       "path": "packages/conformance/src/stubs.ts",
       "sha256": "0xb13e13d286f028cf19f4aee9efded5bee8ddae6fcdabcccef4a041959a1c7ac2"
+    },
+    {
+      "path": "packages/conformance/src/subject-discovery.ts",
+      "sha256": "0xa0cc5d5b46d4fa20ef312ec55b8987efcefa3a61c743643981aa41902266fb1f"
     },
     {
       "path": "packages/conformance/src/tests/mcs-grid-1.ts",
@@ -103,7 +111,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/db/src/first-party.ts",
-      "sha256": "0xc32e1f32587071e7b0df9872a778519416a0683b242aa2150741c3c801268c1c"
+      "sha256": "0xc8aaafd3c171236426578fe61990d3f30307beb70b19c087936fa99f0399c9a6"
     },
     {
       "path": "packages/db/src/index.ts",
@@ -115,7 +123,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/db/src/schema.ts",
-      "sha256": "0x65c9e13f58fcf6c9bc5b7023d7c404690dba65c4ab1e1464db0c06d1e9876ed6"
+      "sha256": "0xe4a5fe49527f60d43c6a32ecc268ecbe28dfc0338ec0a1f078583ccad75ec1b8"
     },
     {
       "path": "packages/db/src/text-array.ts",
@@ -171,11 +179,11 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/probe/src/index.ts",
-      "sha256": "0xbc9ef9331c28a0cbd1eeaa7ca27184c185fd75123caee17ee9688edb8117f214"
+      "sha256": "0x735d7fed3b19a5bf23e3a682d93dc537238e17e73d7d4b79d8305e174bab8c55"
     },
     {
       "path": "packages/probe/src/liveness.ts",
-      "sha256": "0xecebfe9a9db69998696eab8f54477c5e0fb72136caa19da609c0cc117536f106"
+      "sha256": "0x3682c673a68cf447ee2541b940b9464e00bf2bd5d613164a088371313a580cd1"
     },
     {
       "path": "packages/probe/src/payment-challenge.ts",
@@ -183,19 +191,19 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/probe/src/registration.ts",
-      "sha256": "0xabd7808434617c51d5fddea69ae4f7842fcb26531e3bf84fe10b39b3aacd7652"
+      "sha256": "0xe78fe0eea992c1a98368ec861460f6965275b6974e023d0186a7a9db664b28b5"
     },
     {
       "path": "packages/probe/src/safe-fetch.ts",
-      "sha256": "0xcb5cec61154f552d0e48f0c2f51d1bb88064e7e0a423643e28325afe11093738"
+      "sha256": "0xc102e71bbf71628400f32c82d5190d89f7691f496feeffca26583b3469f5f4a0"
     },
     {
       "path": "packages/probe/src/schedule.ts",
-      "sha256": "0x894e941df0c0e5e3a7b502fe94a75129021028387a13e678bcf5971fd84d67e5"
+      "sha256": "0x45f82dc0e10a88958d05623af0627ffccad32527bd6685ca56b7518a828859d8"
     },
     {
       "path": "packages/probe/src/worker.ts",
-      "sha256": "0x9d766a7ee06619fefe5814fa47b791e71661db5d767659497a2a176343fc486e"
+      "sha256": "0xc7eee5f784c92d5f0d554a4e3a2e0b76f0b369e0da9e3650aceb85f81f215fb2"
     },
     {
       "path": "pnpm-lock.yaml",
