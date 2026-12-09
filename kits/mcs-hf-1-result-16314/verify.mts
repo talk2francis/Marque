@@ -22,6 +22,7 @@ const bundle = JSON.parse(raw.toString('utf8'))
 const expected = JSON.parse(readFileSync(path.join(here, 'expected.json'), 'utf8'))
 const checks: Array<{ check: string; ok: boolean; detail: string }> = []
 const add = (check: string, ok: boolean, detail: string) => checks.push({ check, ok, detail })
+type Report = { state?: string; integrity?: string; serviceKey?: string | null; binding?: string; replay?: { agreesWithRecord?: boolean; pass?: boolean } }
 const sha = (b: Buffer | string) => `0x${createHash('sha256').update(b).digest('hex')}`
 
 // 1. The file is the one this kit ships.
@@ -29,8 +30,8 @@ add('bundle file digest', sha(raw) === expected.bundleFileSha256, sha(raw))
 
 // 2. Offline verification with the checker in this checkout, as of one minute after the recorded run and as of now.
 const ranAt = Date.parse(bundle.payload.result.ranAt)
-const asOfRecord = verifyWarrantBundle(JSON.parse(raw.toString('utf8')), { now: new Date(ranAt + 60_000) }) as Record<string, any>
-const today = verifyWarrantBundle(JSON.parse(raw.toString('utf8'))) as Record<string, any>
+const asOfRecord = verifyWarrantBundle(JSON.parse(raw.toString('utf8')), { now: new Date(ranAt + 60_000) }) as Report
+const today = verifyWarrantBundle(JSON.parse(raw.toString('utf8'))) as Report
 add('bundle digest', bundle.hash === expected.bundleHash && asOfRecord.integrity === 'MATCH', bundle.hash)
 add('verdict as of the record', asOfRecord.state === expected.stateAsOfRecord, String(asOfRecord.state))
 add('re-graded answer agrees with the record', asOfRecord.replay?.agreesWithRecord === true && asOfRecord.replay?.pass === true, JSON.stringify(asOfRecord.replay))
@@ -69,7 +70,7 @@ if (client) {
 // 5. Optional: Marque's public commitment for this result.
 if (process.argv.includes('--public')) {
   try {
-    const pub = await fetch(`https://marque.trade/api/v1/conformance/${expected.resultId}`).then((r) => r.json()) as Record<string, any>
+    const pub = await fetch(`https://marque.trade/api/v1/conformance/${expected.resultId}`).then((r) => r.json()) as { requestHash?: string; responseHash?: string; commitments?: { serviceKey?: string; caseHash?: string } }
     const r = bundle.payload.result
     add('public commitment', pub.requestHash === r.requestHash && pub.responseHash === r.responseHash && pub.commitments?.serviceKey === expected.serviceKey && pub.commitments?.caseHash === expected.caseHash,
       `request ${pub.requestHash}, response ${pub.responseHash}`)
