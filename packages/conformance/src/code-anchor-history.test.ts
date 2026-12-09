@@ -52,7 +52,8 @@ describe('production checker history', () => {
     expect(historicalChecker(A142, '2026-12-09T08:00:00Z', worker)).toMatchObject({ status: 'LEGACY_STALE_ANCHOR', host: 'production-2', sourceSha256: SRC_DEC })
     const outside = { status: 'NOT_ESTABLISHED', reason: 'outside_documented_evidence_period' }
     expect(historicalChecker(A142, '2026-12-08T01:00:00Z', worker)).toEqual(outside) // write pause
-    expect(historicalChecker(A142, '2026-12-09T08:48:59Z', worker)).toEqual(outside) // the readback itself is the end
+    expect(historicalChecker(A142, '2026-12-09T20:00:00Z', worker)).toMatchObject({ status: 'LEGACY_STALE_ANCHOR', host: 'production-2' })
+    expect(historicalChecker(A142, '2026-12-09T20:24:25Z', worker)).toEqual(outside) // the checkout move ends the record
     expect(historicalChecker(A142, '2026-12-10T10:00:00Z', worker)).toEqual(outside) // later deploys are not assumed
     expect(historicalChecker(A142, '2030-01-01T00:00:00Z', worker)).toEqual(outside)
   })
