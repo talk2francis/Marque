@@ -17,7 +17,7 @@ anchor cannot show that, so each one counts.
 | 0x6605… | 7 Nov 11:45 to 18:00 | Yes |
 | 0x9d57… | 7 Nov 18:00 to 13 Nov 11:37 | Until 10 Nov 00:34; then 7 sources |
 | 0x0b7a…, 0x4f9c…, 0x05a9…, 0x1d44…, 0x3dd7… | 13 Nov | Yes |
-| 0xa142… | 13 Nov 22:43 to the correction release (both production hosts) | Until 16 Nov 07:50; then 14 sources on the first host, and source 0x078e… on the replacement host from 8 Dec |
+| 0xa142… | 13 Nov 22:43 to the correction release (both production hosts) | Until 16 Nov 07:50; then 14 sources on the first host, and source 0x078e… on the replacement host from 8 Dec 01:59 (recorded to 9 Dec 08:48:59) |
 
 ## What changed
 - The anchor is regenerated (`pnpm mcs:anchor`). CI now fails when it differs from the source
@@ -33,10 +33,27 @@ anchor cannot show that, so each one counts.
     (`checkerProvenance.sourceSha256`, its commits, and whether the worker start log or checkout history settled it).
   - `UNSUPPORTED` with `checkerProvenance.status: NOT_ESTABLISHED` and a reason: no single source can be named. The
     verdict is then `UNAVAILABLE`, never `FAILED`.
-  - Digest, case, task, service and re-grade mismatches still give `FAILED`, whatever the anchor.
+  - Digest, case, task and service mismatches still give `FAILED`, whatever the anchor. So does a recorded verdict that
+    does not follow from its own recorded diffs (`recorded_verdict_inconsistent`): that rule has been the same in every
+    checker revision since September 2026.
+  - Today's checker re-grades every result. A different re-grade gives `FAILED` only when today's checker is the one that
+    graded the run (`replay.disagreement: SAME_CHECKER`). Otherwise grading may have legitimately changed, so the
+    verdict is `UNAVAILABLE` with `replay.disagreement: CHECKER_DIFFERS_FROM_RECORDED_RUN`, and the historical replay
+    below, with the checker that ran, settles it. It never gives `FAILED` or a pass on today's checker alone.
 - `pnpm mcs:historical-replay <bundle.json>` re-grades a result with the established historical checker itself:
   it checks out a commit carrying that source, confirms the source hash, installs its locked dependencies and compares
   that revision's diffs with the recorded diffs.
+
+## Evidence periods
+Each production host's record covers a fixed period, and the lookup never speaks for a time outside it:
+| Host | Period (UTC) | Evidence |
+|---|---|---|
+| First host | 18 Oct 17:34:33 to 8 Dec 00:26:27 (start of the write pause) | Checkout git reflog from its first entry; PM2 log of the test worker from 16 Nov 07:38 |
+| Replacement host | 8 Dec 01:59:02 (end of the write pause) to 9 Dec 08:48:59 | Cutover record (checkout c8e302ef); stabilization check at 08:48:59 (release c8e302ef, test worker 0 restarts) |
+
+Results before, between or after these periods get `NOT_ESTABLISHED` (`outside_documented_evidence_period`). Later
+deploys are not assumed to keep the same checker, even where their source is the same; a period is extended only by
+adding a later production readback (checkout reflog and test worker starts) to the table.
 
 ## When provenance is established
 Only for results written by the production test worker (`selectionSource` `first_party_config` or `indexed_service`).

@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0xfbb0c64c88ebc580e20459e0bd4ddf56f7cfd5df51ed7249ca3228b4819f1d43",
+  "sha256": "0x46598ef340326f9229c2cda04c26585dd393cb7e5947bb4983ef6a1c8b8c51d0",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -31,7 +31,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/code-anchor-history.ts",
-      "sha256": "0x9abd74f92b560bca16cbf3175ceecc802b8806bf07388dd91eb7d35d79f247c4"
+      "sha256": "0x18b53085dc0639fae102ae18fefdc61bebe2148cc9d5f4a91de6e8e5b518709e"
     },
     {
       "path": "packages/conformance/src/criteria.ts",
@@ -55,7 +55,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/portable.ts",
-      "sha256": "0x84a55066b00f517dfab468ad202592de12a59a98134ead43073ccafd5248ce8e"
+      "sha256": "0x6df34db447b578ed336c355a554509fc7bdd7606e0eaccfb67e57abc32770fd6"
     },
     {
       "path": "packages/conformance/src/stubs.ts",

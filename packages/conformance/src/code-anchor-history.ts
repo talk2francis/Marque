@@ -13,11 +13,19 @@
  *
  * Nothing here rewrites a stored result: the recorded hash stays as recorded, and this only explains it.
  * Assumes the production checkout had no uncommitted edits to MCS source, which the record cannot prove for past dates.
+ * Each host's record covers a fixed period (from, until). A result outside every period is NOT_ESTABLISHED: the lookup
+ * never carries a host's last known state past the last evidence for it. Extending a period needs a new readback.
  */
 
 export type CheckerState = { from: string; commits: readonly string[]; source: string; anchor: string }
+/**
+ * One production host and the period its record documents. `from` and `until` bound that evidence, not the host's life:
+ * nothing before `from` or from `until` on is matched, so the record never speaks for a time it has no evidence about.
+ */
 export type ProductionHost = {
-  id: string; from: string | null; until: string | null
+  id: string; from: string; until: string
+  /** Where the facts for this period come from. */
+  evidence: string
   /** First time covered by the worker start log, or null when no log is held. */
   workerLogFrom: string | null
   workerStarts: readonly string[]
@@ -27,7 +35,9 @@ export type ProductionHost = {
 export const MCS_CHECKER_HISTORY: readonly ProductionHost[] = [
   {
     "id": "production-1",
+    "from": "2026-10-18T17:34:33Z",
     "until": "2026-12-08T00:26:27Z",
+    "evidence": "Checkout git reflog from its first entry to the write pause; PM2 log of marque-conform from 16 Nov to the write pause (read on this host after it was fenced).",
     "workerLogFrom": "2026-11-16T07:38:01Z",
     "workerStarts": [
       "2026-11-16T07:50:48Z",
@@ -539,27 +549,25 @@ export const MCS_CHECKER_HISTORY: readonly ProductionHost[] = [
         "source": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
         "anchor": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f"
       }
-    ],
-    "from": null
+    ]
   },
   {
     "id": "production-2",
     "from": "2026-12-08T01:59:02Z",
+    "until": "2026-12-09T08:48:59Z",
+    "evidence": "Cutover record: checkout c8e302ef from the end of the write pause. Stabilization check of 9 Dec 08:48:59 UTC: release c8e302ef, marque-conform 0 restarts. Later periods are added only from a later production readback.",
     "workerLogFrom": null,
     "workerStarts": [],
     "states": [
       {
         "from": "2026-12-08T01:59:02Z",
         "commits": [
-          "c8e302ef0a650fdd8c094914df1503553d0a9590",
-          "55e32e86fe0659e396328681dae8bfb90700810b",
-          "b81051bf34408da6d0b89dd416063ef8ccecbc0b"
+          "c8e302ef0a650fdd8c094914df1503553d0a9590"
         ],
         "source": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
         "anchor": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f"
       }
-    ],
-    "until": null
+    ]
   }
 ] as const
 
@@ -568,7 +576,7 @@ const WORKER_SOURCES = new Set(['first_party_config', 'indexed_service'])
 
 export type CheckerProvenance =
   | { status: 'HISTORICAL_MATCH' | 'LEGACY_STALE_ANCHOR'; host: string; commits: string[]; sourceSha256: string; basis: 'WORKER_START_LOG' | 'CHECKOUT_HISTORY' }
-  | { status: 'NOT_ESTABLISHED'; reason: 'not_written_by_production_worker' | 'outside_recorded_production_hosts' | 'several_checker_sources_possible' | 'recorded_anchor_not_in_production_history' | 'invalid_time' }
+  | { status: 'NOT_ESTABLISHED'; reason: 'not_written_by_production_worker' | 'outside_documented_evidence_period' | 'several_checker_sources_possible' | 'recorded_anchor_not_in_production_history' | 'invalid_time' }
 
 /**
  * HISTORICAL_MATCH: the recorded anchor described the code that ran. LEGACY_STALE_ANCHOR: it did not, but the code that
@@ -578,8 +586,8 @@ export function historicalChecker(recordedAnchor: string, ranAt: string, selecti
   const at = Date.parse(ranAt)
   if (!Number.isFinite(at)) return { status: 'NOT_ESTABLISHED', reason: 'invalid_time' }
   if (typeof selectionSource !== 'string' || !WORKER_SOURCES.has(selectionSource)) return { status: 'NOT_ESTABLISHED', reason: 'not_written_by_production_worker' }
-  const host = MCS_CHECKER_HISTORY.find(h => (h.from === null || Date.parse(h.from) <= at) && (h.until === null || at < Date.parse(h.until)))
-  if (!host) return { status: 'NOT_ESTABLISHED', reason: 'outside_recorded_production_hosts' }
+  const host = MCS_CHECKER_HISTORY.find(h => Date.parse(h.from) <= at && at < Date.parse(h.until))
+  if (!host) return { status: 'NOT_ESTABLISHED', reason: 'outside_documented_evidence_period' }
   const stateAt = (t: number) => [...host.states].reverse().find(s => Date.parse(s.from) <= t)
   let candidates: CheckerState[]
   let basis: 'WORKER_START_LOG' | 'CHECKOUT_HISTORY'

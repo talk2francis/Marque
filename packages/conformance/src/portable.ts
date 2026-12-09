@@ -109,14 +109,27 @@ export function verifyWarrantBundle(input: unknown, options: { now?: Date; expec
     const freshness = !Number.isFinite(at) || !Number.isFinite(now) ? 'UNKNOWN' : at > now ? 'FUTURE' : now - at > 72 * 3_600_000 ? 'EXPIRED' : 'CURRENT'
     const captured = typeof evidence?.['caseCapturedAt'] === 'string' ? Date.parse(evidence['caseCapturedAt']) : NaN
     const caseFreshness = !Number.isFinite(captured) || !Number.isFinite(at) ? 'UNKNOWN' : at < captured || at - captured > 5 * 60_000 ? 'STALE_AT_RUN' : 'FRESH_AT_RUN'
+    // The recorded verdict must follow from the recorded diffs by the harness rule (unchanged since September 2026, before
+    // any stored result). This holds for every checker revision, so a break here is an integrity failure.
+    const recordedDiffs = r.diffs.every(d => typeof d === 'object' && d !== null) ? r.diffs as Array<{ field?: unknown; pass?: unknown }> : null
+    const recordedFailing = recordedDiffs?.filter(d => !d.pass).map(d => d.field) ?? []
+    const selfConsistent = recordedDiffs !== null && (r.error === null || recordedDiffs.length === 0)
+      && r.pass === (r.error === null && recordedDiffs.length > 0 && recordedFailing.length === 0)
+      && stableHash(recordedFailing) === stableHash(r.failedFields)
+    if (!selfConsistent) return { ...unavailable('recorded_verdict_inconsistent'), state: 'FAILED' }
     const diffs = r.error ? [] : grade(r.testId as TestId, c.groundTruth as unknown as GroundTruth, r.response)
     const fields = diffs.filter(d => !d.pass).map(d => d.field)
     const replayPass = r.error === null && diffs.length > 0 && fields.length === 0
     const agrees = replayPass === r.pass && stableHash(fields) === stableHash(r.failedFields) && stableHash(diffs) === stableHash(r.diffs)
-    const state = !agrees ? 'FAILED' : r.error ? 'UNAVAILABLE' : !replayPass ? 'FAILED_TEST' : !codeAccepted || !serviceKey || caseFreshness !== 'FRESH_AT_RUN' || freshness === 'UNKNOWN' || freshness === 'FUTURE' ? 'UNAVAILABLE' : freshness === 'EXPIRED' ? 'EXPIRED' : 'PASS_FOR_RECORDED_TEST'
+    // Today's checker can only overrule the record when it is the checker that graded it. Otherwise a disagreement may be a
+    // legitimate change in grading, so the verdict is UNAVAILABLE and the historical replay (with the checker that ran)
+    // decides; it never reads FAILED and never reads PASS.
+    const sameChecker = code === 'MATCH' || (checker !== null && checker.status !== 'NOT_ESTABLISHED' && checker.sourceSha256 === MCS_CODE_ANCHOR.sha256)
+    const disagreement = agrees ? null : sameChecker ? 'SAME_CHECKER' : 'CHECKER_DIFFERS_FROM_RECORDED_RUN'
+    const state = disagreement === 'SAME_CHECKER' ? 'FAILED' : disagreement ? 'UNAVAILABLE' : r.error ? 'UNAVAILABLE' : !replayPass ? 'FAILED_TEST' : !codeAccepted || !serviceKey || caseFreshness !== 'FRESH_AT_RUN' || freshness === 'UNKNOWN' || freshness === 'FUTURE' ? 'UNAVAILABLE' : freshness === 'EXPIRED' ? 'EXPIRED' : 'PASS_FOR_RECORDED_TEST'
     return {
       version: 1, state, integrity: 'MATCH', requestDigest, responseDigest,
-      replay: { checker: 'CURRENT_SOURCE', checkerNote: code === 'MATCH' ? 'same source as the recorded run' : 'today\'s source; for the source that graded the run, see checkerProvenance and scripts/mcs-historical-replay.mts', recordedPass: r.pass, pass: replayPass, agreesWithRecord: agrees, failedFields: fields, error: r.error?.startsWith('case_stale:') ? 'CASE_STALE' : r.error ? 'PROTOCOL_UNAVAILABLE' : null },
+      replay: { checker: 'CURRENT_SOURCE', checkerNote: code === 'MATCH' ? 'same source as the recorded run' : 'today\'s source; for the source that graded the run, see checkerProvenance and scripts/mcs-historical-replay.mts', recordedPass: r.pass, pass: replayPass, agreesWithRecord: agrees, disagreement, failedFields: fields, error: r.error?.startsWith('case_stale:') ? 'CASE_STALE' : r.error ? 'PROTOCOL_UNAVAILABLE' : null },
       testCode: code, currentCodeHash: MCS_CODE_ANCHOR.sha256, recordedCodeHash: typeof recordedCode === 'string' ? recordedCode : null,
       checkerProvenance: code === 'MATCH' ? { status: 'CURRENT_SOURCE' } : checker ?? { status: 'NOT_ESTABLISHED', reason: !hasEvidence ? 'no_code_evidence' : 'different_test_or_tolerance_revision' },
       serviceKey,
