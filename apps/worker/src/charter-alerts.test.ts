@@ -16,7 +16,7 @@ describe('charter owner alerts', () => {
   it('a check newly blocks it: one message naming why', () => {
     const r = charterEvents({ '97:0xabc': [] }, [reading('blocked', [['allowance', 'The USDT allowance you gave it is below its smallest repayment.']])])
     expect(r.events).toHaveLength(1)
-    expect(r.events[0]!.text).toContain('cannot act right now. The USDT allowance')
+    expect(r.events[0]!.text).toContain('cannot act until this is fixed. The USDT allowance')
     expect(r.state['97:0xabc']).toEqual(['allowance'])
   })
   it('still blocked for the same reason: silent; a second reason: one more message', () => {
@@ -26,12 +26,17 @@ describe('charter owner alerts', () => {
   })
   it('cleared: one recovery message', () => {
     const r = charterEvents({ '97:0xabc': ['market'] }, [reading('yes', [])])
-    expect(r.events[0]!.text).toContain('can act again')
+    expect(r.events[0]!.text).toContain('no longer find a problem')
+    expect(r.events[0]!.text).toContain('does not promise')
     expect(r.state['97:0xabc']).toEqual([])
   })
   it('an unreadable chain keeps the state and sends nothing', () => {
     expect(charterEvents({ '97:0xabc': ['market'] }, [reading('unknown', [])])).toEqual({ events: [], state: { '97:0xabc': ['market'] } })
     expect(charterEvents({}, [reading('unknown', [])])).toEqual({ events: [], state: {} })
+  })
+  it('settings that cannot be read never count as recovery', () => {
+    const r = reading('unknown', []); r.readiness.checks = [{ id: 'term', status: 'unknown', detail: 'Its settings could not be read, so nothing was checked.' }]
+    expect(charterEvents({ '97:0xabc': ['allowance'] }, [r])).toEqual({ events: [], state: { '97:0xabc': ['allowance'] } })
   })
   it('an ended charter drops out silently', () => {
     expect(charterEvents({ '97:0xabc': ['allowance'] }, [])).toEqual({ events: [], state: {} })

@@ -170,7 +170,7 @@ export function startQuestBot(log: Log, stopping: () => boolean): { stop: () => 
 
 interface State { delivered: string[]; distinct: number; hireStatus: string; build: Record<string, { observed: number; independent: number }>; charters?: CharterAlertState }
 const EMPTY_STATE: State = { delivered: [], distinct: 0, hireStatus: '', build: {} }
-const CHARTER_LINE = 'If this wallet owns Charters, you also get a message when one cannot act (funds, allowance, price data, a paused market or liquidity) and when it can again.'
+const CHARTER_LINE = 'If this wallet owns Charters, you also get a message when a readiness check finds a problem (funds, allowance, price data, a paused market or liquidity) and when the checks clear. The checks are not a full simulation, so a clear result is not a promise.'
 
 export function stateOf(q: Awaited<ReturnType<typeof questFor>>): State {
   return {

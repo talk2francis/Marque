@@ -55,7 +55,7 @@ export async function readOwnerCharters(owner: string, base: string): Promise<Ch
 
 /**
  * The messages for one wallet and its next alert state. A Charter is reported when a check newly blocks it, and once
- * when nothing blocks it any more. A reading with nothing blocked but something unread keeps the previous state.
+ * when every check reads clear again (canAct 'yes' only: an unread check never counts as recovery). A reading with nothing blocked but something unread keeps the previous state.
  * Charters that ended or expired leave the state without a message (their own page says so).
  */
 export function charterEvents(prev: CharterAlertState, readings: CharterReading[]): { events: Array<{ key: string; text: string }>; state: CharterAlertState } {
@@ -69,9 +69,9 @@ export function charterEvents(prev: CharterAlertState, readings: CharterReading[
     const added = now.filter((id) => !before.includes(id))
     if (added.length) {
       const why = r.readiness.checks.filter((c) => added.includes(c.id)).map((c) => c.detail).join(' ')
-      events.push({ key: `charter:${r.key}:blocked:${now.join(',')}`, text: `Your ${r.label} cannot act right now. ${why}\n${r.url}` })
+      events.push({ key: `charter:${r.key}:blocked:${now.join(',')}`, text: `A readiness check found a problem with your ${r.label}: it cannot act until this is fixed. ${why}\n${r.url}` })
     } else if (before.length && !now.length) {
-      events.push({ key: `charter:${r.key}:clear`, text: `Your ${r.label} can act again: nothing on chain blocks it now.\n${r.url}` })
+      events.push({ key: `charter:${r.key}:clear`, text: `The readiness checks on your ${r.label} no longer find a problem (funds, allowance, price data, market pause, liquidity). They are not a full simulation, so this does not promise it will act.\n${r.url}` })
     }
   }
   return { events, state }

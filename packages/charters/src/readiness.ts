@@ -6,7 +6,8 @@ import { V2, type CharterKind } from './v2.js'
  * "Can it act right now?" (DD 02.2): read-only checks of what would stop a Charter from executing when its rule
  * next fires, for the owner. Funding, allowance, price data, market pause and liquidity, per kind, each read live
  * from BNB Chain at one block. This never decides an action (the contract does) and never sends anything. A check
- * that could not be read says `unknown`, never `ok`.
+ * that could not be read says `unknown`, never `ok`. A missing or malformed setting or chain reply is also `unknown`.
+ * `yes` means none of these checks found a problem; it is not a simulation of the action and promises nothing.
  */
 export type CheckId = 'term' | 'funding' | 'allowance' | 'price' | 'market' | 'liquidity' | 'position'
 export type CheckStatus = 'ok' | 'blocked' | 'unknown' | 'not_applicable'
@@ -58,8 +59,17 @@ const poolAbi = parseAbi([
 ])
 const npmAbi = parseAbi(['function ownerOf(uint256 tokenId) view returns (address)'])
 
-const big = (v: unknown): bigint => { try { return BigInt(String(v ?? '0')) } catch { return 0n } }
-const num = (v: unknown): number => Number(String(v ?? '0'))
+/** A required whole-number setting: a bigint, a safe integer or a decimal string; anything else is null. */
+export function setting(v: unknown): bigint | null {
+  if (typeof v === 'bigint') return v
+  if (typeof v === 'number' && Number.isSafeInteger(v)) return BigInt(v)
+  if (typeof v === 'string' && /^-?[0-9]{1,78}$/.test(v)) return BigInt(v)
+  return null
+}
+const isBig = (v: unknown): v is bigint => typeof v === 'bigint'
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+const isAddr = (v: unknown): v is Address => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v)
+const SETTINGS_UNKNOWN = 'Its settings could not be read, so nothing was checked.'
 
 /** The pool's arithmetic-mean tick over `window` seconds, rounded toward negative infinity (PoolOracle.twapTick). */
 export function twapTickOf(cumAgo: bigint, cumNow: bigint, window: number): number {
@@ -92,9 +102,18 @@ export async function readiness(client: PublicClient, x: ReadinessInput, now = n
   }
   checks.push({ id: 'term', status: 'ok', detail: 'Live and within its end date.' })
   const read: Read = async (f) => { try { return await f() } catch { return null } }
-  const rc = <T>(address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) =>
-    read(() => client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never, blockNumber }) as Promise<T>)
-  const erc20 = (token: Address, fn: 'balanceOf' | 'allowance', args: readonly Address[]) => rc<bigint>(token, erc20Abi, fn, args)
+  const raw = (address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) =>
+    read(() => client.readContract({ address, abi: abi as never, functionName: functionName as never, args: args as never, blockNumber }) as Promise<unknown>)
+  const typed = <T>(ok: (v: unknown) => v is T) => async (address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) => {
+    const v = await raw(address, abi, functionName, args)
+    return ok(v) ? v : null
+  }
+  const rBig = typed(isBig)
+  const rBool = typed(isBool)
+  const rAddr = typed(isAddr)
+  const erc20 = (token: Address, fn: 'balanceOf' | 'allowance', args: readonly Address[]) => rBig(token, erc20Abi, fn, args)
+  const settingsUnknown = (): Readiness =>
+    ({ canAct: 'unknown', checks: [{ id: 'term', status: 'unknown', detail: SETTINGS_UNKNOWN }], blockNumber: blockNumber.toString(), readAt })
 
   if (x.kind === 'loan' || x.kind === 'yield') {
     const vToken = String(x.kind === 'loan' ? x.p['vDebt'] : x.p['vToken']) as Address
@@ -104,22 +123,27 @@ export async function readiness(client: PublicClient, x: ReadinessInput, now = n
       checks.push({ id: 'market', status: 'unknown', detail: 'The Venus market is not on the reviewed list.' })
       return { canAct: summarizeChecks(checks), checks, blockNumber: blockNumber.toString(), readAt }
     }
-    const oracle = await rc<Address>(comptroller, comptrollerAbi, 'oracle')
-    const price = oracle ? await rc<bigint>(oracle, oracleAbi, 'getUnderlyingPrice', [vToken]) : null
+    const minHealthAfter = x.kind === 'yield' ? setting(x.p['minHealthAfter']) : 0n
+    if (minHealthAfter === null) return settingsUnknown()
     // A repayment reads health, so it needs every price; a Yield Sweep reads health only in collateral mode.
-    const needsPrice = x.kind === 'loan' || big(x.p['minHealthAfter']) > 0n
+    const needsPrice = x.kind === 'loan' || minHealthAfter > 0n
+    const oracle = needsPrice ? await rAddr(comptroller, comptrollerAbi, 'oracle') : null
+    const price = oracle ? await rBig(oracle, oracleAbi, 'getUnderlyingPrice', [vToken]) : null
     checks.push(!needsPrice ? { id: 'price', status: 'not_applicable', detail: 'Supplying and withdrawing use no price unless this market is your collateral.' }
       : price === null ? { id: 'price', status: 'unknown', detail: 'Venus price could not be read.' }
       : price === 0n ? { id: 'price', status: 'blocked', detail: `Venus has no price for ${market.symbol}. Venus refuses the action until it does.` }
       : { id: 'price', status: 'ok', detail: `Venus prices ${market.symbol}.` })
 
     if (x.kind === 'loan') {
-      const minRepay = big(x.p['minRepay'])
-      const left = big(x.p['budget']) - big(x.spent)
+      const minRepay = setting(x.p['minRepay'])
+      const budget = setting(x.p['budget'])
+      const spent = setting(x.spent)
+      if (minRepay === null || budget === null || spent === null) return settingsUnknown()
+      const left = budget - spent
       const need = minRepay > 0n ? minRepay : 1n
       const [bal, allow, paused] = await Promise.all([
         erc20(market.token, 'balanceOf', [x.owner]), erc20(market.token, 'allowance', [x.owner, x.address]),
-        rc<boolean>(comptroller, comptrollerAbi, 'actionPaused', [vToken, REPAY]),
+        rBool(comptroller, comptrollerAbi, 'actionPaused', [vToken, REPAY]),
       ])
       checks.push(left < need ? { id: 'funding', status: 'blocked', detail: `Its budget is used up (${left} left, smallest repayment ${need}).` }
         : bal === null ? { id: 'funding', status: 'unknown', detail: 'Wallet balance could not be read.' }
@@ -133,12 +157,13 @@ export async function readiness(client: PublicClient, x: ReadinessInput, now = n
         : { id: 'market', status: 'ok', detail: `Venus accepts repayments in ${market.symbol}.` })
       checks.push({ id: 'liquidity', status: 'not_applicable', detail: 'A repayment needs no market liquidity.' })
     } else {
-      const minAction = big(x.p['minAction'])
+      const minAction = setting(x.p['minAction'])
+      if (minAction === null) return settingsUnknown()
       const [allowU, allowV, mintPaused, redeemPaused, cash, cap, supply, rate] = await Promise.all([
         erc20(market.token, 'allowance', [x.owner, x.address]), erc20(vToken, 'allowance', [x.owner, x.address]),
-        rc<boolean>(comptroller, comptrollerAbi, 'actionPaused', [vToken, MINT]), rc<boolean>(comptroller, comptrollerAbi, 'actionPaused', [vToken, REDEEM]),
-        rc<bigint>(vToken, vTokenAbi, 'getCash'), rc<bigint>(comptroller, comptrollerAbi, 'supplyCaps', [vToken]),
-        rc<bigint>(vToken, vTokenAbi, 'totalSupply'), rc<bigint>(vToken, vTokenAbi, 'exchangeRateStored'),
+        rBool(comptroller, comptrollerAbi, 'actionPaused', [vToken, MINT]), rBool(comptroller, comptrollerAbi, 'actionPaused', [vToken, REDEEM]),
+        rBig(vToken, vTokenAbi, 'getCash'), rBig(comptroller, comptrollerAbi, 'supplyCaps', [vToken]),
+        rBig(vToken, vTokenAbi, 'totalSupply'), rBig(vToken, vTokenAbi, 'exchangeRateStored'),
       ])
       checks.push({ id: 'funding', status: 'not_applicable', detail: 'It moves only what is above or below your band.' })
       const allowDetail: string[] = []
@@ -149,7 +174,7 @@ export async function readiness(client: PublicClient, x: ReadinessInput, now = n
         : { id: 'allowance', status: 'ok', detail: `It may supply ${market.symbol} and withdraw v${market.symbol}.` })
       const pausedWhat = [mintPaused ? 'supply' : null, redeemPaused ? 'withdrawals' : null].filter(Boolean)
       const capFull = cap !== null && supply !== null && rate !== null && (cap === 0n || supply * rate / 10n ** 18n >= cap)
-      checks.push(mintPaused === null || redeemPaused === null ? { id: 'market', status: 'unknown', detail: 'Venus pause state could not be read.' }
+      checks.push(mintPaused === null || redeemPaused === null || cap === null || supply === null || rate === null ? { id: 'market', status: 'unknown', detail: 'Venus pause state or supply cap could not be read.' }
         : pausedWhat.length ? { id: 'market', status: 'blocked', detail: `Venus has paused ${pausedWhat.join(' and ')} in ${market.symbol}.` }
         : capFull ? { id: 'market', status: 'blocked', detail: `The Venus ${market.symbol} market is at its supply cap, so it cannot supply.` }
         : { id: 'market', status: 'ok', detail: `Venus accepts supply and withdrawals in ${market.symbol}.` })
@@ -158,19 +183,25 @@ export async function readiness(client: PublicClient, x: ReadinessInput, now = n
         : { id: 'liquidity', status: 'ok', detail: `Venus has free ${market.symbol} for a withdrawal.` })
     }
   } else {
-    const pool = String(x.p['pool']) as Address
-    const window = num(x.p['twapWindow'])
-    const maxDev = num(x.p['maxDeviation'])
+    const pool = x.p['pool']
+    const windowS = setting(x.p['twapWindow'])
+    const maxDevS = setting(x.p['maxDeviation'])
+    if (!isAddr(pool) || windowS === null || windowS <= 0n || windowS > 0xffffffffn || maxDevS === null || maxDevS < 0n) return settingsUnknown()
+    const window = Number(windowS)
+    const maxDev = Number(maxDevS)
     const [slot0, obs, liq] = await Promise.all([
-      rc<readonly [bigint, number, number, number, number, number, boolean]>(pool, poolAbi, 'slot0'),
-      window > 0 ? rc<readonly [readonly bigint[], readonly bigint[]]>(pool, poolAbi, 'observe', [[window, 0]]) : Promise.resolve(null),
-      rc<bigint>(pool, poolAbi, 'liquidity'),
+      raw(pool, poolAbi, 'slot0'),
+      raw(pool, poolAbi, 'observe', [[window, 0]]),
+      rBig(pool, poolAbi, 'liquidity'),
     ])
-    if (!slot0) checks.push({ id: 'price', status: 'unknown', detail: 'The pool could not be read.' })
-    else if (!obs) checks.push({ id: 'price', status: 'blocked', detail: 'The pool has not recorded enough price history for its time-weighted price. It cannot act until it has.' })
+    const spot = Array.isArray(slot0) && Number.isSafeInteger(slot0[1]) ? (slot0[1] as number) : null
+    const cum = Array.isArray(obs) && Array.isArray(obs[0]) && isBig(obs[0][0]) && isBig(obs[0][1]) ? [obs[0][0], obs[0][1]] as const : null
+    if (spot === null) checks.push({ id: 'price', status: 'unknown', detail: 'The pool could not be read.' })
+    else if (obs === null) checks.push({ id: 'price', status: 'blocked', detail: 'The pool has not recorded enough price history for its time-weighted price. It cannot act until it has.' })
+    else if (cum === null) checks.push({ id: 'price', status: 'unknown', detail: 'The pool price history could not be read.' })
     else {
-      const twap = twapTickOf(obs[0][0]!, obs[0][1]!, window)
-      const dev = Math.abs(slot0[1] - twap)
+      const twap = twapTickOf(cum[0], cum[1], window)
+      const dev = Math.abs(spot - twap)
       checks.push(dev > maxDev ? { id: 'price', status: 'blocked', detail: `The pool price moved ${dev} ticks from its ${window}-second average (limit ${maxDev}). It waits for the price to settle.` }
         : { id: 'price', status: 'ok', detail: `Pool price within ${maxDev} ticks of its ${window}-second average.` })
     }
@@ -180,10 +211,11 @@ export async function readiness(client: PublicClient, x: ReadinessInput, now = n
       : { id: 'liquidity', status: 'ok', detail: 'The pool has liquidity at the current price.' })
     if (x.kind === 'grid') {
       const quote = x.quote ?? null
-      const order = big(x.p['orderQuote'])
-      const minFill = BigInt(num(x.p['minFillBps']) || 10_000)
+      const order = setting(x.p['orderQuote'])
+      const minFill = setting(x.p['minFillBps'])
+      if (!isAddr(quote) || order === null || order <= 0n || minFill === null || minFill <= 0n || minFill > 10_000n) return settingsUnknown()
       const need = (order * minFill + 9_999n) / 10_000n
-      const [bal, allow] = quote ? await Promise.all([erc20(quote, 'balanceOf', [x.owner]), erc20(quote, 'allowance', [x.owner, x.address])]) : [null, null]
+      const [bal, allow] = await Promise.all([erc20(quote, 'balanceOf', [x.owner]), erc20(quote, 'allowance', [x.owner, x.address])])
       checks.push(bal === null ? { id: 'funding', status: 'unknown', detail: 'Wallet balance could not be read.' }
         : bal < need ? { id: 'funding', status: 'blocked', detail: 'Your wallet holds less than one buy order needs.' }
         : { id: 'funding', status: 'ok', detail: 'Your wallet holds enough for its next buy.' })
@@ -191,8 +223,10 @@ export async function readiness(client: PublicClient, x: ReadinessInput, now = n
         : allow < need ? { id: 'allowance', status: 'blocked', detail: 'The allowance you gave it is below one buy order.' }
         : { id: 'allowance', status: 'ok', detail: 'It may draw its next buy from your wallet.' })
     } else {
-      const holder = x.positionId ? await rc<Address>(V2[x.chainId].npm, npmAbi, 'ownerOf', [BigInt(x.positionId)]) : null
-      checks.push(typeof holder !== 'string' ? { id: 'position', status: 'unknown', detail: 'Position owner could not be read.' }
+      const positionId = setting(x.positionId)
+      if (positionId === null || positionId < 0n) return settingsUnknown()
+      const holder = await rAddr(V2[x.chainId].npm, npmAbi, 'ownerOf', [positionId])
+      checks.push(holder === null ? { id: 'position', status: 'unknown', detail: 'Position owner could not be read.' }
         : holder.toLowerCase() !== x.address.toLowerCase() ? { id: 'position', status: 'blocked', detail: 'It no longer holds the position, so it cannot move it.' }
         : { id: 'position', status: 'ok', detail: 'It holds your position.' })
     }

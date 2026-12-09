@@ -159,6 +159,40 @@ describe('readiness: malformed replies', () => {
   })
 })
 
+describe('readiness: a missing or unreadable input is never a yes', () => {
+  const rangeIn: ReadinessInput = { ...gridIn, kind: 'range', quote: null, positionId: '7', p: { pool: POOL, twapWindow: '300', maxDeviation: '20' } }
+  const cases: Array<[string, ReadinessInput, () => PublicClient, (x: ReadinessInput) => ReadinessInput[]]> = [
+    ['loan', loan, () => loanChain(), (x) => [{ ...x, spent: null }, { ...x, spent: 'abc' }]],
+    ['yield', yieldIn, () => yieldChain(), () => []],
+    ['grid', gridIn, () => poolChain(0, 0), (x) => [{ ...x, quote: null }, { ...x, p: { ...x.p, minFillBps: '0' } }, { ...x, p: { ...x.p, orderQuote: '0' } }]],
+    ['range', rangeIn, () => poolChain(5, 5, { [key(V2[56].npm, 'ownerOf')]: CHARTER }), (x) => [{ ...x, positionId: null }, { ...x, positionId: 'seven' }]],
+  ]
+  for (const [kind, input, client, extra] of cases) {
+    it(`${kind}: the complete input reads yes`, async () => { expect((await readiness(client(), input)).canAct).toBe('yes') })
+    it(`${kind}: dropping or garbling any one setting reads unknown, with one check`, async () => {
+      const variants = [
+        ...Object.keys(input.p).flatMap((k) => { const { [k]: _, ...rest } = input.p; return [{ ...input, p: rest }, { ...input, p: { ...input.p, [k]: 'NaN' } }] }),
+        ...extra(input),
+      ]
+      for (const v of variants) {
+        const r = await readiness(client(), v)
+        expect(r.canAct, JSON.stringify(v.p)).not.toBe('yes')
+        if (r.checks[0]!.id === 'term' && r.checks[0]!.status === 'unknown') expect(r.checks).toHaveLength(1)
+      }
+    })
+    it(`${kind}: a wrong-shaped reply to any read is never a yes`, async () => {
+      const base = client()
+      const seen = new Set<string>()
+      await readiness({ ...base, readContract: async (q: { address: string; functionName: string }) => { seen.add(`${q.address.toLowerCase()}:${q.functionName}`); return base.readContract(q as never) } } as unknown as PublicClient, input)
+      expect(seen.size).toBeGreaterThan(0)
+      for (const target of seen) for (const bad of ['1', undefined, [], { x: 1 }]) {
+        const c = { ...base, readContract: async (q: { address: string; functionName: string }) => `${q.address.toLowerCase()}:${q.functionName}` === target ? bad : base.readContract(q as never) } as unknown as PublicClient
+        expect((await readiness(c, input)).canAct, `${target} -> ${JSON.stringify(bad)}`).not.toBe('yes')
+      }
+    })
+  }
+})
+
 describe('helpers', () => {
   it('twap rounds toward negative infinity like PoolOracle', () => {
     expect(twapTickOf(0n, 3000n, 300)).toBe(10)

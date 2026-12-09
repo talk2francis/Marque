@@ -32,7 +32,7 @@ const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC' : 'time not yet read')
 const ago = (iso: string, now: number) => { const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000)); return s < 60 ? `${s} seconds ago` : s < 3600 ? `${Math.round(s / 60)} minutes ago` : `${Math.round(s / 3600)} hours ago` }
 const B = (v: unknown) => BigInt(String(v ?? '0'))
-const CHECK_LABEL: Record<string, string> = { funding: 'Funds.', allowance: 'Allowance.', price: 'Price data.', market: 'Market.', liquidity: 'Liquidity.', position: 'Position.' }
+const CHECK_LABEL: Record<string, string> = { term: 'Settings.', funding: 'Funds.', allowance: 'Allowance.', price: 'Price data.', market: 'Market.', liquidity: 'Liquidity.', position: 'Position.' }
 const health = (v: unknown) => { const x = Number((B(v) * 10_000n) / WAD) / 10_000; return x > 100 ? 'over 100' : x.toFixed(2) }
 
 export function CharterV2View({ initial, teamOwner }: { initial: V2Detail; teamOwner: boolean }) {
@@ -227,15 +227,16 @@ export function CharterV2View({ initial, teamOwner }: { initial: V2Detail; teamO
           </section>
           {!ended && !expired && d.readiness ? (
             <section className={styles.card} aria-labelledby="can-h">
-              <h2 id="can-h" className={styles.h3}>Can it act right now?</h2>
-              <p className={styles.fine} role="status">{d.readiness.canAct === 'yes' ? 'Yes. Nothing on chain would stop it when its rule next fires.' : d.readiness.canAct === 'blocked' ? 'Not right now. When its rule fires, this would stop it:' : 'Part of this could not be read just now. It is read again shortly.'}</p>
+              <h2 id="can-h" className={styles.h3}>Readiness checks</h2>
+              <p className={styles.fine} role="status">{d.readiness.canAct === 'yes' ? 'No problem found in the checks below.' : d.readiness.canAct === 'blocked' ? 'A check found a problem. Until it is fixed, this Charter cannot act when its rule fires:' : 'Some checks could not be read, so there is no clear result. They are read again shortly.'}</p>
               <ul className={styles.checks}>
-                {d.readiness.checks.filter((x) => x.id !== 'term' && x.status !== 'not_applicable').map((x) => (
+                {d.readiness.checks.filter((x) => !(x.id === 'term' && x.status === 'ok') && x.status !== 'not_applicable').map((x) => (
                   <li key={x.id} data-ok={x.status === 'ok' ? 'true' : 'false'}>{x.status === 'ok' ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}<span><b>{CHECK_LABEL[x.id] ?? x.id}</b> {x.detail}</span></li>
                 ))}
               </ul>
               <p className={styles.fine}>
                 {d.readiness.blockNumber ? `Read from chain at block ${Number(d.readiness.blockNumber).toLocaleString('en-US')}. ` : ''}
+                These checks cover funds, allowance, price data, market pauses and liquidity. They are not a full simulation of the action, so they cannot promise it will act.{' '}
                 {isOwner ? <>Get a message when this changes: <a href={`https://t.me/${TELEGRAM_BOT}?start=${c.owner}`} target="_blank" rel="noreferrer">follow your wallet on Telegram</a>. Send /stop there to stop.</> : null}
               </p>
             </section>
