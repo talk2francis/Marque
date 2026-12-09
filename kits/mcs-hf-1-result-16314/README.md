@@ -30,17 +30,22 @@ from the environment and never printed. Any BSC archive node works; a pruned pub
 | verdict as of the record | With this checker, the stored answer re-grades to a pass on every asserted field, the record is internally consistent (case, task, digests), the run used the exact recorded service, and the case was fresh at run time | That the answer bytes came over the wire from the agent (they are committed by digest only) |
 | verdict today | The record is older than 72 hours, so it no longer counts as a current pass | Anything about the agent today |
 | test version and tolerance revision | MCS 1.0.0, tolerance revision 1, as recorded | |
-| checker source in this checkout | The hash of the MCS source you are running | See the note below |
+| checker source in this checkout | The MCS source you are running hashes to its published anchor | |
+| checker that graded the run | Production history names the source that graded it (c1d9078, `0x078e…`) | See the note below |
 | chain replay (archive endpoint) | Reading Venus at block 137,201,787 again rebuilds the same ground truth (same digest) and the identical task text the agent received | |
 | public commitment (`--public`) | Marque's public endpoint for result 16314 commits to the same request, answer, case and service digests | Independence: Marque runs the test and publishes the record |
 
 ## Note on the recorded test-code hash
-The run recorded test-code hash `0xa142…de3f`. That value is a constant generated on 13 November from the MCS source
-of that day. Ten of the source files it covers changed between 16 and 30 November, and the constant was not
-regenerated, so it does not describe the code that graded this result. The kit therefore reports two separate values:
-the recorded constant, and `checkerSourceSha256` (`0x078e…0503`), the hash of the actual MCS source in this checkout.
-The MCS source is byte-identical between the production checkout on 3 December (c1d9078) and this kit's commit, and
-the re-grade reproduces the recorded verdict and every recorded diff.
+The run recorded test-code hash `0xa142…de3f`, an anchor constant generated on 13 November. MCS source it covers changed
+from 16 November without the constant being regenerated, so the value does not describe the code that graded this
+result (see `docs/operations/MCS_CODE_ANCHOR_CORRECTION_2026-12-09.md`). The anchor is now regenerated and checked in
+CI. The verifier names the checker that graded this run from the production record: the test worker started at
+09:32 UTC on 2 December at c1d9078, MCS source `0x078e…0503` (`testCode: LEGACY_STALE_ANCHOR`). To re-grade with that
+exact checker:
+```bash
+pnpm mcs:historical-replay kits/mcs-hf-1-result-16314/bundle.json   # needs a full clone
+```
+It gives the recorded diffs exactly.
 
 ## Privacy
 Everything in the bundle is public: the borrower address is read from chain, the answer is Marque's own agent's, the

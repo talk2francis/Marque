@@ -12,7 +12,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { verifyWarrantBundle, hfGroundTruth, hfPrompt, stableHash, MCS_VERSION, MCS_TOLERANCE_REVISION } from '@marque/conformance'
+import { verifyWarrantBundle, hfGroundTruth, hfPrompt, stableHash, MCS_VERSION, MCS_TOLERANCE_REVISION, MCS_CODE_ANCHOR } from '@marque/conformance'
 import { archiveClient } from '@marque/chain'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -22,7 +22,7 @@ const bundle = JSON.parse(raw.toString('utf8'))
 const expected = JSON.parse(readFileSync(path.join(here, 'expected.json'), 'utf8'))
 const checks: Array<{ check: string; ok: boolean; detail: string }> = []
 const add = (check: string, ok: boolean, detail: string) => checks.push({ check, ok, detail })
-type Report = { state?: string; integrity?: string; serviceKey?: string | null; binding?: string; replay?: { agreesWithRecord?: boolean; pass?: boolean } }
+type Report = { state?: string; testCode?: string; checkerProvenance?: { status?: string; sourceSha256?: string; commits?: string[] }; integrity?: string; serviceKey?: string | null; binding?: string; replay?: { agreesWithRecord?: boolean; pass?: boolean } }
 const sha = (b: Buffer | string) => `0x${createHash('sha256').update(b).digest('hex')}`
 
 // 1. The file is the one this kit ships.
@@ -51,7 +51,11 @@ const scan = (dir: string) => {
 for (const pkg of ['conformance', 'positions', 'chain', 'probe', 'db']) scan(`packages/${pkg}/src`)
 files.push('pnpm-lock.yaml')
 const sourceHash = sha(JSON.stringify(files.sort().map((name) => ({ path: name, sha256: sha(readFileSync(path.join(root, name))) }))))
-add('checker source in this checkout', sourceHash === expected.checkerSourceSha256, sourceHash)
+add('checker source in this checkout matches its published anchor', sourceHash === MCS_CODE_ANCHOR.sha256, sourceHash)
+// The run recorded a stale anchor constant; production history names the source that graded it (code-anchor-history.ts).
+const prov = asOfRecord.checkerProvenance
+add('checker that graded the run', asOfRecord.testCode === expected.testCodeStatus && prov?.sourceSha256 === expected.checkerSourceAtRecord && (prov?.commits ?? []).includes(expected.checkerCommitAtRecord),
+  `${asOfRecord.testCode}: source ${prov?.sourceSha256} at ${expected.checkerCommitAtRecord.slice(0, 7)}`)
 
 // 4. Optional: re-read the chain at the case block and rebuild the ground truth and the task text.
 const tc = bundle.payload.testCase
@@ -81,7 +85,7 @@ const ok = checks.every((c) => c.ok)
 console.log(JSON.stringify({
   kit: 'marque MCS-HF-1 result 16314', ok,
   recordedTestCodeHash: bundle.payload.result.request?.evidence?.testCodeHash,
-  note: 'recordedTestCodeHash is the anchor constant the run reported; checkerSource is the hash of the code in this checkout. See README.md.',
+  note: 'recordedTestCodeHash is the anchor constant the run reported, which was stale; the checker that graded the run is named by production history. For a re-grade with that exact checker: pnpm mcs:historical-replay kits/mcs-hf-1-result-16314/bundle.json. See README.md.',
   checks,
 }, null, 2))
 process.exit(ok ? 0 : 1)

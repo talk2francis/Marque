@@ -13,9 +13,11 @@
   "caseHash": "0x2e8d769ceed5d891aa5b8f19e9e26133c73e0a6d3b7983e3af2267422bf9ca13",
   "serviceKey": "0x96ff7c3239552546d51153f974ba8391c0df803dee1d5769dd5b2524f216e3a8",
   "recordedTestCodeHash": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f",
-  "checkerSourceSha256": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
   "testVersion": "1.0.0",
   "toleranceRevision": 1,
   "stateAsOfRecord": "PASS_FOR_RECORDED_TEST",
-  "stateToday": "EXPIRED"
+  "stateToday": "EXPIRED",
+  "testCodeStatus": "LEGACY_STALE_ANCHOR",
+  "checkerSourceAtRecord": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
+  "checkerCommitAtRecord": "c1d9078717896d0d661332443fada51557740b3f"
 }
