@@ -554,8 +554,8 @@ export const MCS_CHECKER_HISTORY: readonly ProductionHost[] = [
   {
     "id": "production-2",
     "from": "2026-12-08T01:59:02Z",
-    "until": "2026-12-09T08:48:59Z",
-    "evidence": "Cutover record: checkout c8e302ef from the end of the write pause. Stabilization check of 9 Dec 08:48:59 UTC: release c8e302ef, marque-conform 0 restarts. Later periods are added only from a later production readback.",
+    "until": "2026-12-09T20:24:25Z",
+    "evidence": "Production readback of 9 Dec (paste 35): checkout reflog (c8e302ef from 7 Dec 07:50:08 UTC until it moved to 55e32e86 at 9 Dec 20:24:25 UTC) and PM2 log (marque-conform started once, 8 Dec 01:43:41 UTC, before the write pause ended). Stabilization check of 9 Dec 08:48:59 UTC: 0 restarts. The period ends at the checkout move; later periods are added only from a later readback.",
     "workerLogFrom": null,
     "workerStarts": [],
     "states": [

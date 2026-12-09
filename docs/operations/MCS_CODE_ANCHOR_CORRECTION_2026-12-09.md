@@ -17,7 +17,7 @@ anchor cannot show that, so each one counts.
 | 0x6605… | 7 Nov 11:45 to 18:00 | Yes |
 | 0x9d57… | 7 Nov 18:00 to 13 Nov 11:37 | Until 10 Nov 00:34; then 7 sources |
 | 0x0b7a…, 0x4f9c…, 0x05a9…, 0x1d44…, 0x3dd7… | 13 Nov | Yes |
-| 0xa142… | 13 Nov 22:43 to the correction release (both production hosts) | Until 16 Nov 07:50; then 14 sources on the first host, and source 0x078e… on the replacement host from 8 Dec 01:59 (recorded to 9 Dec 08:48:59) |
+| 0xa142… | 13 Nov 22:43 to the correction release (both production hosts) | Until 16 Nov 07:50; then 14 sources on the first host, and source 0x078e… on the replacement host from 8 Dec 01:59 (recorded to 9 Dec 20:24:25) |
 
 ## What changed
 - The anchor is regenerated (`pnpm mcs:anchor`). CI now fails when it differs from the source
@@ -49,7 +49,7 @@ Each production host's record covers a fixed period, and the lookup never speaks
 | Host | Period (UTC) | Evidence |
 |---|---|---|
 | First host | 18 Oct 17:34:33 to 8 Dec 00:26:27 (start of the write pause) | Checkout git reflog from its first entry; PM2 log of the test worker from 16 Nov 07:38 |
-| Replacement host | 8 Dec 01:59:02 (end of the write pause) to 9 Dec 08:48:59 | Cutover record (checkout c8e302ef); stabilization check at 08:48:59 (release c8e302ef, test worker 0 restarts) |
+| Replacement host | 8 Dec 01:59:02 (end of the write pause) to 9 Dec 20:24:25 (the checkout moved to 55e32e86) | Production readback of 9 Dec: checkout reflog and PM2 log (test worker started once, 8 Dec 01:43:41, at c8e302ef) |
 
 Results before, between or after these periods get `NOT_ESTABLISHED` (`outside_documented_evidence_period`). Later
 deploys are not assumed to keep the same checker, even where their source is the same; a period is extended only by
