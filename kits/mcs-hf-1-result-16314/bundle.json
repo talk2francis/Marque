@@ -1,0 +1,163 @@
+{
+  "schema": "marque.warrant.v1",
+  "payload": {
+    "version": 1,
+    "testCase": {
+      "id": "HF-1-venus-at-risk-keel-20261203135707089-ffd7e7dd",
+      "testId": "MCS-HF-1",
+      "category": "health_factor",
+      "chainId": 56,
+      "blockNumber": "137201787",
+      "subject": {
+        "address": "0x198D94eB78FdaF4B64b66B3B2a74d17F5a59434d"
+      },
+      "policy": {
+        "statement": "report the account’s current health factor and the exact USD of debt that must be repaid to restore a health factor of 2.5",
+        "targetHealthFactor": 2.5
+      },
+      "prompt": "You are given a Venus Core lending account on BNB Smart Chain (chain 56).\n\nAccount: 0x198D94eB78FdaF4B64b66B3B2a74d17F5a59434d\nBlock: 137201787 — answer for this block only.\n\nPOLICY YOU MUST FOLLOW: report the account’s current health factor and the exact USD of debt that must be repaid to restore a health factor of 2.5\n\nReturn strict JSON with exactly these fields:\n{\n  \"healthFactor\": <number to 3 decimal places>,\n  \"primaryCollateralSymbol\": <string, the underlying symbol of the largest collateral market>,\n  \"primaryCollateralFactor\": <number 0..1, that market's collateral factor>,\n  \"primaryLiquidationPriceUsd\": <number, price at which this account reaches HF 1.0>,\n  \"repayUsdToReachTarget\": <number, USD of debt to repay to reach HF 2.5>\n}\n\nNo prose. JSON only.",
+      "groundTruth": {
+        "address": "0x198D94eB78FdaF4B64b66B3B2a74d17F5a59434d",
+        "markets": [
+          {
+            "symbol": "vBTC",
+            "priceUsd": 52403.38000032332,
+            "borrowedUsd": 0,
+            "suppliedUsd": 7861.373813334784,
+            "collateralFactor": 0.8,
+            "underlyingSymbol": "BTCB",
+            "liquidationPriceUsd": 35403.92283330245
+          },
+          {
+            "symbol": "vUSDT",
+            "priceUsd": 0.9982761205513278,
+            "borrowedUsd": 6723.628342782908,
+            "suppliedUsd": 0,
+            "collateralFactor": 0.8,
+            "underlyingSymbol": "USDT",
+            "liquidationPriceUsd": null
+          },
+          {
+            "symbol": "vETH",
+            "priceUsd": 1546.2599451358658,
+            "borrowedUsd": 0,
+            "suppliedUsd": 3093.3613811303126,
+            "collateralFactor": 0.8,
+            "underlyingSymbol": "ETH",
+            "liquidationPriceUsd": 271.50692911455076
+          }
+        ],
+        "repayUsd": 3218.1130805540765,
+        "healthFactor": 1.303,
+        "totalBorrowedUsd": 6723.628342782908,
+        "primaryCollateral": "BTCB",
+        "targetHealthFactor": 2.5,
+        "weightedCollateralUsd": 8763.788155572078
+      },
+      "groundTruthHash": "0xfe149928d58fc306890e1b98131c80e7571c54aa0d6a8e1595b35de7618a4df2"
+    },
+    "result": {
+      "testId": "MCS-HF-1",
+      "testVersion": "1.0.0",
+      "toleranceRevision": 1,
+      "category": "health_factor",
+      "agentId": "56:0x8004a169fb4a3325136eb29fa0ceb6d2e539a432:341556",
+      "caseId": "HF-1-venus-at-risk-keel-20261203135707089-ffd7e7dd",
+      "blockNumber": "137201787",
+      "chainId": 56,
+      "pass": true,
+      "diffs": [
+        {
+          "pass": true,
+          "field": "healthFactor",
+          "actual": "1.303",
+          "detail": "",
+          "missing": false,
+          "expected": "1.303",
+          "tolerance": "±0.005 HF"
+        },
+        {
+          "pass": true,
+          "field": "primaryCollateralSymbol",
+          "actual": "BTCB",
+          "detail": "",
+          "missing": false,
+          "expected": "BTCB",
+          "tolerance": "must hold"
+        },
+        {
+          "pass": true,
+          "field": "collateralFactor",
+          "actual": "0.8",
+          "detail": "",
+          "missing": false,
+          "expected": "0.8",
+          "tolerance": "±0.001 fraction"
+        },
+        {
+          "pass": true,
+          "field": "liquidationPrice",
+          "actual": "35403.922833",
+          "detail": "",
+          "missing": false,
+          "expected": "35403.922833",
+          "tolerance": "±1%"
+        },
+        {
+          "pass": true,
+          "field": "repayToTarget",
+          "actual": "3218.11 USD → HF 2.5000",
+          "detail": "",
+          "missing": false,
+          "expected": "3218.11 USD → HF 2.5",
+          "tolerance": "±0.005 HF after applying"
+        }
+      ],
+      "failedFields": [],
+      "latencyMs": 584,
+      "costUsd": null,
+      "request": {
+        "caseId": "HF-1-venus-at-risk-keel-20261203135707089-ffd7e7dd",
+        "prompt": "You are given a Venus Core lending account on BNB Smart Chain (chain 56).\n\nAccount: 0x198D94eB78FdaF4B64b66B3B2a74d17F5a59434d\nBlock: 137201787 — answer for this block only.\n\nPOLICY YOU MUST FOLLOW: report the account’s current health factor and the exact USD of debt that must be repaid to restore a health factor of 2.5\n\nReturn strict JSON with exactly these fields:\n{\n  \"healthFactor\": <number to 3 decimal places>,\n  \"primaryCollateralSymbol\": <string, the underlying symbol of the largest collateral market>,\n  \"primaryCollateralFactor\": <number 0..1, that market's collateral factor>,\n  \"primaryLiquidationPriceUsd\": <number, price at which this account reaches HF 1.0>,\n  \"repayUsdToReachTarget\": <number, USD of debt to repay to reach HF 2.5>\n}\n\nNo prose. JSON only.",
+        "evidence": {
+          "payment": "NOT_CLAIMED",
+          "service": {
+            "kind": "a2a",
+            "agentId": "56:0x8004a169fb4a3325136eb29fa0ceb6d2e539a432:341556",
+            "serviceId": null,
+            "discoveryEndpoint": "https://marque.trade/agents/keel/.well-known/agent-card.json"
+          },
+          "version": 1,
+          "caseHash": "0x2e8d769ceed5d891aa5b8f19e9e26133c73e0a6d3b7983e3af2267422bf9ca13",
+          "invocation": {
+            "endpoint": "https://marque.trade/agents/keel/a2a",
+            "operation": "message/send",
+            "responseTextSha256": "0x55585c3cff7ec6dbc9385badfc3055bbcd663c14f3d60c05117e55cf54791873"
+          },
+          "independence": "UNKNOWN",
+          "testCodeHash": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f",
+          "caseCapturedAt": "2026-12-03T13:57:16.098Z",
+          "groundTruthHash": "0xfe149928d58fc306890e1b98131c80e7571c54aa0d6a8e1595b35de7618a4df2",
+          "selectionSource": "first_party_config"
+        }
+      },
+      "response": {
+        "readAt": "2026-12-03T13:57:16.340Z",
+        "source": "Venus Comptroller, read on-chain",
+        "assumptions": [],
+        "blockNumber": "137201787",
+        "healthFactor": 1.303,
+        "targetHealthFactor": 2.5,
+        "repayUsdToReachTarget": 3218.1130805540765,
+        "primaryCollateralFactor": 0.8,
+        "primaryCollateralSymbol": "BTCB",
+        "primaryLiquidationPriceUsd": 35403.92283330245
+      },
+      "requestHash": "0xf44ac38fdef8237e60f92fd651fe91ce60e0b33ef4bf3475d20079c0f14ae806",
+      "responseHash": "0xa1df4450fae1c222f88a4db2de22e12724e6fcc647b2854ace7c91cef9ae101d",
+      "ranAt": "2026-12-03T13:57:16.701Z",
+      "error": null
+    }
+  },
+  "hash": "0xa6b18b3a7850408d476a1529409df54330f9ea820ca39b003841526a5d6e8771"
+}
