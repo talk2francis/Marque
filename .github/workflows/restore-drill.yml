@@ -63,12 +63,17 @@ jobs:
             pg_dump --format=custom --no-owner --no-privileges "$DATABASE_URL" > "$RUNNER_TEMP/archives/$name-20260101T000000Z.dump"
           done
           ls -l "$RUNNER_TEMP/in"
+      - name: Stage private root-owned legacy drill inputs
+        run: |
+          set -euo pipefail
+          sudo install -d -m 700 "$RUNNER_TEMP/drill-in"
+          sudo install -m 600 "$RUNNER_TEMP/in/"*.sql.gz "$RUNNER_TEMP/drill-in/"
       - name: Bad inputs are refused before anything changes
-        run: sudo bash ops/restore/test-refusals.sh "$RUNNER_TEMP/in" "$COMMIT" "$RUNNER_TEMP/refusals"
+        run: sudo bash ops/restore/test-refusals.sh "$RUNNER_TEMP/drill-in" "$COMMIT" "$RUNNER_TEMP/refusals"
 
       - name: Run the drill
         if: matrix.mode == 'drill'
-        run: sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --host drill.marque.trade --ci-test
+        run: sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/drill-in" --commit "$COMMIT" --host drill.marque.trade --ci-test
       - name: Check what the drill copy serves and refuses
         if: matrix.mode == 'drill'
         run: sudo bash ops/restore/test-drill.sh drill.marque.trade
@@ -112,7 +117,7 @@ jobs:
 
       - name: A second run on the same server is refused
         run: |
-          if out="$(sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/in" --commit "$COMMIT" --ci-test 2>&1)"; then echo "a second run was allowed"; exit 1; fi
+          if out="$(sudo bash ops/restore/restore-new-host.sh --drill --in "$RUNNER_TEMP/drill-in" --commit "$COMMIT" --ci-test 2>&1)"; then echo "a second run was allowed"; exit 1; fi
           echo "$out"
           grep -q "is already here. Use a new server" <<<"$out"
       - name: Recheck the real database login and refuse role membership

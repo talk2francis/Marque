@@ -41,9 +41,10 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-[ -n "$MODE" ] && [ -d "$IN" ] || usage
+[ -n "$MODE" ] && [ -n "$IN" ] || usage
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || die "--commit needs the full 40-character commit ID"
 if [ "$MODE" = rebuild ]; then
+  [ -d "$IN" ] || usage
   [ -f "$SETTINGS" ] || die "--rebuild needs --settings FILE"
 else
   [ -z "$SETTINGS" ] || die "a drill makes its own settings, so do not give it a settings file"
@@ -66,13 +67,33 @@ if [ -n "$SETTINGS" ]; then
   [ -z "$BAD" ] || die "the settings file names signing keys or wallet passwords, which never go on this server: $BAD"
 fi
 extension=sql.gz
-[ "$MODE" = drill ] || extension=dump
-M=("$IN"/marque-*."$extension"); C=("$IN"/charters-*."$extension")
-[ "${#M[@]}" = 1 ] && [ -f "${M[0]}" ] || die "$IN must hold exactly one marque-*.$extension"
-[ "${#C[@]}" = 1 ] && [ -f "${C[0]}" ] || die "$IN must hold exactly one charters-*.$extension"
+IN_PATH="$IN"
+if [ "$MODE" = drill ]; then
+  IN_PATH="${IN%/}"
+  [ -n "$IN_PATH" ] || IN_PATH=/
+  [ ! -L "$IN_PATH" ] || die "$IN_PATH must be a real directory, not a link"
+  [ -d "$IN_PATH" ] || die "$IN_PATH must be an existing directory"
+  [ "$(stat -c '%u' "$IN_PATH")" = 0 ] || die "$IN_PATH must be owned by root"
+  in_perm="$(stat -c '%a' "$IN_PATH")"
+  (( (8#$in_perm & 8#7077) == 0 )) || die "$IN_PATH must not be accessible to group or other users"
+  M=("$IN_PATH"/marque-*."$extension"); C=("$IN_PATH"/charters-*."$extension")
+  [ "${#M[@]}" = 1 ] && { [ -e "${M[0]}" ] || [ -L "${M[0]}" ]; } || die "$IN_PATH must hold exactly one marque-*.$extension"
+  [ "${#C[@]}" = 1 ] && { [ -e "${C[0]}" ] || [ -L "${C[0]}" ]; } || die "$IN_PATH must hold exactly one charters-*.$extension"
+else
+  extension=dump
+  M=("$IN_PATH"/marque-*."$extension"); C=("$IN_PATH"/charters-*."$extension")
+  [ "${#M[@]}" = 1 ] && [ -f "${M[0]}" ] || die "$IN_PATH must hold exactly one marque-*.$extension"
+  [ "${#C[@]}" = 1 ] && [ -f "${C[0]}" ] || die "$IN_PATH must hold exactly one charters-*.$extension"
+fi
 MAIN="${M[0]}"; CHARTERS="${C[0]}"
 for f in "$MAIN" "$CHARTERS"; do
   if [ "$MODE" = drill ]; then
+    [ ! -L "$f" ] || die "$(basename "$f") must not be a link"
+    [ -f "$f" ] || die "$(basename "$f") must be a regular file"
+    [ "$(stat -c '%u' "$f")" = 0 ] || die "$(basename "$f") must be owned by root"
+    f_perm="$(stat -c '%a' "$f")"
+    (( (8#$f_perm & 8#0400) != 0 )) || die "$(basename "$f") must be readable by root"
+    (( (8#$f_perm & 8#7077) == 0 )) || die "$(basename "$f") must not be readable or writable by group or other users"
     gzip -t "$f" 2>/dev/null || die "$(basename "$f") is damaged or was not decrypted"
   else
     [ ! -L "$f" ] && [ "$(stat -c '%u %a' "$f")" = '0 600' ] &&

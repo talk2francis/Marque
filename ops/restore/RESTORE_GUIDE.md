@@ -84,7 +84,7 @@ ssh root@SERVER_IP
 
 The first time, SSH asks about a fingerprint. If your provider's website shows one, check that it matches. Type `yes`.
 
-**Some providers give you a user such as `ubuntu` instead of `root`.** If so, log in as that user, use that name instead of `root` in every `ssh` and `scp` command below, and run `sudo -i` after each login. In this step, run the `install` command as that user, **before** `sudo -i`. In step 4, change `/root/restore-files` to that user's own folder, such as `/home/ubuntu/restore-files`.
+**Some providers give you a user such as `ubuntu` instead of `root`.** If so, log in as that user, use that name instead of `root` in every `ssh` and `scp` command below, and run `sudo -i` after each login. In this step, run the `install` command as that user, **before** `sudo -i`. In step 4, move the uploaded files into a root-owned private folder (`/root/restore-files`) with `sudo install -d -m 700 /root/restore-files && sudo install -m 600 /home/ubuntu/restore-files/*.sql.gz /root/restore-files/` before running the restore script.
 
 On the server, run:
 
@@ -117,10 +117,13 @@ screen
 
 Press Enter if it shows a welcome page. If `screen` isn't found, run `apt-get update && apt-get install -y screen`, then try again. If you get disconnected, log in again and run `screen -r`.
 
-Now run the script. The second part also saves what it prints:
+Now lock permissions on the drill folder and archives (must be real files owned by `root`, not links, and unreadable by other users), then run the script. The second part also saves what it prints:
 
 ```
 cd /root/restore-files
+chown root:root /root/restore-files /root/restore-files/*.sql.gz
+chmod 700 /root/restore-files
+chmod 600 /root/restore-files/*.sql.gz
 bash restore-new-host.sh --drill --in /root/restore-files --commit COMMIT_ID 2>&1 | tee /root/restore-log.txt
 ```
 
