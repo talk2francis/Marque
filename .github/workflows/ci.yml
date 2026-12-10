@@ -132,6 +132,9 @@ jobs:
 
   act-fork:
     name: Act on the answer, BSC mainnet fork
+    # The archive RPC secret is never given to code from the confined Claude's agent/* branches (10 Dec): those pull
+    # requests run every other check; this suite runs on main after merge, and on other pull requests.
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'agent/')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
