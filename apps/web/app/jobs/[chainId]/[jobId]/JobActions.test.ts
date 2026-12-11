@@ -100,3 +100,35 @@ describe('Job Room recovery before any wallet write', () => {
     expect(h.states[3]).toMatchObject({ code: 'job_payment_window_closed' })
   })
 })
+
+function findSection(node: React.ReactNode, className: string): React.ReactElement<{ children?: React.ReactNode; className?: string }> | null {
+  if (Array.isArray(node)) { for (const child of node) { const found = findSection(child, className); if (found) return found }; return null }
+  if (!React.isValidElement<{ children?: React.ReactNode; className?: string }>(node)) return null
+  if (node.props.className === className) return node
+  return findSection(node.props.children, className)
+}
+function countButtons(node: React.ReactNode, label: string): number {
+  if (Array.isArray(node)) return node.reduce((n: number, child) => n + countButtons(child, label), 0)
+  if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return 0
+  return (node.type === 'button' && node.props.children === label ? 1 : 0) + countButtons(node.props.children, label)
+}
+
+describe('buyer protection while the review window is open (Sitting B, job 97/1965)', () => {
+  const delivered = (rated: JobActionProps['rated']): JobActionProps => ({ ...props(), state: 'SUBMITTED', resume: null, reviewEndsAt: now + 600, refundFrom: now + 3600, rated })
+  it.each([['before rating', null], ['after rating', { stars: 4, tx: null }]] as const)('has its own section with one full-size dispute button, %s', (_case, rated) => {
+    h.index = 0
+    const tree = JobActions(delivered(rated))
+    const section = findSection(tree, 'ja-protect')
+    expect(section).not.toBeNull()
+    const button = findButton(section!.props.children, 'Open a dispute') as React.ReactElement<{ variant?: string; size?: string }> | null
+    expect(button?.props.variant).toBe('danger')
+    expect(button?.props.size).toBeUndefined()
+    expect(countButtons(tree, 'Open a dispute')).toBe(1)
+  })
+  it('does not offer a dispute once the review window has closed', () => {
+    h.index = 0
+    const tree = JobActions({ ...delivered(null), reviewEndsAt: now - 1 })
+    expect(findSection(tree, 'ja-protect')).toBeNull()
+    expect(countButtons(tree, 'Open a dispute')).toBe(0)
+  })
+})

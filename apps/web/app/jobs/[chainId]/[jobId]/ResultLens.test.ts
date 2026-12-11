@@ -69,3 +69,20 @@ describe('readable delivered results keep rate units and integrity distinct', ()
     ).toContain('$0.0000')
   })
 })
+
+describe('the network an answer describes (Sitting B, job 97/1965)', () => {
+  const lensFor = (chainId?: number) => {
+    const content = { healthFactor: null, note: 'this account carries no debt, so it has no health factor', blockNumber: '138739312' }
+    const data: JobLens = { lens: normalizeAnswer('health_factor', content), checks: [], checkedAtBlock: null, summary: { checked: 0, agreed: 0 }, state: 'no-check', reason: 'the agent reports no borrowing on this account, so there is no health factor to check', attemptedAt: '2026-12-11T14:40:00Z', stored: false, readable: true, terms: null, manifest: null }
+    return renderToStaticMarkup(React.createElement(ResultLens, { data, agentName: 'Keel', content, chainId }))
+  }
+  it('says a practice job is answered and checked against BSC mainnet state', () => {
+    const html = lensFor(97)
+    expect(html).toContain('Practice job, paid on BSC testnet · 97.')
+    expect(html).toContain('describe BSC mainnet · 56 state')
+  })
+  it('adds nothing on mainnet jobs', () => {
+    expect(lensFor(56)).not.toContain('Practice job')
+    expect(lensFor()).not.toContain('Practice job')
+  })
+})

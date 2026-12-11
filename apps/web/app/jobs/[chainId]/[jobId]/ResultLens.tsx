@@ -438,7 +438,7 @@ function TermsPanel({ terms, block, agentName }: { terms: NonNullable<JobLens['t
   )
 }
 
-export function ResultLens({ data, agentName, content }: { data: JobLens; agentName: string; content: unknown }) {
+export function ResultLens({ data, agentName, content, chainId }: { data: JobLens; agentName: string; content: unknown; chainId?: number }) {
   const l = data.lens
   const checks = data.checks
   const verdict = data.summary.checked === 0 ? null : data.summary.agreed === data.summary.checked ? 'good' : 'mixed'
@@ -454,6 +454,10 @@ export function ResultLens({ data, agentName, content }: { data: JobLens; agentN
         </div>
       </header>
 
+      {/* Invariant 20: say which network the answer describes. A practice job is paid on testnet, but Marque's checks read
+          BSC mainnet state (lens.ts), and so do Marque's reference agents (Sitting B, job 97/1965: Keel answered from a
+          mainnet block about the payer's mainnet account, while the payer's Venus loan existed only on testnet). */}
+      {chainId === 97 ? <p className={styles.netNote}>Practice job, paid on BSC testnet · 97. The answer and Marque&apos;s checks describe BSC mainnet · 56 state: block numbers here are mainnet blocks, and Marque&apos;s reference agents do not read positions that exist only on testnet.</p> : null}
       {l?.error ? <p className={styles.errorNote}>The agent reported an error: {l.error}</p> : null}
       <div className={styles.view}>
         {l?.kind === 'health_factor' ? <HfView l={l} /> : l?.kind === 'rebalancing' ? <RebView l={l} /> : l?.kind === 'grid' ? <GridView l={l} /> : l?.kind === 'yield' ? <YieldView l={l} /> : l?.kind === 'security' ? <SecurityView l={l} />
