@@ -178,20 +178,26 @@ export function JobActions(p: JobActionProps) {
       ) : null}
       {p.state === 'FUNDED' && late && !refundable && p.refundFrom ? <p className="ja-note">{p.agentName} has not delivered in time. You can reclaim your payment from {utcStamp(p.refundFrom * 1000)}.</p> : null}
 
-      {isClient && disputable && p.rejectReason ? (
-        <div className="ja-dispute" data-emph="">
-          <div>
-            <b>A criterion in the terms was not met</b>
-            <p>{p.rejectReason}</p>
-            <p className="ja-fine">Reject with this reason: your wallet opens a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ''}, and the reason is written into that transaction for anyone to read. The payment is held during the review window. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job&apos;s deadline, you can reclaim the full payment.</p>
+      {/* Buyer protection gets its own section while the review window is open (Sitting B, job 97/1965): the dispute
+          button used to be a quiet link, or sat inside the rating form, and was easy to miss before the window closed. */}
+      {isClient && disputable ? (
+        <section className="ja-protect" aria-labelledby={`protect-${p.jobId}`} data-emph={answered === 'no' || undefined}>
+          <h2 id={`protect-${p.jobId}`} className="ja-protect-title">Buyer protection</h2>
+          <p className="ja-protect-lede">If the delivery is wrong or missing, open a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ' while the review window is open'}, with the wallet that paid. The payment is held during the review window. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job&apos;s deadline, you can reclaim the full payment.</p>
+          {p.rejectReason ? (
+            <div className="ja-dispute" data-emph="">
+              <div>
+                <b>A criterion in the terms was not met</b>
+                <p>{p.rejectReason}</p>
+                <p className="ja-fine">Reject with this reason: your wallet opens a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ''}, and the reason is written into that transaction for anyone to read. The payment is held during the review window. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job&apos;s deadline, you can reclaim the full payment.</p>
+              </div>
+              <Button variant="danger" size="sm" disabled={busy !== null} loading={busy === 'dispute'} onClick={() => void one('dispute', disputeCall(p.chainId, BigInt(p.jobId), encodeReason(p.rejectReason!)), { title: 'Dispute opened with your reason', body: 'The reason is in the transaction. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job\'s deadline, you can reclaim the full payment.' })}>Reject with reason</Button>
+            </div>
+          ) : null}
+          <div className="ja-row">
+            <Button variant="danger" className="ja-protect-btn" loading={busy === 'dispute'} onClick={() => setConfirmDispute(true)} disabled={busy !== null}>Open a dispute</Button>
           </div>
-          <Button variant="danger" size="sm" disabled={busy !== null} loading={busy === 'dispute'} onClick={() => void one('dispute', disputeCall(p.chainId, BigInt(p.jobId), encodeReason(p.rejectReason!)), { title: 'Dispute opened with your reason', body: 'The reason is in the transaction. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job\'s deadline, you can reclaim the full payment.' })}>Reject with reason</Button>
-        </div>
-      ) : null}
-      {isClient && disputable && !canRate ? (
-        <div className="ja-row">
-          <Button variant="quiet" onClick={() => setConfirmDispute(true)} disabled={busy !== null}>Open a dispute</Button>
-        </div>
+        </section>
       ) : isClient && p.state === 'SUBMITTED' && p.reviewEndsAt !== null && now !== null && now >= p.reviewEndsAt ? (
         <p className="ja-note">The review window closed on {utcStamp(p.reviewEndsAt * 1000)}, so this delivery can no longer be disputed. It settles to {p.agentName} under BNB Chain&apos;s escrow policy. You can still rate it.</p>
       ) : null}
@@ -211,15 +217,6 @@ export function JobActions(p: JobActionProps) {
           </Button>
           <p className="ja-fine">Your wallet signs the rating to BNB Chain&apos;s ERC-8004 reputation registry. It counts as a verified-buyer rating because you paid for this job.</p>
           {rateState.error ? <ErrorNote error={rateState.error} /> : null}
-          {disputable ? (
-            <div className="ja-dispute" data-emph={answered === 'no' || undefined}>
-              <div>
-                <b>Not what you asked for?</b>
-                <p>Open a dispute{p.reviewEndsAt ? ` before ${utcStamp(p.reviewEndsAt * 1000)}` : ' while the review window is open'}. The payment is held during the review window. If enough voters reject the delivery, you are refunded when the job is settled. If not, anyone can settle it after the window, which pays the agent. If nobody has by the job&apos;s deadline, you can reclaim the full payment.</p>
-              </div>
-              <Button variant="danger" size="sm" onClick={() => setConfirmDispute(true)} disabled={busy !== null}>Open a dispute</Button>
-            </div>
-          ) : null}
         </div>
       ) : null}
 

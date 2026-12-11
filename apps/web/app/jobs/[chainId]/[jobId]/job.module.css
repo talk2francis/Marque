@@ -110,3 +110,18 @@
 .funder { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--hair-2); color: var(--ink-2); }
 .funder[data-funder='outside'] { color: var(--moss); border-color: color-mix(in srgb, var(--moss) 45%, transparent); }
 .funder[data-funder='team'], .funder[data-funder='operator'] { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); border-style: dashed; }
+
+/* Review deadline (Sitting B, job 97/1965): a calendar tile with its own Add to calendar button. */
+.deadline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px 18px; align-items: center; max-width: 720px; padding: 14px 16px; border: 1px solid var(--hair-2); border-radius: var(--r-3); background: color-mix(in srgb, var(--panel) 60%, transparent); }
+.calTile { display: grid; grid-template-rows: auto 1fr; width: 56px; border: 1px solid var(--hair-2); border-radius: var(--r-2); overflow: hidden; background: var(--canvas); text-align: center; }
+.calMonth { padding: 3px 0; font-size: 11.5px; font-weight: 500; color: var(--ink-inverse); background: var(--ink); }
+.calDay { padding: 4px 0 6px; font-size: 24px; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--ink); }
+.deadlineText { display: grid; gap: 3px; min-width: 0; }
+.deadlineTitle { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; }
+.deadlineWhen { margin: 0; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.deadlineFine { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-3); }
+.deadlineBtn { min-height: 44px; }
+@media (max-width: 640px) {
+  .deadline { grid-template-columns: auto minmax(0, 1fr); }
+  .deadlineBtn { grid-column: 1 / -1; width: 100%; }
+}

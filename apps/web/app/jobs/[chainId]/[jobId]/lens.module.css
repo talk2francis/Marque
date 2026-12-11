@@ -239,3 +239,6 @@
   .termsTable td { border: 0; padding: 0; }
   .termsTable td:not(:first-child)::before { content: attr(data-label) ': '; color: var(--ink-3); }
 }
+
+/* Which network the answer describes, on practice (testnet) jobs. */
+.netNote { margin: 0; padding: 10px 12px; border: 1px solid var(--hair-2); border-radius: var(--r-2); font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }

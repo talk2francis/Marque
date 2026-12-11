@@ -22,6 +22,7 @@ import { funderWords } from '../../../../lib/funder-label'
 import { operatorWalletsHere } from '../../../../lib/operators-here'
 import { registryImageUrl } from '../../../../lib/avatar-source'
 import { JobActions } from './JobActions'
+import { ReviewDeadline } from './ReviewDeadline'
 import styles from './job.module.css'
 import { UNote } from '../../../_components/ui/UNote'
 import { Recheck } from '../../../_components/Recheck'
@@ -154,6 +155,7 @@ export default async function JobRoom({ params }: { params: Promise<{ chainId: s
               <div><dt>{originalQuote ? 'Original quote' : 'Amount'}</dt><dd className={styles.num}>{priceLabel ?? 'unknown'} <ProvenanceChip provenance={originalQuote ? 'MEASURED' : 'ONCHAIN'} /></dd>{priceLabel && / U$/.test(priceLabel) ? <dd><UNote /></dd> : null}</div>
               <div><dt>Job</dt><dd className={styles.num}>#{jobId}</dd></div>
             </dl>
+            {t?.disputable && t.reviewEndsAt ? <ReviewDeadline chainId={cid} jobId={jobId} reviewEndsAt={t.reviewEndsAt} nowSeconds={now} /> : null}
             <JobActions
               chainId={cid} jobId={jobId} state={state} client={job?.client ?? onchain?.client ?? null} agentName={agentName}
               agentKey={job?.agent?.agentKey ?? null} priceLabel={priceLabel}
@@ -163,9 +165,6 @@ export default async function JobRoom({ params }: { params: Promise<{ chainId: s
               rated={job?.rating ? { stars: Number(job.rating.stars ?? Math.round(Number(job.rating.value) / 20)), tx: job.rating.tx ?? null } : null}
               rejectReason={lensData?.terms && lensData.terms.source !== 'standard' && lensData.terms.rows.some((r) => r.state === 'not_met') ? rejectReason(`${cid}:${jobId}`, lensData.terms.rows.filter((r) => r.state === 'not_met'), lensData.checkedAtBlock) : null}
             />
-            {t?.disputable && t.reviewEndsAt ? (
-              <p className={styles.note}>The review window closes {utcStamp(t.reviewEndsAt * 1000)}. <a href={`/jobs/${cid}/${jobId}/review.ics`} download>Add a reminder to your calendar</a> (alerts 24 hours and 1 hour before).</p>
-            ) : null}
             {refusal ? (
               <div className={styles.refused} role="note">
                 <p><strong>The agent refused this task after funding.</strong> It said: &ldquo;{refusal}.&rdquo; Nothing was delivered, so the escrow still holds the full {priceLabel ?? 'amount'}.</p>
@@ -184,7 +183,7 @@ export default async function JobRoom({ params }: { params: Promise<{ chainId: s
               ) : null}
               {lensData && lensData.manifest?.raw ? (
                 <>
-                  <ResultLens data={lensData} agentName={agentName} content={lensContent} />
+                  <ResultLens data={lensData} agentName={agentName} content={lensContent} chainId={cid} />
                   {lensData.checks.length ? <Recheck chainId={cid} jobId={jobId} category={category} answerBlock={lensData.checkedAtBlock} answerAt={lensData.lens?.meta.readAt ?? null} /> : null}
                   {acted.map((o) => (
                     <p key={o.id} className={styles.acted}>

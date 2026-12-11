@@ -72,6 +72,14 @@
   .ja-dispute b { font-size: 14px; font-weight: 500; }
   .ja-dispute p { margin: 2px 0 0; max-width: 46ch; font-size: 13px; line-height: 1.5; color: var(--ink-3); }
   .ja-dispute[data-emph] { padding: 14px; border: 1px solid color-mix(in srgb, var(--oxide) 45%, var(--hair)); border-radius: 12px; background: color-mix(in srgb, var(--oxide) 7%, transparent); }
+  /* Buyer protection: its own section while the review window is open, so the dispute button cannot be missed. */
+  .ja-protect { justify-self: stretch; display: grid; gap: 10px; max-width: 560px; padding: 16px 18px; border: 1px solid var(--hair-2); border-radius: var(--r-3); background: color-mix(in srgb, var(--panel) 60%, transparent); }
+  .ja-protect[data-emph] { border-color: color-mix(in srgb, var(--oxide) 45%, var(--hair)); background: color-mix(in srgb, var(--oxide) 7%, transparent); }
+  .ja-protect-title { margin: 0; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; }
+  .ja-protect-lede { margin: 0; max-width: 60ch; font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+  .ja-protect .ja-dispute { margin-top: 0; }
+  .ja-protect-btn { min-height: 44px; min-width: 44px; }
+  @media (max-width: 560px) { .ja-protect-btn { width: 100%; } }
   .ja-rate { display: grid; gap: 12px; justify-items: start; max-width: 560px; padding: 18px; border: 1px solid var(--hair-2); border-radius: var(--r-3); background: color-mix(in srgb, var(--panel) 60%, transparent); }
   .ja-comment { min-height: 64px; }
   .ja-quick { display: grid; gap: 10px; justify-self: stretch; }
