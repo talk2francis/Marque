@@ -137,6 +137,7 @@ export default function DocsPage() {
       </DocSection>
 
       <p><a href="/docs/delivery-status">V3 delivery status: implemented components, limited previews and remaining work.</a></p>
+      <p><a href="/docs/security-notice-2026-12">Security notice: service keys replaced (December 2026).</a></p>
 
       <DocSection id="quest" title="The Set and Earn quest">
         <p>BNB Chain&apos;s official minimum is three different agents across at least two shortlisted marketplaces, plus one agent meeting all six organizer builder requirements. Register before tasks. The <a href="/quest">quest page</a> checks any wallet against those rules: hires recorded on BNB Chain&apos;s ERC-8183 escrow, on mainnet and testnet, and each build criterion Marque can observe. A marketplace that settles through its own contract is not visible there.</p>
