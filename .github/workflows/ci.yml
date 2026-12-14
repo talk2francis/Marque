@@ -7,7 +7,9 @@ on:
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  permissions:
+  cancel-in-progress: true
+
+permissions:
   contents: read
 
 jobs:
