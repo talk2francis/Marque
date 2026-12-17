@@ -186,3 +186,33 @@ rather than extrapolating backwards.
 The 5,000-block log window is still used, for the one thing it is good at:
 pinning the exact block of the most recent crossing when it happened inside
 that window.
+
+---
+
+## F-07 · One platform's outage is most of "Answering" (17 December 2026)
+
+Between 16:31 and 17:01 UTC on 9 December the probe stopped getting answers from
+`platform-backend.prod.termix.live`, the host behind most registered BSC agents.
+Until then about 120 of its services per five-minute cycle answered as
+`unbound` (about 35,000 answers a day, each service asked every 12 hours), and
+its agents were most of the home page's "Answering a live call" (tens of
+thousands) and of Listed (about 1,050). From that
+afternoon the name failed to resolve from the server (`getaddrinfo EAI_AGAIN`);
+since 16 December it resolves, but the server there presents a certificate for a
+different name (`Hostname/IP does not match certificate's altnames`). On
+17 December the funnel read 4,258 reachable and the ladder 200 Listed
+(88 rebalancing, 12 grid, 35 yield, 22 health factor, 40 security, plus
+unclassified hireable agents): real counts, not a query cap.
+
+Nothing is wrong with the counting. An endpoint whose certificate does not match
+its name is not answering, and we do not skip TLS verification to count it.
+The numbers come back on their own when the platform is reachable again;
+dead services are re-asked on a 1, 3, 6, 24, 72 hour backoff, so recovery takes
+up to about three days at the per-host politeness limits.
+
+One defect it exposed is fixed: a name that did not resolve was recorded as
+`blocked_ssrf`, so the Register said those endpoints "point at a private
+address", which was false, and a resolver hiccup got neither the soft-failure
+grace nor the host breaker that a connection failure gets. It is now `dns`.
+Probe rows already written keep their class (probe history is append-only); each
+is superseded at the service's next probe.

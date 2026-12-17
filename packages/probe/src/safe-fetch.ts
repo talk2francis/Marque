@@ -165,6 +165,11 @@ export interface UrlCheck {
   allowed: boolean
   reason?: string
   addresses?: string[]
+  /**
+   * The host name did not resolve (an error from the resolver, or an empty answer). Nothing was contacted, but the
+   * guard refused nothing either: this is a DNS failure, not an SSRF block (17 Dec 2026, see safeFetch).
+   */
+  dnsFailure?: true
 }
 
 /**
@@ -238,10 +243,10 @@ export async function checkUrl(rawUrl: string): Promise<UrlCheck> {
   try {
     resolved = await resolveHost(host)
   } catch (err) {
-    return { allowed: false, reason: `dns: ${err instanceof Error ? err.message : String(err)}` }
+    return { allowed: false, reason: `dns: ${err instanceof Error ? err.message : String(err)}`, dnsFailure: true }
   }
 
-  if (resolved.length === 0) return { allowed: false, reason: 'dns returned no addresses' }
+  if (resolved.length === 0) return { allowed: false, reason: 'dns returned no addresses', dnsFailure: true }
 
   const addresses = resolved.map((r) => r.address)
   // ALL addresses must be safe. If a host round-robins between a public and a
@@ -383,10 +388,14 @@ export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Pr
       } else {
         check = await Promise.race([checkUrl(currentUrl), aborted])
       }
+      // A name that did not resolve is a DNS failure, never an SSRF block. Until 17 Dec 2026 both were recorded as
+      // blocked_ssrf: a resolver hiccup for one large platform turned thousands of answering agents "dead" at once
+      // (not a connection failure, so no soft-failure grace and no host breaker), and the Register told visitors those
+      // endpoints "point at a private address", which was false.
       if (!check.allowed) {
         return {
           ok: false,
-          failure: 'blocked_ssrf',
+          failure: check.dnsFailure ? 'dns' : 'blocked_ssrf',
           detail: check.reason ?? 'blocked',
           latencyMs: Date.now() - started,
         }
