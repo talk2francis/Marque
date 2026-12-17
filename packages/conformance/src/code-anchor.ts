@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0x783966264232e1d679201c6de7b11135c345c77f5b4c7c65076ed837f2228a59",
+  "sha256": "0xe91c24fbd9e0f24512396f5ab4d8347f3892e1a2c83655464063f7bd58e64985",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -195,7 +195,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/probe/src/safe-fetch.ts",
-      "sha256": "0xc102e71bbf71628400f32c82d5190d89f7691f496feeffca26583b3469f5f4a0"
+      "sha256": "0x2e022394b8c52d6c8b07de49d44c851b53e51fafb436aeab80d9770fefefb897"
     },
     {
       "path": "packages/probe/src/schedule.ts",
