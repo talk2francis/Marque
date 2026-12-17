@@ -11,6 +11,10 @@ const release = process.env.EXPECTED_RELEASE
 const notBefore = process.env.NOT_BEFORE
 const dryRun = process.env.DRY_RUN === 'true'
 const workload = 'scripts/load/read-mix.js'
+// 17 Dec 2026: a 500-visitor stage after 250, for the larger production server (8 Dec). 250 visitors produced about
+// 145 to 164 requests a second in earlier runs, so 250 was the ceiling of what this test could show, not of the site.
+// Same workload, targets and stop rules; it starts only if 250 passed.
+const STAGES = [25, 50, 100, 250, 500]
 const manifest = {
   startedAt: new Date().toISOString(), release, notBefore, dryRun,
   generator: 'GitHub Actions ubuntu-latest; one external source IP',
@@ -22,7 +26,7 @@ await mkdir(out, { recursive: false }) // Never overwrite a prior observation.
 const save = () => writeFile(`${out}/manifest.json`, JSON.stringify(manifest, null, 2) + '\n')
 await save()
 if (dryRun) {
-  manifest.plan = 'No HTTP requests made. Planned 25, 50, 100, 250 VUs; 20s ramp, 90s hold, 5s down, 20s between; stop on first failure.'
+  manifest.plan = `No HTTP requests made. Planned ${STAGES.join(', ')} VUs; 20s ramp, 90s hold, 5s down, 20s between; stop on first failure.`
   await save()
   console.log(manifest.plan)
 } else {
@@ -37,7 +41,7 @@ if (dryRun) {
   process.on('SIGINT', terminate)
   try {
     validateWindow(release, notBefore)
-    for (const vus of [25, 50, 100, 250]) {
+    for (const vus of STAGES) {
       validateWindow(release, notBefore)
       await health()
       const stage = { vus, startedAt: new Date().toISOString(), counts: {}, completedHold: false }
@@ -95,7 +99,7 @@ if (dryRun) {
         stage.passed = true
       } catch (error) { stage.failure = error.message; await save(); throw error }
       await save()
-      if (vus !== 250) await delay(20_000)
+      if (vus !== STAGES.at(-1)) await delay(20_000)
     }
     manifest.passed = true
   } catch (error) {
