@@ -216,3 +216,14 @@ address", which was false, and a resolver hiccup got neither the soft-failure
 grace nor the host breaker that a connection failure gets. It is now `dns`.
 Probe rows already written keep their class (probe history is append-only); each
 is superseded at the service's next probe.
+
+**18 December follow-up.** The host still presents a certificate for another
+name of the same operator, and behind it the ingress answers its default
+"404" page: the route for this host name is gone. It is not a move we could
+follow. Agents registered as late as 18 December still declare this host:
+their on-chain `tokenURI` points at the operator's metadata files, and those
+files name `platform-backend.prod.termix.live`. Marque probes only the endpoint
+an agent declares (no substitution of another host, no TLS exception), so the
+fix is on the operator's side: restore the route, or republish the agents'
+metadata with the endpoint that serves them. The `dns` fix went live with
+release eb29e8a8 on 18 December 2026 (deploy-web PASS, probe worker restarted).
