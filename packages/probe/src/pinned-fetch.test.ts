@@ -149,6 +149,22 @@ describe('pinned agent requests', () => {
     expect(mocks.lookup).toHaveBeenCalledTimes(1)
   })
 
+  it('records a name that does not resolve as dns, never as an SSRF block (17 Dec 2026)', async () => {
+    mocks.lookup.mockRejectedValue(Object.assign(new Error('getaddrinfo EAI_AGAIN platform.example'), { code: 'EAI_AGAIN' }))
+    expect(await safeFetch('https://platform.example/agents/1/card'))
+      .toMatchObject({ ok: false, failure: 'dns', detail: 'dns: getaddrinfo EAI_AGAIN platform.example' })
+    mocks.lookup.mockResolvedValue([])
+    expect(await safeFetch('https://empty.example/')).toMatchObject({ ok: false, failure: 'dns', detail: 'dns returned no addresses' })
+    expect(mocks.request).not.toHaveBeenCalled()
+  })
+
+  it('still blocks, as blocked_ssrf, a name that resolves to a private address, also on a redirect hop', async () => {
+    mocks.lookup.mockResolvedValueOnce([{ address: '8.8.8.8', family: 4 }]).mockResolvedValue([{ address: '169.254.169.254', family: 4 }])
+    mocks.request.mockImplementationOnce(reply(302, { location: 'https://metadata.example/' }))
+    expect(await safeFetch('https://agent.example/')).toMatchObject({ ok: false, failure: 'blocked_ssrf' })
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+
   it('blocks expanded loopback and the full IPv6 link-local range', () => {
     for (const address of ['0:0:0:0:0:0:0:1', 'febf::1', 'fe90::1', '2001:db8::1']) {
       expect(isBlockedAddress(address), address).toBe(true)
