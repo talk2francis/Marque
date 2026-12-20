@@ -1,6 +1,10 @@
-import { Statement } from '@marque/ui'
+import { DUST_USD, LOAN_LINE, POSITION_SAMPLES } from '@marque/positions'
 import { SiteHeader, SiteFooter } from '../_components/SiteHeader'
 import { Desk } from '../desk/Desk'
+import { CHARTERS_PAUSED } from '../../lib/charters-pause'
+import { marketplaceAgentsCached } from '../../lib/market-cache'
+import type { MarketRow } from '../register/market-model'
+import { STEP_CATEGORIES, pickAgents, type StepAgents } from './agents'
 import styles from './positions.module.css'
 
 export const dynamic = 'force-dynamic'
@@ -8,56 +12,58 @@ export const revalidate = 0
 export const metadata = {
   title: 'Positions',
   description:
-    'Paste any BNB Smart Chain address and read its live positions from chain: PancakeSwap V3 ranges, Venus health factor and idle capital, each with provenance and a block. No wallet.',
+    'Paste any BNB Chain address and read what it holds from chain: PancakeSwap v3 ranges, a Venus loan and idle capital, each with its block, what needs doing and what a BNB move would do. No wallet.',
 }
 
 const DEMO = process.env['DEMO_ADDRESS'] ?? '0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf'
+/** The agents read must never hold the page: past this, the steps show without agents. */
+const AGENTS_DEADLINE_MS = 4_000
 
-const EXAMPLES: Array<{ label: string; addr: string }> = [
-  { label: 'A loan near liquidation', addr: DEMO },
-  { label: 'A live LP position', addr: process.env['PANCAKE_DEMO_ADDRESS'] ?? '0x2e07E0145C0CFdF6D200B0aFAeD36953ef00d0cD' },
-  { label: 'Idle capital', addr: '0x8894E0a0c962CB723c1976a4421c95949bE2D4E3' },
-  { label: 'A grid candidate', addr: '0x0eD7e52944161450477ee417DE9Cd3a859b14fD0' },
-]
+function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(null), ms)
+    p.then((v) => { clearTimeout(t); resolve(v) }, () => { clearTimeout(t); resolve(null) })
+  })
+}
+
+/** The best hireable agents with a live price per step category, through the marketplace's projection cache. */
+async function stepAgents(): Promise<StepAgents> {
+  const now = Date.now()
+  const entries = await Promise.all(STEP_CATEGORIES.map(async (category) => {
+    const r = await withDeadline(marketplaceAgentsCached({
+      category, search: null, liveNow: false, warranted: false, thirdPartyOnly: false, hireableOnly: false,
+      includeUnclassified: false, hasPrice: false, iface: null, tab: 'ready', firstPartyOnly: false, network: null,
+      lane: 'mainnet', failed: 'group', token: null, maxPrice: null, minRating: null, sort: 'best', limit: 24, offset: 0,
+    }), AGENTS_DEADLINE_MS)
+    return [category, r ? pickAgents(r.rows as unknown as MarketRow[], now) : []] as const
+  }))
+  return Object.fromEntries(entries)
+}
 
 export default async function PositionsPage({ searchParams }: { searchParams: Promise<{ addr?: string }> }) {
   const { addr } = await searchParams
   const address = addr && /^0x[a-fA-F0-9]{40}$/.test(addr) ? addr : DEMO
+  const agents = await stepAgents()
 
   return (
     <>
       <SiteHeader active="positions" />
       <main className={styles.page}>
-        <header className={styles.head}>
-          <span className={styles.eyebrow}>Positions</span>
-          <Statement as="h1" size="page">Read what an address holds.</Statement>
-          <p className={styles.lede}>
-            Every number is read from chain when you load it, with its block. Paste an address, or
-            try one of these.
+        <section className={styles.head} aria-labelledby="positions-h">
+          <h1 id="positions-h" className={styles.h1}>Read what an address holds.</h1>
+          <p className={styles.sub}>
+            Every number is read from BNB Chain when you load it, with its block. No wallet needed: nothing is connected
+            and nothing is signed.
           </p>
-          <div className={styles.examples}>
-            {EXAMPLES.map((e) => (
-              <a
-                key={e.addr}
-                href={`/positions?addr=${e.addr}`}
-                className={`${styles.example} ${address.toLowerCase() === e.addr.toLowerCase() ? styles.exampleOn : ''}`}
-              >
-                {e.label}
-              </a>
-            ))}
-          </div>
-        </header>
-
-        <div className={styles.deskWrap}>
-          <Desk initialAddress={address} />
-        </div>
-
-        <p className={styles.note}>
-          A row that needs work carries its next step. The <a href="/pancakeswap">Pancake Desk</a> is
-          the deep view for concentrated liquidity, and <a href={`/me?addr=${address}`}>the full
-          profile</a> holds everything Marque has on this address: charters, hires, receipts and
-          sealed calls.
-        </p>
+        </section>
+        <Desk
+          initialAddress={address}
+          agents={agents}
+          line={LOAN_LINE}
+          dustUsd={DUST_USD}
+          chartersPaused={CHARTERS_PAUSED}
+          samples={POSITION_SAMPLES.map((x) => ({ label: x.label, addr: x.addr }))}
+        />
       </main>
       <SiteFooter />
     </>
