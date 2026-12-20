@@ -45,58 +45,13 @@ a.introBack:hover { color: var(--fg); }
    page. It crops sky and foreground only, never the monoliths. A background, so only
    the resolved theme's file loads. */
 .intro { isolation: isolate; min-height: clamp(210px, 19vw, 280px); }
-.introArt {
-  position: absolute; z-index: -1; top: calc(-1 * var(--s6)); right: calc(50% - 50vw);
-  width: min(64vw, 1120px); aspect-ratio: 2.75 / 1;
-  pointer-events: none;
-  -webkit-mask-image:
-    linear-gradient(to right, transparent 0, rgba(0, 0, 0, 0.2) 12%, rgba(0, 0, 0, 0.6) 22%, #000 36%),
-    linear-gradient(to top, transparent 0, rgba(0, 0, 0, 0.55) 16%, #000 36%),
-    linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.5) 10%, #000 24%);
-  -webkit-mask-composite: source-in, source-in;
-  mask-image:
-    linear-gradient(to right, transparent 0, rgba(0, 0, 0, 0.2) 12%, rgba(0, 0, 0, 0.6) 22%, #000 36%),
-    linear-gradient(to top, transparent 0, rgba(0, 0, 0, 0.55) 16%, #000 36%),
-    linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.5) 10%, #000 24%);
-  mask-composite: intersect;
-}
-.introPlate { position: absolute; inset: 0; background: 62% 58% / cover no-repeat url('/brand/world/marketplace-night.webp'); }
-:global([data-theme='day']) .introPlate { background-image: url('/brand/world/marketplace-day.webp'); }
-/* Construction lines behind the intro, with light that travels down two of them. */
-.introLines {
-  position: absolute; z-index: -1; inset: -48px calc(-1 * var(--s5)) -8px;
-  display: grid; grid-template-columns: repeat(8, 1fr); pointer-events: none;
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 20%, #000 70%, transparent);
-  mask-image: linear-gradient(180deg, transparent, #000 20%, #000 70%, transparent);
-}
-.introLines span { position: relative; overflow: hidden; border-left: 1px solid var(--grid-line); }
-.introLines span:first-child { border-left: 0; }
-.introLines span::after {
-  content: ''; position: absolute; left: -1px; top: 0; width: 1px; height: 90px; opacity: 0;
-  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .introLines span:nth-child(3)::after { animation: intro-travel 8s linear 0.8s infinite; }
-  .introLines span:nth-child(6)::after { animation: intro-travel 11s linear 4s infinite; }
-  @keyframes intro-travel { 0% { opacity: 0; transform: translateY(-100px); } 10% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(260px); } }
-}
 /* Tablet: a smaller plate, still beside the copy, faded earlier. */
 @media (max-width: 1100px) {
   .intro { grid-template-columns: minmax(0, 1fr); }
-  .introLines { display: none; }
-  .introArt { width: 70vw; aspect-ratio: 2.4 / 1; opacity: 0.9; }
 }
 /* Phones and small tablets: copy, then an edge-to-edge strip, then the controls. */
 @media (max-width: 760px) {
   .intro { min-height: 0; }
-  .introArt {
-    position: relative; top: auto; right: auto; z-index: 0; opacity: 1;
-    width: 100vw; margin: var(--s2) calc(50% - 50vw) calc(-1 * var(--s3)); aspect-ratio: 2.2 / 1; max-height: 34svh;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 68%, transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 68%, transparent 100%);
-  }
-  .introPlate { background-image: url('/brand/world/marketplace-night-1100.webp'); background-position: 70% 58%; }
-  :global([data-theme='day']) .introPlate { background-image: url('/brand/world/marketplace-day-1100.webp'); }
 }
 
 /* --- Sticky discovery bar ------------------------------------------------- */
@@ -1076,42 +1031,7 @@ a.introBack:hover { color: var(--fg); }
 .marketNotes a { color: var(--fg-soft); }
 .ladderRungs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 720px) { .ladderRungs { grid-template-columns: repeat(5, minmax(108px, 1fr)); } }
-/* The hero's proof numbers: figure over label, hairline between, so the title block carries the market's size. */
-.introStats { display: flex; flex-wrap: wrap; gap: 0; margin: var(--s3) 0 0; }
-.introStats div { display: flex; flex-direction: column-reverse; gap: 2px; padding: 0 var(--s4); border-left: 1px solid var(--line); }
-.introStats div:first-child { padding-left: 0; border-left: 0; }
-.introStats dd { margin: 0; font-size: clamp(22px, 2.2vw, 28px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.1; color: var(--fg); font-variant-numeric: tabular-nums; }
-.introStats dt { font-size: var(--size-caption); color: var(--fg-faint); white-space: nowrap; }
-@media (max-width: 560px) {
-  .introStats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3) 0; }
-  .introStats div:nth-child(odd) { padding-left: 0; border-left: 0; }
-}
-/* Phones (2 Nov top-deck pass): the strip is a band, not a second hero, so the search sits near the first screen. */
-@media (max-width: 760px) { .introArt { aspect-ratio: 3.4 / 1; max-height: 22svh; } }
-/* ---------- The depth of the market (2 Nov): registered to proven, one row, each step opens its list ---------- */
-.depth { margin: var(--s4) 0 0; display: grid; gap: var(--s2); max-width: 560px; }
-.depthHead { margin: 0; font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-faint); }
-.depthSteps { position: relative; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.depthSteps::before { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 1px; background: linear-gradient(90deg, var(--line), var(--line-strong) 55%, var(--brass) 65%, var(--line) 100%); pointer-events: none; }
-.depthSteps li { position: relative; padding-top: 18px; min-width: 0; }
-.depthSteps li::before { content: ''; position: absolute; top: 0; left: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--canvas); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.depthSteps li[data-key]::before { background: var(--brass); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brass) 20%, transparent); }
-.depthSteps a, .depthSteps li > span { display: grid; gap: 2px; padding-right: var(--s2); color: inherit; text-decoration: none; }
-.depthN { font-size: clamp(19px, 2vw, 26px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.1; color: var(--fg); font-variant-numeric: tabular-nums; }
-.depthL { font-size: 12.5px; color: var(--fg-faint); white-space: nowrap; }
-.depthSteps li[data-key] .depthL { color: var(--fg-soft); }
-.depthSteps a:hover .depthL { color: var(--fg); }
-.depthSteps a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: var(--r-xs); }
-.depthFoot { margin: 0; font-size: 13px; color: var(--fg-faint); }
-.depthFoot a { color: var(--fg-soft); text-decoration: none; border-bottom: 1px solid var(--line-strong); }
-.depthFoot a:hover { color: var(--fg); }
 .marketAnchor { scroll-margin-top: calc(var(--header-h) + 8px); }
-/* Phones: one row that scrolls sideways, so the funnel stays a line and the search stays near the top. */
-@media (max-width: 760px) {
-  .depthSteps { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(88px, max-content); overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--s4)); padding-right: var(--s4); }
-  .depthSteps::-webkit-scrollbar { display: none; }
-  .depthSteps::before { right: auto; width: 100%; min-width: 460px; }
-}
 
 /* Recently listed on Marque (23 Nov 2026). */
 .recent { margin-top: var(--s7); }

@@ -118,6 +118,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ address
         healthFactor: venusData?.healthFactor?.value ?? null,
         weightedCollateralUsd: venusData?.weightedCollateralUsd.value ?? 0,
         totalBorrowedUsd: venusData?.totalBorrowedUsd.value ?? 0,
+        // Additive (20 Dec 2026): markets the reader could not read, and the account weighted by liquidation
+        // thresholds with the comptroller's own getAccountLiquidity beside it (healthFactor above is unchanged and
+        // stays weighted by collateral factors, the borrow limit).
+        unreadMarkets: venusData?.unreadMarkets ?? 0,
+        liquidation: venusData?.liquidation ?? null,
         markets: (venusData?.markets ?? [])
           .filter((m) => m.supplied > 0 || m.borrowed > 0)
           .map((m) => ({
@@ -128,6 +133,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ address
             borrowedUsd: m.borrowedUsd,
             liquidationPriceUsd: m.liquidationPriceUsd,
             pctDropToLiquidation: m.pctDropToLiquidation,
+            liquidationThreshold: m.liquidationThreshold,
           })),
       },
 

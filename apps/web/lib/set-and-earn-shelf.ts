@@ -2,6 +2,8 @@ import 'server-only'
 import { sql } from 'drizzle-orm'
 import { cachedProjection, db, isFirstParty } from '@marque/db'
 import { CAMPAIGN, teamWallets } from '@marque/commerce'
+import { agentPortraits } from './agent-portraits'
+import { registryImageUrl } from './avatar-source'
 
 /**
  * "Built during Set and Earn" (2 Nov): outside agents registered since the campaign was announced, newest first, on both
@@ -21,6 +23,10 @@ export interface ShelfAgent {
   name: string
   category: string | null
   registeredAt: string
+  /** First publication of its current Marque listing (builder_listing.published_at), or null when it has none. */
+  listedAt: string | null
+  /** A picture the avatar may render (a Marque portrait or the registry image proxy), or null. */
+  imageUrl: string | null
   hirers: number
   needs: number
   passed: boolean
@@ -31,7 +37,10 @@ export interface ShelfAgent {
 
 const rowsOf = (r: unknown) => (((r as { rows?: unknown[] }).rows ?? (r as unknown[])) as Array<Record<string, unknown>>)
 
-async function build(): Promise<{ agents: ShelfAgent[]; measuredAt: string; since: string; required: number }> {
+/** The query reads at most this many agents; `capped` says when it reached it, so no count is shown as a total. */
+const SHELF_LIMIT = 60
+
+async function build(): Promise<{ agents: ShelfAgent[]; measuredAt: string; since: string; required: number; capped: boolean }> {
   const required = CAMPAIGN.build.hires
   const rows = rowsOf(await db().execute(sql`
     with asked as (
@@ -63,6 +72,8 @@ async function build(): Promise<{ agents: ShelfAgent[]; measuredAt: string; sinc
     )
     select a.id, a.chain_id, a.token_id, a.name, c.category, l2.pass, l.live, l.last_fail, lower(a.owner_address) as owner, lower(a.agent_wallet) as wallet,
       coalesce(a.registry_created_at, a.first_seen) as registered_at,
+      (select min(b.published_at) from builder_listing b where b.agent_id = a.id and b.status = 'published' and b.withdrawn_at is null) as listed_at,
+      a.image_url, a.raw_metadata #>> '{offchain_content,image}' as meta_image,
       (select count(distinct j.client)::int from campaign_job j
         where j.chain_id = a.chain_id and j.status = 3
           and j.provider = any(array[lower(a.owner_address), lower(coalesce(a.agent_wallet, a.owner_address))])
@@ -75,9 +86,10 @@ async function build(): Promise<{ agents: ShelfAgent[]; measuredAt: string; sinc
       and a.chain_id in (56, 97)
       and l2.stated_wrong is distinct from true
     order by l.live desc, coalesce(a.registry_created_at, a.first_seen) desc
-    limit 60`))
+    limit ${SHELF_LIMIT}`))
   // Marque's own agents and agents owned by a published team wallet (test fixtures) are not outside builds.
   const team = new Set(teamWallets().map((w) => w.toLowerCase()))
+  const portraits = await agentPortraits(rows.map((r) => String(r['id'])))
   const agents = rows
     .filter((r) => !isFirstParty(Number(r['chain_id']), String(r['token_id'])) && !team.has(String(r['owner'])) && !team.has(String(r['wallet'])))
     .map((r): ShelfAgent => {
@@ -85,13 +97,16 @@ async function build(): Promise<{ agents: ShelfAgent[]; measuredAt: string; sinc
       return {
         chainId: Number(r['chain_id']) as 56 | 97, tokenId: String(r['token_id']), agentId: String(r['id']),
         name: String(r['name'] ?? `Agent #${r['token_id']}`), category: r['category'] ? String(r['category']) : null,
-        registeredAt: new Date(String(r['registered_at'])).toISOString(), hirers, needs: Math.max(0, required - hirers),
+        registeredAt: new Date(String(r['registered_at'])).toISOString(),
+        listedAt: r['listed_at'] ? new Date(String(r['listed_at'])).toISOString() : null,
+        imageUrl: portraits.get(String(r['id'])) ?? registryImageUrl(r['image_url']) ?? registryImageUrl(r['meta_image']),
+        hirers, needs: Math.max(0, required - hirers),
         passed: r['pass'] === true,
         live: r['live'] === true,
         reason: r['live'] === true ? null : notPricing(r['last_fail'] ? String(r['last_fail']) : null),
       }
     })
-  return { agents, measuredAt: new Date().toISOString(), since: SHELF_SINCE, required }
+  return { agents, measuredAt: new Date().toISOString(), since: SHELF_SINCE, required, capped: rows.length >= SHELF_LIMIT }
 }
 
 /** Why Marque could not price it, in the builder's words. */
@@ -104,5 +119,5 @@ function notPricing(fail: string | null): string {
 }
 
 export async function setAndEarnShelf() {
-  return (await cachedProjection('shelf:set-and-earn:v3', build, { freshMs: 5 * 60_000, timeoutMs: 20_000, staleWhileRevalidate: true })).value
+  return (await cachedProjection('shelf:set-and-earn:v4', build, { freshMs: 5 * 60_000, timeoutMs: 20_000, staleWhileRevalidate: true })).value
 }

@@ -11,7 +11,8 @@
  */
 import { eq, sql } from 'drizzle-orm'
 import { db, poolTickObservation, poolWatch, closeDb } from '@marque/db'
-import { readTicks } from '@marque/positions'
+import { readTicks, POSITION_SAMPLES, showsCase, pancakeV3Reader, venusReader, spotReader, yieldReader, netAprAtSize } from '@marque/positions'
+import { publicClient } from '@marque/chain'
 import type { Address } from 'viem'
 
 const ONCE = process.argv.includes('--once')
@@ -64,6 +65,41 @@ async function cycle(): Promise<void> {
   }
 }
 
+/**
+ * Once a day, read each Positions page sample (packages/positions/src/samples.ts) the way the positions API does and log
+ * whether it still shows its case. Read only; nothing is stored. A lost case is logged as `sample-case-lost` on stderr so
+ * it reaches the error log, and the chip is then replaced by a PR, never silently.
+ */
+const SAMPLE_EVERY_MS = 24 * 60 * 60_000
+let lastSampleCheck = 0
+
+async function checkSamples(): Promise<void> {
+  const blockNumber = await publicClient().getBlockNumber()
+  const yields = await yieldReader({ blockNumber, maxMarkets: 24 }).catch(() => null)
+  for (const s of POSITION_SAMPLES) {
+    try {
+      const [v3, venus, spot] = await Promise.all([
+        pancakeV3Reader(s.addr, { blockNumber }), venusReader(s.addr, { blockNumber }), spotReader(s.addr, { blockNumber }),
+      ])
+      const balances = spot.ok ? spot.data.balances.map((b) => ({ symbol: b.symbol, valueUsd: b.valueUsd?.value ?? null })) : []
+      const idleStableUsd = balances.filter((b) => b.symbol === 'USDT' || b.symbol === 'USDC').reduce((n, b) => n + (b.valueUsd ?? 0), 0)
+      const best = yields?.ok ? yields.data.venues[0] : undefined
+      const breakEvenUsd = best && idleStableUsd > 0 ? netAprAtSize(best, Math.max(idleStableUsd, 1)).breakEvenUsd : null
+      const ok = showsCase(s.case, {
+        healthFactor: venus.ok ? venus.data.healthFactor?.value ?? null : null,
+        liveRanges: v3.ok ? v3.data.positions.length : 0,
+        idleStableUsd, breakEvenUsd, balances,
+      })
+      const readable = v3.ok && venus.ok && spot.ok
+      const event = { t: new Date().toISOString(), worker: 'pancake-watch', event: ok ? 'sample-case' : readable ? 'sample-case-lost' : 'sample-unreadable', case: s.case, label: s.label, addr: s.addr, block: blockNumber.toString() }
+      if (ok) console.log(JSON.stringify(event))
+      else console.error(JSON.stringify(event))
+    } catch (err) {
+      console.error(JSON.stringify({ t: new Date().toISOString(), worker: 'pancake-watch', event: 'sample-unreadable', case: s.case, addr: s.addr, message: err instanceof Error ? err.message : String(err) }))
+    }
+  }
+}
+
 async function main(): Promise<void> {
   log('start', { once: ONCE, cycleMs: CYCLE_MS })
   do {
@@ -71,6 +107,10 @@ async function main(): Promise<void> {
       await cycle()
     } catch (err) {
       log('error', { message: err instanceof Error ? err.message : String(err) })
+    }
+    if (Date.now() - lastSampleCheck >= SAMPLE_EVERY_MS) {
+      lastSampleCheck = Date.now()
+      await checkSamples().catch((err) => log('error', { message: err instanceof Error ? err.message : String(err) }))
     }
     if (ONCE || stopping) break
     await sleep(CYCLE_MS)

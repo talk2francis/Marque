@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { PublicClient } from 'viem'
-import { exactRepayToReachTargetHf, healthFactorOf, venusReader } from './venus.js'
+import { exactRepayToReachTargetHf, healthFactorOf, liquidationOf, venusReader } from './venus.js'
 
 describe('pinned Venus reads', () => {
-  it('starts the five independent batches together and preserves all account math at the supplied block', async () => {
+  it('starts the six independent batches together and preserves all account math at the supplied block', async () => {
     const account = `0x${'1'.repeat(40)}` as const
     const market = `0x${'2'.repeat(40)}` as const
     const underlying = `0x${'3'.repeat(40)}` as const
@@ -22,31 +22,60 @@ describe('pinned Venus reads', () => {
         await initialBarrier
         return args.functionName === 'getAssetsIn' ? [market] : oracle
       }
+      // getAccountLiquidity: liquidity 2000 * 0.85 - 800 = 900, no shortfall.
+      if (args.functionName === 'getAccountLiquidity') return [0n, 900n * wad, 0n]
       if (args.functionName === 'decimals') return 18
       if (args.functionName === 'symbol') return 'USDT'
       throw Error('Unexpected contract read')
     })
-    const multicall = vi.fn(async (args: { contracts: Array<{ functionName: string }>; blockNumber: bigint; allowFailure: boolean }) => {
+    const multicall = vi.fn(async (args: { contracts: Array<{ functionName: string; abi: ReadonlyArray<{ outputs?: readonly unknown[] }> }>; blockNumber: bigint; allowFailure: boolean }) => {
       expect(args.blockNumber).toBe(blockNumber)
       expect(args.allowFailure).toBe(true)
       started++
-      if (started === 5) release()
+      if (started === 6) release()
       await barrier
       const results: Record<string, unknown> = {
         getAccountSnapshot: [0n, 1000n * wad, 400n * wad, wad],
         markets: [true, 8n * wad / 10n, false], getUnderlyingPrice: 2n * wad,
         symbol: 'vUSDT', underlying,
       }
-      return [{ status: 'success', result: results[args.contracts[0]!.functionName] }]
+      const c = args.contracts[0]!
+      // The seven-field market record (liquidation threshold 0.85) is read with its own ABI.
+      if (c.functionName === 'markets' && c.abi[0]?.outputs?.length === 7) return [{ status: 'success', result: [true, 8n * wad / 10n, false, 85n * wad / 100n, 11n * wad / 10n, 0n, true] }]
+      return [{ status: 'success', result: results[c.functionName] }]
     })
     const result = await venusReader(account, { blockNumber, client: { readContract, multicall } as unknown as PublicClient })
-    expect(multicall).toHaveBeenCalledTimes(5)
+    expect(multicall).toHaveBeenCalledTimes(6)
     expect(result.ok).toBe(true)
     if (!result.ok) throw Error(result.error)
     expect(result.data.weightedCollateralUsd.value).toBe(1600)
     expect(result.data.totalBorrowedUsd.value).toBe(800)
     expect(result.data.healthFactor?.value).toBe(2)
-    expect(result.data.markets[0]).toMatchObject({ supplied: 1000, borrowed: 400, collateralFactor: 0.8, priceUsd: 2, liquidationPriceUsd: 1 })
+    expect(result.data.markets[0]).toMatchObject({ supplied: 1000, borrowed: 400, collateralFactor: 0.8, priceUsd: 2, liquidationPriceUsd: 1, liquidationThreshold: 0.85 })
+    expect(result.data.unreadMarkets).toBe(0)
+    expect(result.data.liquidation).toMatchObject({ weightedUsd: 1700, chainExcessUsd: 900, agrees: true })
+    expect(result.data.liquidation?.health).toBeCloseTo(2.125, 9)
+  })
+})
+
+describe('liquidationOf', () => {
+  const liq = (liquidity: number, shortfall: number) => [0n, BigInt(liquidity) * 10n ** 16n, BigInt(shortfall) * 10n ** 16n] as const
+  const m = [{ suppliedUsd: 1000, liquidationThreshold: 0.6 }, { suppliedUsd: 500, liquidationThreshold: 0.8 }]
+  it('agrees with the comptroller when the threshold sums match its account liquidity', () => {
+    // 600 + 400 - 700 = 300 dollars of excess, given in cents.
+    expect(liquidationOf(m, 700, 0, liq(30000, 0))).toMatchObject({ weightedUsd: 1000, agrees: true })
+    expect(liquidationOf(m, 1100, 0, liq(0, 10000))).toMatchObject({ chainExcessUsd: -100, agrees: true })
+  })
+  it('does not agree when the chain answers differently (an e-mode pool, a rule not modelled)', () => {
+    expect(liquidationOf(m, 700, 0, liq(40000, 0))?.agrees).toBe(false)
+  })
+  it('does not agree when a market could not be read', () => {
+    expect(liquidationOf(m, 700, 1, liq(30000, 0))?.agrees).toBe(false)
+  })
+  it('is null without every threshold or without the comptroller answer', () => {
+    expect(liquidationOf([{ suppliedUsd: 1, liquidationThreshold: null }], 0, 0, liq(0, 0))).toBeNull()
+    expect(liquidationOf(m, 700, 0, null)).toBeNull()
+    expect(liquidationOf(m, 700, 0, [1n, 0n, 0n])).toBeNull()
   })
 })
 

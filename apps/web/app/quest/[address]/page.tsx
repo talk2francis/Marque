@@ -1,11 +1,15 @@
 import { notFound } from 'next/navigation'
 import { BRAND } from '@marque/ui'
 import { SiteHeader, SiteFooter } from '../../_components/SiteHeader'
-import { QuestChecker, QuestViewed } from '../QuestIslands'
-import { QuestStrip } from '../QuestStrip'
-import { QuestBoard } from '../QuestBoard'
-import { questProjection, QUEST_ADDRESS } from '../../../lib/quest-api'
-import styles from '../quest.module.css'
+import { QuestViewed } from '../QuestIslands'
+import { QuestHero } from '../QuestHero'
+import { BothSides } from '../BothSides'
+import { OtherSide } from '../OtherSide'
+import { QuestRecord } from '../QuestRecord'
+import { boardInput } from '../board-data'
+import { boardModel } from '../both-sides-model'
+import { QUEST_ADDRESS } from '../../../lib/quest-api'
+import s from '../both-sides.module.css'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,28 +24,26 @@ export async function generateMetadata({ params }: { params: Promise<{ address: 
   }
 }
 
-/** /quest/{address}: the same page for any wallet, shareable, with its own Open Graph image. */
-export default async function QuestAddressPage({ params }: { params: Promise<{ address: string }> }) {
+/** /quest/{address}: the same page for any wallet, with the input filled and that wallet's board; shareable. */
+export default async function QuestAddressPage({ params, searchParams }: { params: Promise<{ address: string }>; searchParams: Promise<{ agent?: string | string[] }> }) {
   const { address } = await params
   if (!QUEST_ADDRESS.test(address)) notFound()
-  const p = await questProjection(address).catch(() => null)
+  const raw = (await searchParams).agent
+  const wanted = typeof raw === 'string' && /^(56|97):\d{1,20}$/.test(raw) ? raw : null
+  const input = await boardInput(address, wanted).catch(() => null)
   return (
     <>
       <SiteHeader active="quest" />
-      <main className={styles.page}>
-        <header className={`${styles.head} construct`}>
-          <span className="construct-grid" aria-hidden="true" />
-          <span className={styles.art} aria-hidden="true"><span className={styles.artImg} /></span>
-          <QuestStrip />
-          <h1 className="t-display">Set and Earn <em>progress.</em></h1>
-          <p className={styles.whoRow}>
-            <span className={styles.whoAddr}>{p?.value.address ?? address}</span>
-            {p ? <span className={styles.whoMeta}>Read on chain {new Date(p.computedAt).toISOString().slice(11, 16)} UTC{p.stale ? ', refresh delayed' : ''}</span> : null}
-          </p>
-          <QuestChecker initial={address} />
-        </header>
+      <main className={s.page}>
+        <QuestHero initial={address} />
         <QuestViewed />
-        {p ? <QuestBoard q={p.value} /> : <p className={styles.loading} role="status">Progress could not be read from chain just now. Try again in a minute.</p>}
+        <div className={s.wrap}>
+          {input
+            ? <BothSides m={boardModel(input.q, input.extras, { readAt: input.readAt, agent: wanted, stale: input.stale })} switchAction={`/quest/${input.q.address}`} />
+            : <p className={s.state} role="status">The record for {short(address)} could not be read from chain just now. Try again in a minute.</p>}
+        </div>
+        <OtherSide />
+        <QuestRecord />
       </main>
       <SiteFooter />
     </>
