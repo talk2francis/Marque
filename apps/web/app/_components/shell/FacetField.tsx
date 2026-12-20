@@ -7,7 +7,8 @@ import { buildSurface, drawSurface, type FacetSurface } from './facet-light'
  * The ground behind the pages (DESIGN-V4 6, redrawn 28 Oct as faceted light): a large low-poly surface with no
  * outlines, each facet shaded only by how it meets one slow light (facet-light.ts). It carries no information and
  * stays within a few percent of the ground, fading across the reading column. Not on the landing page, whose hero is
- * its own picture. Reference-agent mastheads clear the field above their lower edge so their artwork stays intact.
+ * its own picture. Reference-agent mastheads and any band marked data-facet-clear (the marketplace Horizon band) clear
+ * the field above their lower edge so their artwork stays intact.
  *
  * Budget: 12 fps (the light turns once in four minutes, so more frames add nothing), device pixel ratio at most 1.5,
  * paused when hidden or under a modal, and a single still frame for reduced motion, save-data or a profile's Calm
@@ -57,7 +58,7 @@ export function FacetField() {
     let surface: FacetSurface | null = null
     let w = 0, h = 0, raf = 0, clipRaf = 0, last = 0, running = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    let hero = document.querySelector('[data-agent-brand-hero]')
+    let hero = document.querySelector('[data-agent-brand-hero], [data-facet-clear]')
     const start = performance.now() - Math.random() * 240_000 // each visit meets the light somewhere else
     const readPalette = () => {
       const css = getComputedStyle(document.documentElement)
@@ -71,7 +72,7 @@ export function FacetField() {
     }
     let palette = readPalette()
 
-    // Only the six branded reference storefronts carry this marker. Clip the fixed
+    // The six branded reference storefronts and the marketplace Horizon band carry these markers. Clip the fixed
     // field in viewport coordinates: clear above the masthead, visible below it.
     const clipHero = () => {
       const bottom = hero?.isConnected ? Math.max(0, Math.ceil(hero.getBoundingClientRect().bottom)) : 0
@@ -129,7 +130,7 @@ export function FacetField() {
     addEventListener('resize', resize)
     addEventListener('marque:theme', retheme)
     addEventListener('scroll', onScroll, { passive: true })
-    const layout = new ResizeObserver(() => { hero = document.querySelector('[data-agent-brand-hero]'); clipHero() })
+    const layout = new ResizeObserver(() => { hero = document.querySelector('[data-agent-brand-hero], [data-facet-clear]'); clipHero() })
     layout.observe(document.body)
     const cleanup = () => {
       layout.disconnect()

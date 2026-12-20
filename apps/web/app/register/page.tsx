@@ -1,5 +1,4 @@
 import Link from 'next/link'
-import { Statement } from '@marque/ui'
 import { Marketplace } from './Marketplace'
 import { initialMarket } from './initial'
 import { RegisterTable } from './RegisterTable'
@@ -9,6 +8,10 @@ import { recentListings } from '../../lib/recent-listings'
 import { SiteHeader, SiteFooter } from '../_components/SiteHeader'
 import { REFERENCE_AGENTS } from '../../lib/reference-agents'
 import { marketLadder, plainLadderQuery } from '../../lib/market-ladder'
+import { marketplaceAgentsCached } from '../../lib/market-cache'
+import { HorizonBand } from './HorizonBand'
+import { horizonRows } from './horizon-rows'
+import type { MarketRow } from './market-model'
 import styles from './register.module.css'
 
 // Same for every visitor, so served from Next's cache and re-rendered at most every 30 s
@@ -30,53 +33,35 @@ export const metadata = {
  * from anyone who wants it.
  */
 export default async function RegisterPage() {
-  const [initial, mainnet, testnet, recent] = await Promise.all([
+  const [initial, mainnet, testnet, recent, listed] = await Promise.all([
     initialMarket(),
     marketLadder(plainLadderQuery('mainnet')).catch(() => null),
     marketLadder(plainLadderQuery('practice')).catch(() => null),
     recentListings().catch(() => []),
+    // The Horizon wall: every listed agent in the marketplace's own order (the list's All listed view, through the
+    // same projection cache). The first page alone holds too few agents for three rows (DEVIATIONS, 20 Dec 2026).
+    marketplaceAgentsCached({
+      search: null, liveNow: false, warranted: false, thirdPartyOnly: false, hireableOnly: false, includeUnclassified: false,
+      hasPrice: false, iface: null, firstPartyOnly: false, network: null, lane: 'all', failed: 'group', token: null,
+      maxPrice: null, minRating: null, sort: 'best', limit: 300, offset: 0,
+    }).catch(() => null),
   ])
-  // The depth of the market, listed to warranted, on BSC mainnet (2 Nov). Server-rendered, so a reader without
-  // scripts sees it; its priced, hireable and warranted equal the one supply count on every page.
-  const rung = (stage: string | null, lane = 'mainnet') => `/register?tab=listed&lane=${lane}${stage ? `&stage=${stage}` : ''}#market`
-  const steps: Array<{ n: number | null; label: string; href: string | null; key?: boolean }> | null = mainnet ? [
-    { n: mainnet.listed, label: 'Listed', href: rung(null) },
-    { n: mainnet.answering, label: 'Answering', href: rung('answering') },
-    { n: mainnet.priced, label: 'Live price', href: rung('priced') },
-    { n: mainnet.hireable, label: 'Hireable', href: rung('hireable'), key: true },
-    { n: mainnet.warranted, label: 'Warranted', href: rung('warranted') },
-  ] : null
+  const wallRows = (listed?.rows ?? []) as unknown as MarketRow[]
+  const rows = horizonRows(wallRows, listed !== null && listed.hasMore !== true)
+  const commerce = Object.fromEntries(wallRows.map((r) => [r.agentId, r.commerce]))
   return (
     <>
       <SiteHeader active="register" />
-      <main className={styles.page}>
-        <header className={styles.intro}>
-          <div className={styles.introText}>
-            <span className={`eyebrow ${styles.introEyebrow}`}>The Marque Register · BNB Smart Chain</span>
-            <Statement as="h1" className={styles.introTitle}>Marketplace</Statement>
-            <p className={styles.introLede}>
-              Hire BNB Chain agents at a live price, paid into escrow. Every delivered answer is checked
-              against the chain.
-            </p>
-            {steps ? (
-              <div className={styles.depth}>
-                <p className={styles.depthHead}>From listed to warranted · BSC mainnet</p>
-                <ol className={styles.depthSteps}>
-                  {steps.map((x) => {
-                    const body = <><span className={styles.depthN}>{x.n === null ? 'n/a' : x.n.toLocaleString('en-US')}</span><span className={styles.depthL}>{x.label}</span></>
-                    return <li key={x.label} data-key={x.key || undefined}>{x.href ? <a href={x.href}>{body}</a> : <span>{body}</span>}</li>
-                  })}
-                </ol>
-                <p className={styles.depthFoot}>
-                  <a href={rung('delivered')}>{mainnet!.delivered.toLocaleString('en-US')} delivered paid work to an outside buyer</a>
-                  {testnet ? <> · <a href={rung('hireable', 'practice')}>Testnet: {testnet.hireable} hireable for free practice</a></> : null}
-                </p>
-              </div>
-            ) : null}
-          </div>
-          <div className={styles.introArt} aria-hidden="true"><span className={styles.introPlate} /></div>
-          <div className={styles.introLines} aria-hidden="true">{Array.from({ length: 8 }).map((_, i) => <span key={i} />)}</div>
-        </header>
+      <main>
+        <HorizonBand
+          rows={rows}
+          commerce={commerce}
+          funnel={mainnet ? {
+            listed: mainnet.listed, answering: mainnet.answering, hireable: mainnet.hireable, warranted: mainnet.warranted,
+            delivered: mainnet.delivered, testnetHireable: testnet ? testnet.hireable : null,
+          } : null}
+        />
+        <div className={styles.page}>
 
         <div id="market" className={styles.marketAnchor}><Marketplace initial={initial} /></div>
 
@@ -143,6 +128,7 @@ export default async function RegisterPage() {
               ))}
             </ul>
           </Disclosure>
+        </div>
         </div>
       </main>
       <SiteFooter />

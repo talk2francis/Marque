@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest'
+import { arrange, horizonAgent, horizonRows, rowPlan, MIN_SLOTS } from './horizon-rows'
+import type { MarketRow } from './market-model'
+
+const NOW = Date.parse('2026-12-20T12:00:00Z')
+const LATER = '2026-12-20T12:10:00Z'
+const EARLIER = '2026-12-20T11:50:00Z'
+const U = { address: '0x00000000000000000000000000000000000000aa', symbol: 'U', decimals: 18 }
+
+type Kind = 'live' | 'lapsed' | 'test' | 'prev' | 'off' | 'down'
+function row(id: string, kind: Kind, extra: Partial<MarketRow> = {}): MarketRow {
+  const chainId = kind === 'test' ? 97 : 56
+  const fresh = kind === 'live' || kind === 'test'
+  return {
+    agentId: `${chainId}:${id}`, tokenId: id, name: `Agent ${id}`, category: 'yield', isReference: false, identityCount: 1, ownerLabel: null, host: null,
+    networks: [chainId as 56 | 97],
+    identity: { imageUrl: `https://8004scan.io/img/${id}.webp`, description: null, contractAddress: null, website: null, x402: false, registeredAt: null },
+    liveness: kind === 'down' ? 'down' : 'live', latencyMs: null, interfaces: [], protocols: [], price: null, priceProvenance: null,
+    commerce: {
+      state: fresh || kind === 'lapsed' ? 'hireable' : kind === 'prev' ? 'preview_only' : 'unavailable', serviceId: 1, chainId, provider: null,
+      priceRaw: fresh || kind === 'lapsed' ? '50000000000000000' : null, token: fresh || kind === 'lapsed' ? U : null, signedQuote: true,
+      quotedAt: EARLIER, quoteExpiresAt: kind === 'lapsed' ? EARLIER : fresh ? LATER : null, deliveredJobs: 0, failure: null,
+    },
+    warrant: { status: 'untested', testId: null, date: null, failedField: null },
+    qual: 'callable', previewable: kind === 'prev', hireBlockedReason: null, track: 'third_party' as MarketRow['track'],
+    ...extra,
+  } as MarketRow
+}
+
+describe('horizonAgent', () => {
+  it('puts a live mainnet quote in Hire now with its price', () => {
+    const { group, agent } = horizonAgent(row('1', 'live'), NOW)
+    expect(group).toBe('hire')
+    expect(agent.state).toBe('live')
+    expect(agent.label).toMatch(/U$/)
+    expect(agent.href).toBe('/agents/56/1')
+  })
+  it('never shows a lapsed quote as live', () => {
+    const { group, agent } = horizonAgent(row('2', 'lapsed'), NOW)
+    expect(group).toBe('off')
+    expect(agent.label).toBe('No live price')
+  })
+  it('puts testnet-only agents and previews in Preview only', () => {
+    expect(horizonAgent(row('3', 'test'), NOW)).toMatchObject({ group: 'preview', agent: { state: 'test', label: 'Testnet', href: '/agents/97/3' } })
+    expect(horizonAgent(row('4', 'prev'), NOW)).toMatchObject({ group: 'preview', agent: { state: 'prev', label: 'Preview only' } })
+  })
+  it('puts unanswering agents in Not hireable now', () => {
+    expect(horizonAgent(row('5', 'down'), NOW)).toMatchObject({ group: 'off', agent: { label: 'No live price' } })
+  })
+})
+
+describe('rowPlan', () => {
+  it('keeps the full row and its "List your agent" slots when there are enough agents', () => {
+    expect(rowPlan('preview', 40)).toEqual({ slots: 15, ctas: [10] })
+    expect(rowPlan('hire', 40)).toEqual({ slots: 19, ctas: [12] })
+    expect(rowPlan('off', 40)).toEqual({ slots: 15, ctas: [3, 11] })
+  })
+  it('shortens to at least nine slots and fills the rest with "List your agent"', () => {
+    for (const g of ['preview', 'hire', 'off'] as const) {
+      for (const n of [0, 1, 5, 9, 12]) {
+        const p = rowPlan(g, n)
+        expect(p.slots).toBeGreaterThanOrEqual(MIN_SLOTS)
+        expect(new Set(p.ctas).size).toBe(p.ctas.length)
+        expect(p.slots - p.ctas.length).toBeLessThanOrEqual(n)
+      }
+    }
+  })
+})
+
+describe('horizonRows', () => {
+  const make = (n: number, kind: Kind, prefix: string) => Array.from({ length: n }, (_, i) => row(`${prefix}${i}`, kind))
+  for (const n of [0, 5, 40]) {
+    it(`never leaves a blank slot or repeats an agent with ${n} agents per group`, () => {
+      const rows = horizonRows([...make(n, 'prev', 'p'), ...make(n, 'live', 'l'), ...make(n, 'off', 'o')], true, NOW)
+      expect(rows.map((r) => r.group)).toEqual(['preview', 'hire', 'off'])
+      const ids = rows.flatMap((r) => r.tiles.flatMap((t) => (t.kind === 'agent' ? [t.agent.id] : [])))
+      expect(new Set(ids).size).toBe(ids.length)
+      for (const r of rows) {
+        expect(r.tiles.length).toBeGreaterThanOrEqual(MIN_SLOTS)
+        expect(r.tiles.every((t) => t.kind === 'agent' || t.kind === 'cta')).toBe(true)
+        expect(r.count).toBe(n)
+      }
+    })
+  }
+  it('drops the counts when the list was capped', () => {
+    expect(horizonRows(make(3, 'live', 'l'), false, NOW).every((r) => r.count === null)).toBe(true)
+  })
+  it('shows outside builders before Marque reference agents in Hire now, strongest at the centre', () => {
+    const list = [row('r1', 'live', { isReference: true }), row('a', 'live'), row('b', 'live')]
+    const hire = horizonRows(list, true, NOW)[1]!
+    const centre = hire.tiles.filter((t) => t.kind === 'agent').sort((x, y) => Math.abs(x.c) - Math.abs(y.c))[0]
+    expect(centre && centre.kind === 'agent' ? centre.agent.id : null).toBe('56:a')
+  })
+})
+
+describe('arrange', () => {
+  it('keeps the same avatar apart when another choice exists', () => {
+    const slots = [-1, 0, 1].map((x) => ({ x, y: 0, skip: false }))
+    const out = arrange(slots, [{ family: 'a' }, { family: 'a' }, { family: 'b' }])
+    expect(out[1]?.family).toBe('a')
+    expect(out.filter((x) => x?.family === 'a').length).toBe(2)
+    // Two "a" tiles cannot both avoid the middle "a" in three slots, but the second pick took "b" first.
+    expect(out[0]?.family).toBe('b')
+  })
+})
