@@ -36,12 +36,12 @@ const KEY_ADDRESSES: Record<string, Array<[string, string]>> = {
   'Mainnet deployer key': [['Deployer', '0x2e010AaDFdFEbC2AdFCAFA5F83e9687ffA47C573']],
 }
 
-// The monthly cost, item by item, in US dollars (27 Nov; the production server bought for 8 Dec is not in it yet): the operator's own figures from its invoices and plans, not
+// The monthly cost, item by item, in US dollars (27 Nov; server prices from the founder on 20 Dec 2026): the operator's own figures from its invoices and plans, not
 // measurements; a zero is shown only where the service is free by its own terms or on a free plan.
 // A null amount is an item whose invoice figure has not been entered yet: shown as such and left out of the total.
 const COSTS: Array<[string, string | null, string]> = [
-  ['Production server since 8 Dec 2026 (8 vCPU, 24 GB RAM, 290 GB disk) running the site and services', null, "The operator's hosting invoice (figure not entered yet)"],
-  ['Server 01: the previous public VPS (6 vCPU, 11 GiB RAM, 193 GB disk), the site until 8 Dec 2026 and now kept for history and evidence ($12 the first month)', '8.50', "The operator's hosting invoice"],
+  ['Web Server 01: the production server since 8 Dec 2026 (8 vCPU, 24 GB RAM, 290 GB disk) running the site and services ($19.20 the first month, including setup)', '16.80', "The operator's hosting invoice"],
+  ['The previous public VPS (6 vCPU, 11 GiB RAM, 193 GB disk), the site until 8 Dec 2026 and now kept for history and evidence ($12 the first month)', '8.50', "The operator's hosting invoice"],
   ['Server 02: a second VPS (4 vCPU, 8 GB RAM) bought 27 Nov 2026 to hold signing keys apart from the web stack ($9 the first month, including a $2.40 setup fee)', '6.60', "The operator's hosting invoice"],
   ['Domain marque.trade (about $6 a year)', '0.50', "The operator's registrar invoice, spread over 12 months"],
   ['Public BSC RPC endpoints (reads and writes)', '0', 'Public endpoints, no key or plan'],
