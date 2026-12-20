@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0xe91c24fbd9e0f24512396f5ab4d8347f3892e1a2c83655464063f7bd58e64985",
+  "sha256": "0xd6007b23ba0392aa77bd4e472992ebfb1acc39b9cbdfaeeaffb5733d6ef85335",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -135,7 +135,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/positions/src/index.ts",
-      "sha256": "0xee937ee326a6a5cddd2ef95fd3b6318b3f53d08731044d07cbc26cbfa87986b2"
+      "sha256": "0xb7a6963c2eb7e32f66bae257589a1009edade4c8eb0fed5df30d7b4b3eb012d8"
     },
     {
       "path": "packages/positions/src/pancake-v3.ts",
@@ -152,6 +152,10 @@ export const MCS_CODE_ANCHOR = {
     {
       "path": "packages/positions/src/range-history.ts",
       "sha256": "0x11c1570b754779bbf4022d18b53a2ad21d9f94212467bd9381c441b157d02b74"
+    },
+    {
+      "path": "packages/positions/src/samples.ts",
+      "sha256": "0x7e3436ee1189750cfd3a162f74bba6ece5759596b21dfe0f99c52a9b832cbea2"
     },
     {
       "path": "packages/positions/src/spot.ts",
