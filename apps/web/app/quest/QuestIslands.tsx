@@ -1,13 +1,13 @@
 'use client'
-import { useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowUpRight, Check, Copy, Share2 } from 'lucide-react'
 import { campaignClock } from '@marque/commerce/client'
-import { declaredFor, questAddress, rememberQuestAddress, setDeclared } from '../_components/campaign/store'
+import { declaredFor, rememberQuestAddress, setDeclared } from '../_components/campaign/store'
 import { copyText } from '../../lib/clipboard'
-import { NoWalletLine } from '../_components/pass/NoWalletLine'
 import { track } from '../../lib/track'
 import styles from './quest.module.css'
+import sides from './both-sides.module.css'
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/
 
@@ -55,13 +55,14 @@ export function ShareProgress({ address, agents, markets, build }: { address: st
   )
 }
 
-/** Paste any address, or use the one this browser checked or connected last. No signature. */
+/**
+ * Paste any address: checked here, remembered in this browser, then opened at /quest/{address}. No signature, nothing
+ * is sent. The look is the UI pack's (Both sides): a 52 px field with a search mark and the Check button beside it.
+ */
 export function QuestChecker({ initial }: { initial?: string }) {
   const router = useRouter()
   const [value, setValue] = useState(initial ?? '')
-  const [remembered, setRemembered] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => { setRemembered(questAddress()) }, [])
   const go = (addr: string) => {
     const a = addr.trim()
     if (!ADDR.test(a)) { setError('That is not a wallet address. It starts with 0x and has 40 more characters.'); return }
@@ -70,18 +71,46 @@ export function QuestChecker({ initial }: { initial?: string }) {
     router.push(`/quest/${a}`)
   }
   return (
-    <form className={styles.checker} onSubmit={(e) => { e.preventDefault(); go(value) }} role="search" aria-label="Check a wallet">
-      <label className={styles.checkerLabel} htmlFor="quest-address">Check any wallet</label>
-      <div className={styles.checkerRow}>
-        <input id="quest-address" className={styles.checkerInput} value={value} onChange={(e) => setValue(e.target.value)} placeholder="0x… paste an address" spellCheck={false} autoComplete="off" inputMode="text" aria-invalid={error ? true : undefined} aria-describedby="quest-address-hint" />
-        <button type="submit" className="btn btn--primary">Check</button>
-      </div>
-      <NoWalletLine />
-      <p id="quest-address-hint" className={styles.checkerHint} role={error ? 'alert' : undefined}>
-        {error ?? <>No signature, nothing is sent.{remembered && remembered.toLowerCase() !== value.trim().toLowerCase() ? <> <button type="button" className={styles.linkBtn} onClick={() => go(remembered)}>Use {remembered.slice(0, 6)}…{remembered.slice(-4)}</button></> : null}</>}
-      </p>
+    <form className={sides.check} onSubmit={(e) => { e.preventDefault(); go(value) }} role="search" aria-label="Check a wallet">
+      <label className={sides.input}>
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <input id="quest-address" value={value} onChange={(e) => setValue(e.target.value)} placeholder="A campaign wallet address" aria-label="Wallet address" spellCheck={false} autoComplete="off" inputMode="text" aria-invalid={error ? true : undefined} aria-describedby={error ? 'quest-address-error' : undefined} />
+      </label>
+      <button type="submit" className={`${sides.btn} ${sides.pri} ${sides.checkBtn}`}>Check</button>
+      {error ? <p id="quest-address-error" className={sides.error} role="alert">{error}</p> : null}
     </form>
   )
+}
+
+/** "Share this record": copies the board's own address, /quest/{address}. The share card (Open Graph) is unchanged. */
+export function ShareRecord({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    if (await copyText(`${window.location.origin}/quest/${address}`)) { setCopied(true); setTimeout(() => setCopied(false), 2000) }
+  }
+  return (
+    <button type="button" className={`${sides.btn} ${sides.share}`} onClick={copy}>
+      <span aria-live="polite">{copied ? 'Link copied' : 'Share this record'}</span>
+    </button>
+  )
+}
+
+/** "Show all N": one toggle for the rows past the first eight in both columns. */
+const ShowAllContext = createContext(false)
+export function ShowAllScope({ total, ids, children }: { total: number | null; ids: string[]; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <ShowAllContext.Provider value={open}>
+      {children}
+      <button type="button" className={`${sides.btn} ${sides.more}`} aria-expanded={open} aria-controls={ids.join(' ')} onClick={() => setOpen((o) => !o)}>
+        {open ? 'Show fewer' : total === null ? 'Show all' : `Show all ${total}`}
+      </button>
+    </ShowAllContext.Provider>
+  )
+}
+export function ShowAllRest({ id, children }: { id: string; children: ReactNode }) {
+  const open = useContext(ShowAllContext)
+  return <div id={id} hidden={!open}>{children}</div>
 }
 
 /** The next-step button: counts the click (anonymous, the step only) and follows the link. */
