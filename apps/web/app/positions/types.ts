@@ -33,6 +33,17 @@ export interface VenusMarket {
   borrowedUsd: number
   liquidationPriceUsd: number | null
   pctDropToLiquidation: number | null
+  /** Venus's liquidation threshold for the market (can sit above the collateral factor); null when unread. */
+  liquidationThreshold?: number | null
+}
+
+/** The account weighted by liquidation thresholds, beside the comptroller's own getAccountLiquidity (20 Dec 2026). */
+export interface VenusLiquidation {
+  weightedUsd: number
+  health: number | null
+  chainExcessUsd: number
+  /** True only when our sum matches the comptroller's to within a cent, with every market read. */
+  agrees: boolean
 }
 
 export interface SpotBalance {
@@ -65,6 +76,9 @@ export interface PositionsResponse {
     healthFactor: number | null
     weightedCollateralUsd: number
     totalBorrowedUsd: number
+    /** Entered markets the reader could not read; above 0 the Venus totals are incomplete. */
+    unreadMarkets?: number
+    liquidation?: VenusLiquidation | null
     markets: VenusMarket[]
   }
   spot: { ok: boolean; totalValueUsd: number; idleStableUsd: number; balances: SpotBalance[] }

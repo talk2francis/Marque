@@ -64,13 +64,15 @@ const tick = (x: number, key: string | number) => (
 /** Health 0.9 to 2.1: liquidated under 1.00, the person's line, the 1.50 target and 2.00 marked. */
 export const HF_MIN = 0.9
 export const HF_MAX = 2.1
-export function HealthGauge({ hf, line, target, ghost }: { hf: number; line: number; target: number; ghost: { hf: number; text: string } | null }) {
+export function HealthGauge({ hf, line, target, ghost, borrowLimit = false }: { hf: number; line: number; target: number; ghost: { hf: number; text: string } | null; borrowLimit?: boolean }) {
   const at = (v: number) => (v - HF_MIN) / (HF_MAX - HF_MIN)
   const x = (v: number) => clamp01(at(v)) * 100
+  // On the borrow-limit basis 1.00 is the borrow limit, not Venus's liquidation line, and is named so.
+  const one = borrowLimit ? 'Borrow limit 1.00' : 'Liquidation 1.00'
   return (
     <Instrument
-      label={`Health factor ${hf.toFixed(2)}. Liquidated at 1.00, your line ${line.toFixed(2)}, target ${target.toFixed(2)}.`}
-      bottom={[{ at: at(1), text: 'Liquidated 1.00' }, { at: at(line), text: `Your line ${line.toFixed(2)}` }, { at: at(target), text: `Target ${target.toFixed(2)}` }, { at: at(2), text: '2.00' }]}
+      label={`Health factor ${hf.toFixed(2)}${borrowLimit ? ', against the borrow limit' : ''}. ${borrowLimit ? 'Borrow limit' : 'Venus can liquidate'} at 1.00, your line ${line.toFixed(2)}, target ${target.toFixed(2)}.`}
+      bottom={[{ at: at(1), text: one }, { at: at(line), text: `Your line ${line.toFixed(2)}` }, { at: at(target), text: `Target ${target.toFixed(2)}` }, { at: at(2), text: '2.00' }]}
       now={{ at: at(hf), text: `Now ${hf.toFixed(2)}` }}
       nowColor="var(--ink)"
       ghost={ghost ? { at: at(ghost.hf), text: ghost.text } : null}

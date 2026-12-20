@@ -108,6 +108,27 @@ export const pancakeV3PoolAbi = [
   { type: 'function', name: 'fee', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint24' }] },
 ] as const
 
+/**
+ * The comptroller's current `markets(address)` record, which since Venus added liquidation thresholds to the core pool
+ * carries seven fields (read on chain 20 Dec 2026). Kept apart from venusComptrollerAbi so the three-field decode the
+ * health reader has always used is unchanged; only the liquidation threshold (field 4) is used from this one.
+ */
+export const venusMarketLimitsAbi = [
+  {
+    type: 'function', name: 'markets', stateMutability: 'view',
+    inputs: [{ name: 'vToken', type: 'address' }],
+    outputs: [
+      { name: 'isListed', type: 'bool' },
+      { name: 'collateralFactorMantissa', type: 'uint256' },
+      { name: 'isVenus', type: 'bool' },
+      { name: 'liquidationThresholdMantissa', type: 'uint256' },
+      { name: 'liquidationIncentiveMantissa', type: 'uint256' },
+      { name: 'poolId', type: 'uint96' },
+      { name: 'isBorrowAllowed', type: 'bool' },
+    ],
+  },
+] as const
+
 export const venusComptrollerAbi = [
   {
     type: 'function', name: 'getAssetsIn', stateMutability: 'view',

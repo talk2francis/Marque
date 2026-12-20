@@ -2,7 +2,7 @@ import type { Brief } from '../../lib/brief'
 import { amount, countWord, pct, plural, price, priceShort, ratio, usd, usdAbout } from './format'
 import {
   LIQUIDATION_HF, TARGET_HF, isStable, lpAmounts, lpModel, knownPrices, liquidationK, priceName, repayToTarget,
-  stressModel, venusModel, type LpModel, type StressModel,
+  stressModel, venusBasis, venusComplete, venusModel, type LpModel, type StressModel, type VenusBasis,
 } from './stress'
 import type { Approvals, PositionsResponse, SpotBalance } from './types'
 
@@ -18,17 +18,22 @@ export type Tone = 'risk' | 'warn' | 'ok' | 'steel' | 'quiet'
 export type AgentCategory = 'health_factor' | 'security' | 'yield' | 'rebalancing' | 'grid'
 
 export interface LoanFacts {
+  /** Health on `basis`: Venus's liquidation line when confirmed against the comptroller, else the borrow limit. */
   hf: number
+  basis: VenusBasis
   line: number
   collateralUsd: number
   collateralWords: string | null
   borrowedUsd: number
   borrowedWords: string | null
-  /** Liquidation as a BNB price and a move from today's, when a move liquidates it. */
-  liquidation: { priceUsd: number; movePct: number; source: 'reader' | 'model' } | null
+  /** Liquidation as a BNB price and a move from today's, when a move liquidates it (only on the liquidation basis). */
+  liquidation: { priceUsd: number; movePct: number } | null
   bnbUsd: number | null
-  /** Repay to reach the target, in the largest borrowed token. */
-  repay: { amount: number; symbol: string; usd: number } | null
+  /**
+   * Repay to reach the target: the largest debt first, each token capped at what is owed in it, so no part asks for
+   * more of a token than the loan holds.
+   */
+  repay: { usd: number; parts: Array<{ amount: number; symbol: string; usd: number }> } | null
 }
 
 export interface IdleFacts {
@@ -81,6 +86,8 @@ export interface Readout {
   verdict: Segment[]
   /** Readers that did not answer, in plain words, so a total is never read as complete when it is not. */
   missing: string[]
+  /** PancakeSwap ranges (by pair) that could not be valued, so they are left out of every total. */
+  unvaluedRanges: string[]
   summary: { netUsd: number; needs: number; idleUsd: number; idleCount: number; hidden: number }
   groups: Array<{ group: Group; rows: Row[]; totalUsd: number }>
   steps: Step[]
@@ -90,7 +97,6 @@ export interface Readout {
 }
 
 const GROUP_ORDER: Group[] = ['need', 'idle', 'fine']
-const bnbMarket = (symbol: string) => priceName(symbol).toUpperCase() === 'BNB'
 
 /** "4.20 BNB and 1,200 USDT", from per-market dollar figures and prices. */
 function tokenWords(items: Array<{ symbol: string; usd: number; priceUsd: number }>): string | null {
@@ -99,42 +105,64 @@ function tokenWords(items: Array<{ symbol: string; usd: number; priceUsd: number
   return parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
 
-/** The loan's liquidation: the chain reader's own BNB figure when it applies to this model, else the model's. */
+/**
+ * The loan's liquidation as a BNB price, from the liquidation-threshold model (never the reader's per-market price,
+ * which is weighted by collateral factors, the borrow limit). Null on the borrow-limit basis or when no move liquidates.
+ */
 export function loanLiquidation(r: PositionsResponse, bnbUsd: number | null): LoanFacts['liquidation'] {
   const v = venusModel(r)
   if (!v) return null
   const k = liquidationK(v)
-  // The reader moves one market and holds the rest; that is the same model only when BNB is the one market that moves.
-  const volatileMarkets = r.venus.markets.filter((m) => !isStable(m.symbol) && (m.suppliedUsd > 0 || m.borrowedUsd > 0))
-  const bnb = volatileMarkets.length === 1 && bnbMarket(volatileMarkets[0]!.symbol) ? volatileMarkets[0]! : null
-  if (bnb && bnb.borrowedUsd === 0 && bnb.liquidationPriceUsd !== null && bnb.pctDropToLiquidation !== null) {
-    return { priceUsd: bnb.liquidationPriceUsd, movePct: -bnb.pctDropToLiquidation, source: 'reader' }
-  }
   if (k === null || bnbUsd === null) return null
-  return { priceUsd: bnbUsd * k, movePct: (k - 1) * 100, source: 'model' }
+  return { priceUsd: bnbUsd * k, movePct: (k - 1) * 100 }
+}
+
+/** Split a repayment over the borrowed tokens, largest debt first, never more of a token than is owed in it. */
+export function repayParts(markets: PositionsResponse['venus']['markets'], repayUsd: number): LoanFacts['repay'] {
+  if (!(repayUsd > 0)) return null
+  const owed = markets.filter((m) => m.borrowedUsd > 0 && m.priceUsd > 0).sort((a, b) => b.borrowedUsd - a.borrowedUsd)
+  const parts: Array<{ amount: number; symbol: string; usd: number }> = []
+  let left = repayUsd
+  for (const m of owed) {
+    if (left <= 1e-9) break
+    const take = Math.min(left, m.borrowedUsd)
+    parts.push({ amount: take / m.priceUsd, symbol: m.symbol, usd: take })
+    left -= take
+  }
+  // Every borrowed token is priced and the target never asks for more than the whole debt, so nothing is left; if a
+  // token had no price, no repayment is stated rather than an incomplete one.
+  if (!parts.length || left > Math.max(0.01, repayUsd * 1e-6)) return null
+  return { usd: repayUsd, parts }
 }
 
 function loanRow(r: PositionsResponse, bnbUsd: number | null, line: number): Row | null {
-  const hf = r.venus.healthFactor
-  if (!r.venus.ok || !r.venus.hasPosition || hf === null) return null
+  if (!venusComplete(r) || !r.venus.hasPosition) return null
+  const basis = venusBasis(r)
+  const hf = basis === 'liquidation' ? r.venus.liquidation?.health ?? null : r.venus.healthFactor
+  if (hf === null) return null
+  const weightedUsd = basis === 'liquidation' ? r.venus.liquidation!.weightedUsd : r.venus.weightedCollateralUsd
   const supplied = r.venus.markets.map((m) => ({ symbol: m.symbol, usd: m.suppliedUsd, priceUsd: m.priceUsd }))
   const borrowed = r.venus.markets.map((m) => ({ symbol: m.symbol, usd: m.borrowedUsd, priceUsd: m.priceUsd }))
   const liquidation = loanLiquidation(r, bnbUsd)
-  const repayUsd = repayToTarget(r.venus.weightedCollateralUsd, r.venus.totalBorrowedUsd, TARGET_HF)
-  const biggest = [...r.venus.markets].filter((m) => m.borrowedUsd > 0 && m.priceUsd > 0).sort((a, b) => b.borrowedUsd - a.borrowedUsd)[0]
-  const repay = repayUsd > 0 && biggest ? { amount: repayUsd / biggest.priceUsd, symbol: biggest.symbol, usd: repayUsd } : null
+  const repay = repayParts(r.venus.markets, repayToTarget(weightedUsd, r.venus.totalBorrowedUsd, TARGET_HF))
   const under = hf < line
-  const sentence = liquidation === null
-    ? 'No move in BNB brings its health down to 1.00.'
-    : `Liquidated if BNB ${liquidation.movePct < 0 ? 'falls' : 'rises'} ${pct(liquidation.movePct)}, to ${price(liquidation.priceUsd)}.`
+  let sentence: string
+  if (basis === 'borrow-limit') {
+    sentence = hf < LIQUIDATION_HF
+      ? 'Over its borrow limit now. Venus\'s liquidation line could not be confirmed for this loan, so no liquidation price is shown.'
+      : 'Health against the borrow limit. Venus\'s liquidation line could not be confirmed for this loan, so no liquidation price is shown.'
+  } else if (hf < LIQUIDATION_HF) sentence = 'Health is under 1.00 now, so Venus can liquidate it.'
+  else sentence = liquidation === null
+    ? 'No move in BNB alone brings its health down to 1.00.'
+    : `Venus could liquidate it if BNB ${liquidation.movePct < 0 ? 'falls' : 'rises'} ${pct(liquidation.movePct)}, to ${price(liquidation.priceUsd)}.`
   return {
     id: 'loan', kind: 'loan', group: under ? 'need' : 'fine', name: 'Venus loan',
-    sentence: hf < LIQUIDATION_HF ? 'Health is under 1.00 now, so Venus can liquidate it.' : sentence,
+    sentence,
     value: `Health ${hf.toFixed(2)}`, valueUsd: null,
     pill: under ? { text: 'Under your line', tone: 'risk' } : { text: 'Safe', tone: 'ok' },
     category: 'health_factor',
     loan: {
-      hf, line, collateralUsd: supplied.reduce((t, s) => t + s.usd, 0), collateralWords: tokenWords(supplied),
+      hf, basis, line, collateralUsd: supplied.reduce((t, s) => t + s.usd, 0), collateralWords: tokenWords(supplied),
       borrowedUsd: r.venus.totalBorrowedUsd, borrowedWords: tokenWords(borrowed), liquidation, bnbUsd, repay,
     },
   }
@@ -246,21 +274,26 @@ function approvalRows(approvals: Approvals): Row[] {
 function clause(row: Row): Segment[] | null {
   if (row.kind === 'loan') {
     const l = row.loan.liquidation
-    if (row.loan.hf < LIQUIDATION_HF) return [{ t: 'the Venus loan is under health 1.00 now' }]
+    if (row.loan.hf < LIQUIDATION_HF) return [{ t: row.loan.basis === 'liquidation' ? 'the Venus loan is under health 1.00 now' : 'the Venus loan is over its borrow limit' }]
     if (!l) return [{ t: 'the Venus loan is under your line of ' }, { t: row.loan.line.toFixed(2), tone: 'b' }]
-    return [{ t: `the Venus loan is liquidated if BNB ${l.movePct < 0 ? 'falls' : 'rises'} ` }, { t: pct(l.movePct), tone: 'risk' }]
+    return [{ t: `the Venus loan could be liquidated if BNB ${l.movePct < 0 ? 'falls' : 'rises'} ` }, { t: pct(l.movePct), tone: 'risk' }]
   }
   if (row.kind === 'approvals') return [{ t: `an unverified contract can spend all of its ${row.token}` }]
   return null
 }
 
-function verdictOf(grossUsd: number, debtUsd: number, needs: Row[], empty: boolean): Segment[] {
+/**
+ * The verdict. `partial`: a reader did not answer or a range could not be valued, so the sentence speaks only for
+ * what was read. `venusRead`: Venus answered for every market, the only case in which "nothing borrowed" is said.
+ */
+function verdictOf(grossUsd: number, debtUsd: number, needs: Row[], empty: boolean, partial: boolean, venusRead: boolean): Segment[] {
   if (empty) return [{ t: 'Nothing to read here yet: no tracked balance, Venus position or PancakeSwap range on this address.' }]
+  const held: Segment[] = [{ t: partial ? 'In what could be read, holds ' : 'Holds ' }, { t: usd(grossUsd), tone: 'b' }]
   const out: Segment[] = debtUsd > 0
-    ? [{ t: 'Holds ' }, { t: usd(grossUsd), tone: 'b' }, { t: ' and owes ' }, { t: usd(debtUsd), tone: 'b' }, { t: '. ' }]
-    : [{ t: 'Holds ' }, { t: usd(grossUsd), tone: 'b' }, { t: '. Nothing is borrowed. ' }]
+    ? [...held, { t: ' and owes ' }, { t: usd(debtUsd), tone: 'b' }, { t: ' on Venus. ' }]
+    : [...held, { t: venusRead ? '. Nothing is borrowed on Venus. ' : '. ' }]
   const clauses = needs.map(clause).filter((c): c is Segment[] => c !== null).slice(0, 2)
-  if (needs.length === 0 || clauses.length === 0) { out.push({ t: 'Nothing needs you now.' }); return out }
+  if (needs.length === 0 || clauses.length === 0) { out.push({ t: partial ? 'Nothing in that needs you now.' : 'Nothing needs you now.' }); return out }
   if (needs.length === 1) out.push({ t: 'One thing needs you now: ' }, ...clauses[0]!, { t: '.' })
   else out.push({ t: `${countWord(needs.length)} things need you now: ` }, ...clauses[0]!, ...(clauses[1] ? [{ t: ', and ' }, ...clauses[1]] : []), { t: '.' })
   return out
@@ -277,7 +310,10 @@ export function readout(r: PositionsResponse, opts: { line: number; dustUsd: num
   const stress = stressModel(r)
   const bnbUsd = stress?.bnbUsd ?? null
   const prices = knownPrices(r)
-  const ranges = r.pancakeV3.ok ? r.pancakeV3.positions.map((p) => lpModel(p, prices)).filter((m): m is LpModel => m !== null) : []
+  const modelled = r.pancakeV3.ok ? r.pancakeV3.positions.map((p) => lpModel(p, prices)) : []
+  const ranges = modelled.filter((m): m is LpModel => m !== null)
+  // Ranges with no price for either token, or no amounts to work liquidity back from, are named, never valued at 0.
+  const unvaluedRanges = r.pancakeV3.ok ? r.pancakeV3.positions.filter((_, i) => modelled[i] === null).map((p) => p.pair) : []
   const loan = loanRow(r, bnbUsd, line)
   const idle = idleRow(r, dustUsd)
   const rows: Row[] = [
@@ -297,22 +333,24 @@ export function readout(r: PositionsResponse, opts: { line: number; dustUsd: num
   const unpriced = balances.filter((b) => b.valueUsd === null && b.amount > 0)
   const spotUsd = balances.reduce((t, b) => t + (b.valueUsd ?? 0), 0)
   const rangesUsd = rows.reduce((t, x) => t + (x.kind === 'range' ? x.valueUsd : 0), 0)
-  const venusSupplied = r.venus.ok ? r.venus.markets.reduce((t, m) => t + m.suppliedUsd, 0) : 0
-  const debtUsd = r.venus.ok ? r.venus.totalBorrowedUsd : 0
+  const venusRead = venusComplete(r)
+  const venusSupplied = venusRead ? r.venus.markets.reduce((t, m) => t + m.suppliedUsd, 0) : 0
+  const debtUsd = venusRead ? r.venus.totalBorrowedUsd : 0
   const grossUsd = spotUsd + rangesUsd + venusSupplied
   const missing = [
     !r.spot.ok ? 'wallet balances' : null,
-    !r.venus.ok ? 'Venus' : null,
+    !r.venus.ok ? 'Venus' : !venusRead ? 'Venus (some of its markets did not answer)' : null,
     !r.pancakeV3.ok ? 'PancakeSwap ranges' : null,
   ].filter((x): x is string => x !== null)
-  const empty = missing.length === 0 && rows.length === 0 && dust.length === 0 && unpriced.length === 0 && grossUsd === 0 && debtUsd === 0
+  const partial = missing.length > 0 || unvaluedRanges.length > 0
+  const empty = missing.length === 0 && unvaluedRanges.length === 0 && rows.length === 0 && dust.length === 0 && unpriced.length === 0 && grossUsd === 0 && debtUsd === 0
   const needs = rows.filter((x) => x.group === 'need').sort((a, b) => RISK[a.kind] - RISK[b.kind])
   const idleGroup = groups.find((g) => g.group === 'idle')
 
   return {
     empty, grossUsd, debtUsd, netUsd: grossUsd - debtUsd,
-    verdict: verdictOf(grossUsd, debtUsd, needs, empty),
-    missing,
+    verdict: verdictOf(grossUsd, debtUsd, needs, empty, partial, venusRead),
+    missing, unvaluedRanges,
     summary: { netUsd: grossUsd - debtUsd, needs: needs.length, idleUsd: idleGroup?.totalUsd ?? 0, idleCount: idleGroup?.rows.length ?? 0, hidden: dust.length },
     groups,
     steps: stepsOf(r, [...needs, ...(idleGroup?.rows ?? [])]),
@@ -328,9 +366,10 @@ function stepsOf(r: PositionsResponse, rows: Row[]): Step[] {
     if (row.kind === 'loan') {
       const rp = row.loan.repay
       if (!rp) continue
+      const owed = rp.parts.flatMap((x, i) => [...(i ? [{ t: i === rp.parts.length - 1 ? ' and ' : ', ' }] : []), { t: `${amount(x.amount)} ${x.symbol}`, b: true }])
       out.push({
         rowId: row.id, category: 'health_factor',
-        parts: [{ t: 'Repay ' }, { t: `${amount(rp.amount)} ${rp.symbol}`, b: true }, { t: ` so the loan is back at ${TARGET_HF.toFixed(2)}.` }],
+        parts: [{ t: 'Repay ' }, ...owed, { t: row.loan.basis === 'liquidation' ? ` so the loan is back at health ${TARGET_HF.toFixed(2)}.` : ` so the loan is back at ${TARGET_HF.toFixed(2)} against its borrow limit.` }],
         brief: { category: 'health_factor', address: r.address, targetHf: TARGET_HF },
       })
     } else if (row.kind === 'approvals') {

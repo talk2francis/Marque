@@ -27,6 +27,8 @@ import type { Brief } from '../../lib/brief'
 const ReadWallet = dynamic(() => import('../positions/ReadWalletIsland'), { ssr: false, loading: () => null })
 
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/
+/** A free BNB Chain approval checker on another site (orchestrator, 20 Dec 2026). The link carries no address. */
+const APPROVAL_CHECKER = 'https://revoke.cash/token-approval-checker/bnb-chain'
 const TONE: Record<Tone, string> = { risk: s.risk!, warn: s.warn!, ok: s.ok!, steel: s.steel!, quiet: s.quiet! }
 
 /** Seconds since the read, ticking, so freshness is visible rather than claimed. */
@@ -174,6 +176,19 @@ export function Desk({ initialAddress, agents, line, dustUsd, chartersPaused, sa
             {ro.missing.length ? (
               <p className={s.missing} role="status">Not counted, because its reader did not answer this time: {ro.missing.join(', ')}. Read again to include it.</p>
             ) : null}
+            {ro.unvaluedRanges.length ? (
+              <p className={s.missing} role="status">
+                {ro.unvaluedRanges.length === 1 ? `A PancakeSwap range (${ro.unvaluedRanges[0]}) could not be valued` : `${ro.unvaluedRanges.length} PancakeSwap ranges (${listWords(ro.unvaluedRanges)}) could not be valued`}
+                {' '}because no price was read for its tokens, so {ro.unvaluedRanges.length === 1 ? 'it is' : 'they are'} left out of every total.
+              </p>
+            ) : null}
+            {ro.empty ? null : (
+              <p className={s.quietLine}>
+                Token approvals are not checked here, so they are not part of this reading.{' '}
+                <a className={s.link} href={APPROVAL_CHECKER} target="_blank" rel="noopener noreferrer">Check approvals on a free BNB Chain approval checker</a>
+                {' '}(another site; it does not get this address from us).
+              </p>
+            )}
 
             {ro.empty ? null : (
               <div className={s.grid}>
@@ -234,8 +249,8 @@ function rowMoved(row: Row, sc: Scenario, model: StressModel): { at: string; pil
   switch (row.kind) {
     case 'loan':
       return {
-        at: pre + (sc.loan === 'liquidated' || sc.hf === null ? 'liquidated' : `health ${sc.hf.toFixed(2)}`),
-        pill: sc.loan === 'liquidated' ? { text: 'Liquidated', tone: 'risk' } : sc.loan === 'under' ? { text: 'Under your line', tone: 'warn' } : { text: 'Safe', tone: 'ok' },
+        at: pre + (sc.hf === null ? 'no debt' : sc.loan === 'liquidated' ? 'Venus could liquidate it' : `health ${sc.hf.toFixed(2)}`),
+        pill: sc.loan === 'liquidated' ? { text: 'Could be liquidated', tone: 'risk' } : sc.loan === 'under' ? { text: 'Under your line', tone: 'warn' } : { text: 'Safe', tone: 'ok' },
       }
     case 'range': {
       const i = model.lps.findIndex((l) => l.tokenId === row.range.model.tokenId)
@@ -289,13 +304,13 @@ function RowBody({ row, moved, sc, model, agents, address, chartersPaused }: {
     const brief: Brief = { category: 'health_factor', address, targetHf: TARGET_HF }
     return (
       <>
-        <HealthGauge hf={l.hf} line={l.line} target={TARGET_HF} ghost={moved && sc && sc.hf !== null ? { hf: sc.hf, text: atPrice } : null} />
+        <HealthGauge hf={l.hf} line={l.line} target={TARGET_HF} borrowLimit={l.basis === 'borrow-limit'} ghost={moved && sc && sc.hf !== null ? { hf: sc.hf, text: atPrice } : null} />
         <div className={`${s.facts} ${s.num}`}>
           <div><span className={s.k}>Collateral</span><b>{usd(l.collateralUsd)}</b>{l.collateralWords ? <small>{l.collateralWords}</small> : null}</div>
           <div><span className={s.k}>Borrowed</span><b>{usd(l.borrowedUsd)}</b>{l.borrowedWords ? <small>{l.borrowedWords}</small> : null}</div>
           {l.liquidation ? (
             <div>
-              <span className={s.k}>Liquidated if BNB reaches</span><b className={s.r}>{price(l.liquidation.priceUsd)}</b>
+              <span className={s.k}>Venus could liquidate if BNB reaches</span><b className={s.r}>{price(l.liquidation.priceUsd)}</b>
               {l.bnbUsd !== null ? <small>{`${Math.abs(l.liquidation.movePct).toFixed(1)}% ${l.liquidation.movePct < 0 ? 'below' : 'above'} ${price(l.bnbUsd)}`}</small> : null}
             </div>
           ) : null}
@@ -303,7 +318,7 @@ function RowBody({ row, moved, sc, model, agents, address, chartersPaused }: {
         <div className={s.two}>
           <Agents list={agents.health_factor} brief={brief} />
           <p className={s.ch}>
-            Loan Guard could keep it at {TARGET_HF.toFixed(2)} for you: it repays whenever health drops under {l.line.toFixed(2)}.
+            Loan Guard can repay toward {TARGET_HF.toFixed(2)} for you whenever health drops under {l.line.toFixed(2)}. It cannot guarantee against liquidation.
             {chartersPaused ? ' New charters are paused while signing moves to a separate server.' : null}
             {chartersPaused ? null : <> <a className={s.link} href={`/charters/new?kind=loan&chain=56&account=${address}`}>Guard this loan</a></>}
           </p>

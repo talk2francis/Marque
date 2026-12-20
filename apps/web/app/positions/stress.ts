@@ -145,8 +145,24 @@ export function lpAt(m: LpModel, k: number): { x: number; y: number; valueUsd: n
 
 // ---- Venus ---------------------------------------------------------------------------------------------------
 
-/** Collateral (weighted by each market's collateral factor) and debt, split by whether they move with BNB. */
+/**
+ * Which weights a loan is read with. `liquidation`: each market's liquidation threshold, used only when the sum
+ * matches the comptroller's own getAccountLiquidity (so liquidation figures are Venus's own line). `borrow-limit`:
+ * collateral factors, the borrow limit, which is never presented as a liquidation line.
+ */
+export type VenusBasis = 'liquidation' | 'borrow-limit'
+
+/** Whether the Venus read covers every entered market, so its totals can be shown at all. */
+export const venusComplete = (r: PositionsResponse): boolean => r.venus.ok && !((r.venus.unreadMarkets ?? 0) > 0)
+
+export function venusBasis(r: PositionsResponse): VenusBasis {
+  const l = r.venus.liquidation
+  return l && l.agrees && r.venus.markets.every((m) => typeof m.liquidationThreshold === 'number') ? 'liquidation' : 'borrow-limit'
+}
+
+/** Collateral (weighted per `basis`) and debt, split by whether they move with BNB. */
 export interface VenusModel {
+  basis: VenusBasis
   cs: number
   cv: number
   bs: number
@@ -158,11 +174,12 @@ export interface VenusModel {
 }
 
 export function venusModel(r: PositionsResponse): VenusModel | null {
-  if (!r.venus.ok || !r.venus.hasPosition) return null
-  const v: VenusModel = { cs: 0, cv: 0, bs: 0, bv: 0, suppliedS: 0, suppliedV: 0, borrowedS: 0, borrowedV: 0 }
+  if (!venusComplete(r) || !r.venus.hasPosition) return null
+  const basis = venusBasis(r)
+  const v: VenusModel = { basis, cs: 0, cv: 0, bs: 0, bv: 0, suppliedS: 0, suppliedV: 0, borrowedS: 0, borrowedV: 0 }
   for (const m of r.venus.markets) {
     const st = isStable(m.symbol)
-    const w = m.suppliedUsd * m.collateralFactor
+    const w = m.suppliedUsd * (basis === 'liquidation' ? m.liquidationThreshold ?? 0 : m.collateralFactor)
     if (st) { v.cs += w; v.bs += m.borrowedUsd; v.suppliedS += m.suppliedUsd; v.borrowedS += m.borrowedUsd }
     else { v.cv += w; v.bv += m.borrowedUsd; v.suppliedV += m.suppliedUsd; v.borrowedV += m.borrowedUsd }
   }
@@ -181,6 +198,8 @@ export function hfAt(v: VenusModel, k: number): number | null {
  * (cs + cv k) / (bs + bv k) = 1  =>  k = (bs - cs) / (cv - bv).
  */
 export function liquidationK(v: VenusModel): number | null {
+  // A borrow-limit reading says nothing about where Venus liquidates.
+  if (v.basis !== 'liquidation') return null
   if (!(v.bs + v.bv > 0)) return null
   const den = v.cv - v.bv
   if (Math.abs(den) < 1e-12) return null
@@ -188,10 +207,11 @@ export function liquidationK(v: VenusModel): number | null {
   return Number.isFinite(k) && k > 0 ? k : null
 }
 
+/** `liquidated` means Venus could liquidate at that price (a scenario, never an executed liquidation). */
 export type LoanState = 'liquidated' | 'under' | 'safe'
-export function loanState(hf: number | null, line: number): LoanState {
+export function loanState(hf: number | null, line: number, basis: VenusBasis = 'liquidation'): LoanState {
   if (hf === null) return 'safe'
-  if (hf < LIQUIDATION_HF) return 'liquidated'
+  if (hf < LIQUIDATION_HF) return basis === 'liquidation' ? 'liquidated' : 'under'
   return hf < line ? 'under' : 'safe'
 }
 
@@ -237,7 +257,7 @@ export function stressModel(r: PositionsResponse): StressModel | null {
   if (bnbUsd === null) return null
   const prices = knownPrices(r)
   let spotStableUsd = 0, spotVolatileUsd = 0
-  for (const b of r.spot.balances) {
+  for (const b of r.spot.ok ? r.spot.balances : []) {
     if (b.valueUsd === null || !(b.valueUsd > 0)) continue
     if (isStable(b.symbol)) spotStableUsd += b.valueUsd
     else spotVolatileUsd += b.valueUsd
@@ -250,7 +270,7 @@ export function stressModel(r: PositionsResponse): StressModel | null {
   return {
     bnbUsd, spotStableUsd, spotVolatileUsd, lps, venus,
     liquidationPct: k === null ? null : (k - 1) * 100,
-    liquidatedNow: hfNow !== null && hfNow < LIQUIDATION_HF,
+    liquidatedNow: venus !== null && venus.basis === 'liquidation' && hfNow !== null && hfNow < LIQUIDATION_HF,
     tag: tagLp && tagLp.volatile && tagLp.nowUsd !== null ? { symbol: priceName(tagLp.volatile), usd: tagLp.nowUsd } : null,
   }
 }
@@ -281,7 +301,7 @@ export function at(m: StressModel, pct: number, line: number): Scenario {
   const venusNet = v ? v.suppliedS + v.suppliedV * k - v.borrowedS - v.borrowedV * k : 0
   const net = m.spotStableUsd + m.spotVolatileUsd * k + lps.reduce((t, l) => t + l.valueUsd, 0) + venusNet
   const hf = v ? hfAt(v, k) : null
-  return { pct, k, bnbUsd: m.bnbUsd * k, net, hf, loan: loanState(hf, line), lps, tagUsd: m.tag ? m.tag.usd * k : null }
+  return { pct, k, bnbUsd: m.bnbUsd * k, net, hf, loan: loanState(hf, line, v?.basis), lps, tagUsd: m.tag ? m.tag.usd * k : null }
 }
 
 /**
@@ -339,7 +359,7 @@ export function chartGeometry(m: StressModel, line: number): ChartGeometry {
   const pad = span > 0 ? span * 0.12 : Math.max(1, Math.abs(hi) * 0.1)
   lo -= pad; hi += pad
   const g = { ymin: lo, ymax: hi }
-  const dead = (s: Scenario) => s.hf !== null && s.hf < LIQUIDATION_HF - 1e-9
+  const dead = (s: Scenario) => s.loan === 'liquidated' && s.hf !== null && s.hf < LIQUIDATION_HF - 1e-9
   const runs: ChartGeometry['runs'] = []
   const area: string[] = []
   let cur: { liquidated: boolean; pts: Scenario[] } | null = null
@@ -358,7 +378,7 @@ export function chartGeometry(m: StressModel, line: number): ChartGeometry {
     else if (cur.liquidated !== liq) {
       // Runs meet at the exact liquidation point: it closes the old run and opens the new one.
       const prev: Scenario | undefined = cur.pts[cur.pts.length - 1]
-      const exact = s.hf !== null && Math.abs(s.hf - LIQUIDATION_HF) < 1e-6
+      const exact = s.hf !== null && Math.abs(s.hf - LIQUIDATION_HF) < 1e-6 && m.venus?.basis === 'liquidation'
       if (exact) cur.pts.push(s)
       flush()
       cur = { liquidated: liq, pts: !exact && prev ? [prev] : [] }
@@ -367,7 +387,7 @@ export function chartGeometry(m: StressModel, line: number): ChartGeometry {
   }
   flush()
   let liqZone: ChartGeometry['liqZone'] = null
-  if (m.venus) {
+  if (m.venus && m.venus.basis === 'liquidation') {
     if (m.liquidatedNow && m.liquidationPct === null) liqZone = { x0: 0, x1: CHART_W }
     else if (m.liquidationPct !== null) {
       const x = Math.min(CHART_W, Math.max(0, xOfPct(m.liquidationPct)))

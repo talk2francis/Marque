@@ -67,11 +67,11 @@ describe('Venus health and liquidation', () => {
     expect(hfAt(v, k)).toBeCloseTo(1, 9)
   })
   it('liquidates on a rise when the debt moves with BNB and the collateral does not', () => {
-    const vv = { cs: 1600, cv: 0, bs: 0, bv: 1000, suppliedS: 2000, suppliedV: 0, borrowedS: 0, borrowedV: 1000 }
+    const vv = { basis: 'liquidation' as const, cs: 1600, cv: 0, bs: 0, bv: 1000, suppliedS: 2000, suppliedV: 0, borrowedS: 0, borrowedV: 1000 }
     expect(liquidationK(vv)).toBeCloseTo(1.6, 9)
   })
   it('has no liquidation move when nothing on the loan moves', () => {
-    expect(liquidationK({ cs: 800, cv: 0, bs: 500, bv: 0, suppliedS: 1000, suppliedV: 0, borrowedS: 500, borrowedV: 0 })).toBeNull()
+    expect(liquidationK({ basis: 'liquidation', cs: 800, cv: 0, bs: 500, bv: 0, suppliedS: 1000, suppliedV: 0, borrowedS: 500, borrowedV: 0 })).toBeNull()
   })
   it('repays exactly to the target, as the package does', () => {
     const repay = repayToTarget(r.venus.weightedCollateralUsd, r.venus.totalBorrowedUsd, TARGET_HF)

@@ -14,11 +14,12 @@ import {
  */
 
 const BAND_COLOURS = ['var(--brass)', 'var(--cat-grid)', 'var(--cat-yield)', 'var(--cat-health)'] as const
-const NOTE = 'Every token that is not a stablecoin moves by the same percentage as BNB; stablecoins stay at $1. Venus liquidates when health reaches 1.00 and can sell part of the collateral then.'
+const NOTE = 'A scenario, not a forecast: every token that is not a stablecoin moves by the same percentage as BNB; stablecoins stay at $1. Venus can liquidate a loan once health reaches 1.00. Past that point the line shows worth before any liquidation: it does not simulate a liquidation, its penalty or the balances left after one.'
+const NOTE_BORROW_LIMIT = ' Venus\'s liquidation line could not be confirmed for this loan, so the chart marks no liquidation and its health is against the borrow limit.'
 
 export function loanWords(sc: Scenario): { text: string; colour: string } | null {
   if (sc.hf === null) return null
-  if (sc.loan === 'liquidated') return { text: 'Liquidated', colour: 'var(--oxide)' }
+  if (sc.loan === 'liquidated') return { text: 'Could be liquidated', colour: 'var(--oxide)' }
   return { text: `Health ${sc.hf.toFixed(2)}`, colour: sc.loan === 'under' ? 'var(--amber)' : 'var(--moss)' }
 }
 
@@ -110,7 +111,7 @@ export function StressCard({ model, pct, setPct, line, scenario, now }: {
           <line x1={CHART_W / 2} x2={CHART_W / 2} y1="0" y2={CHART_H} style={{ stroke: 'var(--ink-3)' }} strokeWidth="1" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
         </svg>
         {liqX && liqX.x1 - liqX.x0 > 40 ? (
-          <span className={s.pbZ} style={{ left: `${liqX.x0 / 10}%`, width: `${(liqX.x1 - liqX.x0) / 10}%`, color: 'var(--oxide)' }} aria-hidden="true">Loan liquidated</span>
+          <span className={s.pbZ} style={{ left: `${liqX.x0 / 10}%`, width: `${(liqX.x1 - liqX.x0) / 10}%`, color: 'var(--oxide)' }} aria-hidden="true">Venus could liquidate</span>
         ) : null}
         {g.bands.map((b, i) => (
           <span key={i} className={s.pbZ} style={{ left: `${b.x0 / 10}%`, width: `${(b.x1 - b.x0) / 10}%`, color: BAND_COLOURS[i % BAND_COLOURS.length] }} aria-hidden="true">{b.label}</span>
@@ -140,7 +141,7 @@ export function StressCard({ model, pct, setPct, line, scenario, now }: {
           </button>
         ))}
       </div>
-      <p className={s.pbNote}>{NOTE}</p>
+      <p className={s.pbNote}>{NOTE}{model.venus && model.venus.basis === 'borrow-limit' ? NOTE_BORROW_LIMIT : ''}</p>
     </section>
   )
 }

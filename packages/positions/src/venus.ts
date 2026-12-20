@@ -1,7 +1,7 @@
 import type { Address, PublicClient } from 'viem'
 import { publicClient } from '@marque/chain'
 import {
-  BSC_ADDRESSES, erc20MetaAbi, venusComptrollerAbi, venusOracleAbi, vTokenAbi,
+  BSC_ADDRESSES, erc20MetaAbi, venusComptrollerAbi, venusMarketLimitsAbi, venusOracleAbi, vTokenAbi,
 } from './abis.js'
 import { onchain, ok, fail, type Q, type ReaderResult, type ReadContext } from './provenance.js'
 
@@ -46,6 +46,26 @@ export interface VenusMarket {
    */
   liquidationPriceUsd: number | null
   pctDropToLiquidation: number | null
+  /**
+   * Fraction of this asset's value counted before Venus can liquidate, 0..1, from the comptroller's current market
+   * record; null when that record could not be read. Since Venus added liquidation thresholds to the core pool it can
+   * sit above `collateralFactor` (the borrow limit). Informational: nothing above uses it.
+   */
+  liquidationThreshold: number | null
+}
+
+/**
+ * The account weighted by liquidation thresholds instead of collateral factors, with the comptroller's own answer
+ * beside it. `agrees` is true only when our sum minus debt matches getAccountLiquidity to within a cent (or 0.01%),
+ * which also catches any rule this reader does not model (an e-mode pool, a market it could not read).
+ */
+export interface VenusLiquidation {
+  weightedUsd: number
+  /** weightedUsd / totalBorrowed; null with no debt. */
+  health: number | null
+  /** getAccountLiquidity: liquidity minus shortfall, in USD. */
+  chainExcessUsd: number
+  agrees: boolean
 }
 
 export interface VenusAccount {
@@ -61,6 +81,10 @@ export interface VenusAccount {
    */
   healthFactor: Q | null
   hasPosition: boolean
+  /** Entered markets dropped because a read for them failed. Above 0, the totals above are incomplete. */
+  unreadMarkets: number
+  /** Null when a liquidation threshold or the comptroller's account liquidity could not be read. */
+  liquidation: VenusLiquidation | null
 }
 
 function round3(n: number): number {
@@ -135,21 +159,30 @@ export async function venusReader(
       totalBorrowedUsd: onchain(0, 'USD'),
       healthFactor: null,
       hasPosition: false,
+      unreadMarkets: 0,
+      liquidation: null,
     }, ctx)
   }
 
   // These calls share the same pinned block and do not depend on one another.
   // Starting them together avoids five network round trips without changing a value.
-  const [snapshots, marketInfos, prices, vSymbols, underlyings] = await Promise.all([
+  const [snapshots, marketInfos, prices, vSymbols, underlyings, limits, accountLiquidity] = await Promise.all([
     client.multicall({ contracts: assetsIn.map(v => ({ address: v, abi: vTokenAbi, functionName: 'getAccountSnapshot', args: [account] })), allowFailure: true, blockNumber }),
     client.multicall({ contracts: assetsIn.map(v => ({ address: comptroller, abi: venusComptrollerAbi, functionName: 'markets', args: [v] })), allowFailure: true, blockNumber }),
     client.multicall({ contracts: assetsIn.map(v => ({ address: oracle, abi: venusOracleAbi, functionName: 'getUnderlyingPrice', args: [v] })), allowFailure: true, blockNumber }),
     client.multicall({ contracts: assetsIn.map(v => ({ address: v, abi: vTokenAbi, functionName: 'symbol' })), allowFailure: true, blockNumber }),
     client.multicall({ contracts: assetsIn.map(v => ({ address: v, abi: vTokenAbi, functionName: 'underlying' })), allowFailure: true, blockNumber }),
+    // Additive reads for the liquidation threshold; a failure leaves every figure above unchanged.
+    client.multicall({ contracts: assetsIn.map(v => ({ address: comptroller, abi: venusMarketLimitsAbi, functionName: 'markets', args: [v] })), allowFailure: true, blockNumber })
+      .catch(() => assetsIn.map(() => ({ status: 'failure' as const }))),
+    client.readContract({ address: comptroller, abi: venusComptrollerAbi, functionName: 'getAccountLiquidity', args: [account], blockNumber })
+      .catch(() => null),
   ]) as unknown as [
     Array<MulticallResult<readonly [bigint, bigint, bigint, bigint]>>,
     Array<MulticallResult<readonly [boolean, bigint, boolean]>>,
     Array<MulticallResult<bigint>>, Array<MulticallResult<string>>, Array<MulticallResult<Address>>,
+    Array<MulticallResult<readonly [boolean, bigint, boolean, bigint, bigint, bigint, boolean]>>,
+    readonly [bigint, bigint, bigint] | null,
   ]
 
   // vBNB has no underlying(). Metadata for all other markets is independent too.
@@ -169,15 +202,17 @@ export async function venusReader(
   const markets: VenusMarket[] = []
   let weightedCollateralUsd = 0
   let totalBorrowedUsd = 0
+  let unreadMarkets = 0
 
   for (let i = 0; i < assetsIn.length; i++) {
     const vToken = assetsIn[i]
     const snap = snapshots[i]
     const info = marketInfos[i]
     const price = prices[i]
-    if (!vToken || snap?.status !== 'success' || !snap.result) continue
-    if (info?.status !== 'success' || !info.result) continue
-    if (price?.status !== 'success' || price.result === undefined) continue
+    if (!vToken || snap?.status !== 'success' || !snap.result) { unreadMarkets++; continue }
+    if (info?.status !== 'success' || !info.result) { unreadMarkets++; continue }
+    if (price?.status !== 'success' || price.result === undefined) { unreadMarkets++; continue }
+    const limit = limits[i]
 
     const [, vTokenBalance, borrowBalance, exchangeRate] = snap.result
     const [, collateralFactorMantissa] = info.result
@@ -213,6 +248,7 @@ export async function venusReader(
       borrowedUsd,
       liquidationPriceUsd: null,
       pctDropToLiquidation: null,
+      liquidationThreshold: limit?.status === 'success' && typeof limit.result?.[3] === 'bigint' ? Number(limit.result[3]) / Number(WAD) : null,
     })
   }
 
@@ -231,6 +267,7 @@ export async function venusReader(
   }
 
   const hf = healthFactorOf(weightedCollateralUsd, totalBorrowedUsd)
+  const liquidation = liquidationOf(markets, totalBorrowedUsd, unreadMarkets, accountLiquidity)
 
   return ok({
     address: account,
@@ -239,5 +276,23 @@ export async function venusReader(
     totalBorrowedUsd: onchain(totalBorrowedUsd, 'USD'),
     healthFactor: hf === null ? null : onchain(round3(hf), 'HF'),
     hasPosition: markets.some((m) => m.supplied > 0 || m.borrowed > 0),
+    unreadMarkets,
+    liquidation,
   }, ctx)
+}
+
+/** The liquidation-threshold view of an account, checked against the comptroller's getAccountLiquidity. */
+export function liquidationOf(
+  markets: ReadonlyArray<Pick<VenusMarket, 'suppliedUsd' | 'liquidationThreshold'>>,
+  totalBorrowedUsd: number,
+  unreadMarkets: number,
+  accountLiquidity: readonly [bigint, bigint, bigint] | null,
+): VenusLiquidation | null {
+  if (!accountLiquidity || accountLiquidity[0] !== 0n) return null
+  if (markets.some((m) => m.liquidationThreshold === null)) return null
+  const weightedUsd = markets.reduce((t, m) => t + m.suppliedUsd * (m.liquidationThreshold ?? 0), 0)
+  const chainExcessUsd = (Number(accountLiquidity[1]) - Number(accountLiquidity[2])) / Number(WAD)
+  const ours = weightedUsd - totalBorrowedUsd
+  const agrees = unreadMarkets === 0 && Math.abs(ours - chainExcessUsd) <= Math.max(0.01, Math.abs(chainExcessUsd) * 1e-4)
+  return { weightedUsd, health: healthFactorOf(weightedUsd, totalBorrowedUsd), chainExcessUsd, agrees }
 }

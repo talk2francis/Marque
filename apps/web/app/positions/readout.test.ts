@@ -14,11 +14,11 @@ const groupsOf = (x: Readout) => Object.fromEntries(x.groups.map((g) => [g.group
 describe('the verdict and the groups, per fixture', () => {
   it('a loan under the line needs you now, with its liquidation move in the verdict', () => {
     const x = read(base({ venus: venus(2220) }))
-    expect(verdictText(x.verdict)).toBe('Holds $3,112 and owes $2,220. One thing needs you now: the Venus loan is liquidated if BNB falls 17.6%.')
+    expect(verdictText(x.verdict)).toBe('Holds $3,112 and owes $2,220 on Venus. One thing needs you now: the Venus loan could be liquidated if BNB falls 17.6%.')
     expect(x.verdict.find((s) => s.tone === 'risk')?.t).toBe('17.6%')
     expect(groupsOf(x)).toEqual({ need: ['loan'] })
     const loan = x.groups[0]!.rows[0]!
-    expect(loan.sentence).toBe('Liquidated if BNB falls 17.6%, to $375.00.')
+    expect(loan.sentence).toBe('Venus could liquidate it if BNB falls 17.6%, to $375.00.')
     expect(loan.value).toBe('Health 1.12')
     expect(loan.pill).toEqual({ text: 'Under your line', tone: 'risk' })
     expect(x.summary.needs).toBe(1)
@@ -26,14 +26,14 @@ describe('the verdict and the groups, per fixture', () => {
   })
   it('a safe loan is fine for now', () => {
     const x = read(base({ venus: venus(1000) }))
-    expect(verdictText(x.verdict)).toBe('Holds $3,112 and owes $1,000. Nothing needs you now.')
+    expect(verdictText(x.verdict)).toBe('Holds $3,112 and owes $1,000 on Venus. Nothing needs you now.')
     expect(groupsOf(x)).toEqual({ fine: ['loan'] })
     expect(x.groups[0]!.rows[0]!.pill).toEqual({ text: 'Safe', tone: 'ok' })
     expect(x.steps).toEqual([])
   })
   it('no loan says nothing is borrowed', () => {
     const x = read(base({ ...idle(2400, 50) }))
-    expect(verdictText(x.verdict)).toBe('Holds $2,400. Nothing is borrowed. Nothing needs you now.')
+    expect(verdictText(x.verdict)).toBe('Holds $2,400. Nothing is borrowed on Venus. Nothing needs you now.')
   })
   it('an LP in range is fine, with its dollar range', () => {
     const x = read(base(rangesOf(usdtFirstRange('11', 'WBNB', L_WBNB, 430, 470, BNB))))
@@ -80,7 +80,7 @@ describe('the verdict and the groups, per fixture', () => {
     expect(x.groups).toEqual([])
     expect(x.dust.map((d) => d.symbol)).toEqual(['BNB', 'USDT'])
     expect(x.summary.hidden).toBe(2)
-    expect(verdictText(x.verdict)).toBe('Holds $0.56. Nothing is borrowed. Nothing needs you now.')
+    expect(verdictText(x.verdict)).toBe('Holds $0.56. Nothing is borrowed on Venus. Nothing needs you now.')
   })
   it('an empty wallet says so instead of a zero', () => {
     const x = read(base())
@@ -109,7 +109,7 @@ describe('next steps', () => {
       ...rangesOf(usdtFirstRange('12', 'CAKE', L_CAKE, 1.55, 1.9, CAKE), usdtFirstRange('14', 'CAKE', L_CAKE, 1.55, 1.9, CAKE), usdtFirstRange('15', 'CAKE', L_CAKE, 1.55, 1.9, CAKE)),
     }))
     expect(x.steps).toHaveLength(4)
-    expect(x.steps[0]!.parts.map((p) => p.t).join('')).toBe('Repay 560 USDT so the loan is back at 1.50.')
+    expect(x.steps[0]!.parts.map((p) => p.t).join('')).toBe('Repay 560 USDT so the loan is back at health 1.50.')
     expect(x.steps[0]!.brief).toEqual({ category: 'health_factor', address: x.steps[0]!.brief.category === 'health_factor' ? x.steps[0]!.brief.address : '', targetHf: 1.5 })
     expect(x.steps.map((s) => s.category)).toEqual(['health_factor', 'yield', 'rebalancing', 'rebalancing'])
   })
@@ -123,7 +123,7 @@ describe('token approvals (no reader yet)', () => {
   })
   it('would add the row, the second clause and its step once a reader passes rows', () => {
     const x = read(base({ venus: venus(2220) }), [{ token: 'USDT', spender: '0x0000000000000000000000000000000000000bad', spenderName: null, verified: false, unlimited: true, amount: null, linkedToPosition: false }])
-    expect(verdictText(x.verdict)).toBe('Holds $3,112 and owes $2,220. Two things need you now: the Venus loan is liquidated if BNB falls 17.6%, and an unverified contract can spend all of its USDT.')
+    expect(verdictText(x.verdict)).toBe('Holds $3,112 and owes $2,220 on Venus. Two things need you now: the Venus loan could be liquidated if BNB falls 17.6%, and an unverified contract can spend all of its USDT.')
     expect(x.steps.map((s) => s.category)).toEqual(['health_factor', 'security'])
   })
 })

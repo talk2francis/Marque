@@ -25,11 +25,21 @@ export function base(over: Partial<PositionsResponse> = {}): PositionsResponse {
   }
 }
 
-const market = (symbol: string, priceUsd: number, suppliedUsd: number, borrowedUsd: number, cf = 0.8): VenusMarket => ({
-  symbol, collateralFactor: cf, priceUsd, suppliedUsd, borrowedUsd, liquidationPriceUsd: null, pctDropToLiquidation: null,
+export const market = (symbol: string, priceUsd: number, suppliedUsd: number, borrowedUsd: number, cf = 0.8, lt: number | null = cf): VenusMarket => ({
+  symbol, collateralFactor: cf, priceUsd, suppliedUsd, borrowedUsd, liquidationPriceUsd: null, pctDropToLiquidation: null, liquidationThreshold: lt,
 })
 
-/** 4.20 BNB and 1,200 USDT supplied at a collateral factor of 0.8, `borrowed` USDT owed. Reader figures included. */
+/** The comptroller's answer for a set of markets, as the reader returns it when its threshold sum agrees. */
+export function confirmed(markets: VenusMarket[], agrees = true): NonNullable<PositionsResponse['venus']['liquidation']> {
+  const weightedUsd = markets.reduce((t, m) => t + m.suppliedUsd * (m.liquidationThreshold ?? 0), 0)
+  const borrowed = markets.reduce((t, m) => t + m.borrowedUsd, 0)
+  return { weightedUsd, health: borrowed > 0 ? weightedUsd / borrowed : null, chainExcessUsd: weightedUsd - borrowed, agrees }
+}
+
+/**
+ * 4.20 BNB and 1,200 USDT supplied at a collateral factor and liquidation threshold of 0.8, `borrowed` USDT owed, with
+ * the comptroller's answer agreeing. Reader figures included.
+ */
 export function venus(borrowed: number): PositionsResponse['venus'] {
   const bnb = market('BNB', BNB, 4.2 * BNB, 0)
   const usdt = market('USDT', 1, 1200, borrowed)
@@ -40,6 +50,7 @@ export function venus(borrowed: number): PositionsResponse['venus'] {
   return {
     ok: true, error: null, hasPosition: true, healthFactor: Math.round((weighted / borrowed) * 1000) / 1000,
     weightedCollateralUsd: weighted, totalBorrowedUsd: borrowed, markets: [bnb, usdt],
+    unreadMarkets: 0, liquidation: confirmed([bnb, usdt]),
   }
 }
 
