@@ -31,7 +31,7 @@ function rateTo(store: Map<Element, Rated>, row: Element, target: number, ms: nu
 
 const KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function HorizonWall({ className, label, children }: { className: string; label: string; children: ReactNode }) {
+export function HorizonWall({ className, label, children }: { className?: string; label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const stage = ref.current
@@ -43,7 +43,7 @@ export function HorizonWall({ className, label, children }: { className: string;
     const rated = new Map<Element, Rated>()
     const timers: Array<ReturnType<typeof setTimeout>> = []
     const off: Array<() => void> = []
-    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Document, type: K, f: (e: HTMLElementEventMap[K]) => void) => {
+    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, f: (e: HTMLElementEventMap[K]) => void) => {
       el.addEventListener(type, f as EventListener)
       off.push(() => el.removeEventListener(type, f as EventListener))
     }
@@ -118,7 +118,8 @@ export function HorizonWall({ className, label, children }: { className: string;
       const io = new IntersectionObserver((entries) => { visible = entries.some((x) => x.isIntersecting); apply() })
       io.observe(band)
       off.push(() => io.disconnect())
-      on(document, 'visibilitychange', apply)
+      document.addEventListener('visibilitychange', apply)
+      off.push(() => document.removeEventListener('visibilitychange', apply))
     }
 
     return () => {
@@ -132,7 +133,7 @@ export function HorizonWall({ className, label, children }: { className: string;
 
 /** A Hire now tile's price, re-read in the browser with every other price on the page (one shared request). */
 export function TilePrice({ id, commerce, initial, className, offClassName }: {
-  id: string; commerce: MarketRow['commerce']; initial: string; className: string; offClassName: string
+  id: string; commerce: MarketRow['commerce']; initial: string; className?: string; offClassName?: string
 }) {
   const { terms, now } = useAgentTerms(id, commerce)
   // Before mount the server's reading stands (server and hydration agree); after it, only a fresh quote shows a price.

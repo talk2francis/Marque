@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { arrange, horizonAgent, horizonRows, rowPlan, MIN_SLOTS } from './horizon-rows'
 import type { MarketRow } from './market-model'
+import { EMPTY_TRACK } from '../../lib/agent-track'
 
 const NOW = Date.parse('2026-12-20T12:00:00Z')
 const LATER = '2026-12-20T12:10:00Z'
@@ -22,7 +23,7 @@ function row(id: string, kind: Kind, extra: Partial<MarketRow> = {}): MarketRow 
       quotedAt: EARLIER, quoteExpiresAt: kind === 'lapsed' ? EARLIER : fresh ? LATER : null, deliveredJobs: 0, failure: null,
     },
     warrant: { status: 'untested', testId: null, date: null, failedField: null },
-    qual: 'callable', previewable: kind === 'prev', hireBlockedReason: null, track: 'third_party' as MarketRow['track'],
+    qual: 'callable', previewable: kind === 'prev', hireBlockedReason: null, track: EMPTY_TRACK(chainId),
     ...extra,
   } as MarketRow
 }
