@@ -1,4 +1,30 @@
-## 20 December 2026: first baseline on the current production server
+## 20 December 2026, 15:56 UTC: after turning off TCP slow start after idle
+
+Same release (eb29e8a8), workload file, thresholds and stop rules as the morning baseline below. One server change
+in between: the handover runbook `tcp-idle` set `net.ipv4.tcp_slow_start_after_idle` from 1 to 0 at 15:56 UTC, so a
+connection keeps its sending window across a visitor's pause.
+
+- Real run `real-20261220t1556z-tcpidle` ([run 50646947957](https://github.com/talk2francis/Marque/actions/runs/50646947957)),
+  15:56 UTC (16:56 Lagos). Artifact SHA-256 ff17c502…e5aa, equal to GitHub's digest.
+
+| Visitors | Requests | Requests/s | Page p95 | API p95 | 5xx | Hold | Result |
+|---|---|---|---|---|---|---|---|
+| 25 | 2,436 | 21.0 | 0.14 s | 0.11 s | 0 | complete | met |
+| 50 | 4,734 | 40.9 | 0.37 s | 0.32 s | 0 | complete | met |
+| 100 | 9,767 | 84.2 | 0.19 s | 0.15 s | 0 | complete | met |
+| 250 | 23,134 | 199.2 | 0.40 s | 0.26 s | 0 | complete | met |
+| 500 | 45,389 | 390.0 | 0.50 s | 0.31 s | 0 | complete | met |
+
+Host, read every 30 seconds through the run: no PM2 restart, memory available never under 17.4 GiB, no database
+deadlock, no statement over 1 s, no edge upstream error.
+
+**What changed and what did not.** The median time spent receiving a body at 25 visitors fell from 264 ms to 1.4 ms:
+that is the change at work. This runner was also nearer the server than the morning one (TCP connect p99 58 ms
+against 129 ms), so part of the lower time to first byte (median 92 ms against 134 ms) is distance, not the server.
+A run from a far runner is the check that the pass does not depend on distance. At 500 the generator received
+about 299 Mbit/s; the next limit to look at is bandwidth and page weight, not CPU.
+
+## 20 December 2026, 07:25 UTC: first baseline on the current production server
 
 Release eb29e8a8, unchanged workload (`read-mix.js` SHA-256 7cc2ed4d…0e09, the same file as the 16 November runs),
 thresholds and stop rules. Started by the capacity lane after a dry run.
