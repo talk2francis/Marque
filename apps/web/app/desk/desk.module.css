@@ -27,6 +27,7 @@
 .pri { background: var(--brass); border-color: var(--brass); color: var(--ink-inverse); }
 .pri:hover:not(:disabled) { background: color-mix(in srgb, var(--brass) 88%, var(--ink)); border-color: var(--brass); }
 .bSm { min-height: 36px; padding: 0 13px; border-radius: 11px; font-size: 13px; }
+.wShort { display: none; }
 
 /* ---- Address reader ---- */
 .reader { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
@@ -239,6 +240,9 @@ a.agentSub:hover { color: var(--ink-2); }
 @media (max-width: 640px) {
   .reader { margin-top: 20px; }
   .reader .b { min-height: 46px; flex: 1; }
+  /* At 390 the long label ran into the button's edge (live 20 Dec 2026); the button keeps it as its name. */
+  .wLong { display: none; }
+  .wShort { display: inline; }
   .input { height: 48px; }
   .read { margin-top: 28px; }
   .meta { gap: 10px; }

@@ -61,6 +61,16 @@ export function agentHref(agentId: string): string {
   return `/agents/${chain === '97' ? '97' : '56'}/${id}`
 }
 
+/**
+ * The avatar family the wall keeps apart: one operator's agents named "Brand <separator> service" share a brand even
+ * when each serves its avatar from its own URL (live, 20 Dec 2026: six agents of one operator sat side by side in Hire
+ * now). Otherwise the avatar's own source.
+ */
+export function familyOf(name: string, src: string): string {
+  const m = /^(.{2,40}?)(?:\s+(?:\u2014|\u2013|-|\|)|:)\s+\S/.exec(name.trim())
+  return m ? `brand:${m[1]!.toLowerCase()}` : src
+}
+
 /** Which group and tile a listed agent belongs to, at `now`. Pulled agents never reach this list (failed: 'group'). */
 export function horizonAgent(r: MarketRow, now = Date.now()): { group: HorizonGroup; agent: HorizonAgent } {
   const terms = termsOf(r.commerce, now)
@@ -74,7 +84,7 @@ export function horizonAgent(r: MarketRow, now = Date.now()): { group: HorizonGr
   const src = avatarSource({ id: r.agentId, reference: r.isReference, imageUrl: r.identity.imageUrl, size: 132 })
   const agent: HorizonAgent = {
     id: r.agentId, name: r.name, href: agentHref(r.agentId), category: r.category, reference: r.isReference,
-    imageUrl: r.identity.imageUrl, state, label, family: src.src ?? `none:${r.agentId}`,
+    imageUrl: r.identity.imageUrl, state, label, family: familyOf(r.name, src.src ?? `none:${r.agentId}`),
   }
   return { group: state === 'live' ? 'hire' : state === 'off' ? 'off' : 'preview', agent }
 }

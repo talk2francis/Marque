@@ -66,6 +66,7 @@ export type Row =
   | { id: string; kind: 'idle'; group: Group; name: string; sentence: string; value: string; valueUsd: number; pill: { text: string; tone: Tone }; category: 'yield'; idle: IdleFacts }
   | { id: string; kind: 'range'; group: Group; name: string; sentence: string; value: string; valueUsd: number; pill: { text: string; tone: Tone }; category: 'rebalancing'; range: RangeFacts }
   | { id: string; kind: 'spot'; group: Group; name: string; sentence: string; value: string; valueUsd: number; pill: { text: string; tone: Tone }; category: 'grid'; spot: SpotFacts }
+  | { id: string; kind: 'supply'; group: Group; name: string; sentence: string; value: string; valueUsd: number; pill: { text: string; tone: Tone }; category: 'yield'; supply: { usd: number; words: string | null } }
   | { id: string; kind: 'approvals'; group: Group; name: string; sentence: string; value: string; valueUsd: null; pill: { text: string; tone: Tone }; category: 'security'; token: string; risky: number }
 
 export interface Step {
@@ -165,6 +166,23 @@ function loanRow(r: PositionsResponse, bnbUsd: number | null, line: number): Row
       hf, basis, line, collateralUsd: supplied.reduce((t, s) => t + s.usd, 0), collateralWords: tokenWords(supplied),
       borrowedUsd: r.venus.totalBorrowedUsd, borrowedWords: tokenWords(borrowed), liquidation, bnbUsd, repay,
     },
+  }
+}
+
+/**
+ * A Venus supply with nothing borrowed against it. Counted in "Holds" since the first version, but shown as no row,
+ * so the page said "No positions over $1" beside a total that included it (live 20 Dec 2026).
+ */
+function supplyRow(r: PositionsResponse, dustUsd: number): Row | null {
+  if (!venusComplete(r) || !r.venus.hasPosition || r.venus.totalBorrowedUsd > 0) return null
+  const usdSupplied = r.venus.markets.reduce((t, m) => t + m.suppliedUsd, 0)
+  if (!(usdSupplied >= dustUsd)) return null
+  const words = tokenWords(r.venus.markets.map((m) => ({ symbol: m.symbol, usd: m.suppliedUsd, priceUsd: m.priceUsd })))
+  return {
+    id: 'supply', kind: 'supply', group: 'fine', name: 'Venus supply',
+    sentence: `${words ?? 'Supplied'} on Venus, with nothing borrowed against it.`,
+    value: usd(usdSupplied), valueUsd: usdSupplied, pill: { text: 'Supplied', tone: 'ok' }, category: 'yield',
+    supply: { usd: usdSupplied, words },
   }
 }
 
@@ -302,7 +320,7 @@ function verdictOf(grossUsd: number, debtUsd: number, needs: Row[], empty: boole
 export const verdictText = (v: Segment[]): string => v.map((s) => s.t).join('').trim()
 
 /** Risk order inside "Needs you now": a loan under its line first. */
-const RISK: Record<Row['kind'], number> = { loan: 0, approvals: 1, idle: 2, range: 3, spot: 4 }
+const RISK: Record<Row['kind'], number> = { loan: 0, approvals: 1, idle: 2, range: 3, supply: 4, spot: 5 }
 
 /** `line` is LOAN_LINE and `dustUsd` DUST_USD from @marque/positions, passed in by the page. */
 export function readout(r: PositionsResponse, opts: { line: number; dustUsd: number; approvals?: Approvals }): Readout {
@@ -316,8 +334,10 @@ export function readout(r: PositionsResponse, opts: { line: number; dustUsd: num
   const unvaluedRanges = r.pancakeV3.ok ? r.pancakeV3.positions.filter((_, i) => modelled[i] === null).map((p) => p.pair) : []
   const loan = loanRow(r, bnbUsd, line)
   const idle = idleRow(r, dustUsd)
+  const supply = loan ? null : supplyRow(r, dustUsd)
   const rows: Row[] = [
     ...(loan ? [loan] : []),
+    ...(supply ? [supply] : []),
     ...approvalRows(opts.approvals ?? null),
     ...(idle ? [idle] : []),
     ...ranges.map(rangeRow).sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)),

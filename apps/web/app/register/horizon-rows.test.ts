@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrange, horizonAgent, horizonRows, rowPlan, MIN_SLOTS } from './horizon-rows'
+import { arrange, familyOf, horizonAgent, horizonRows, rowPlan, MIN_SLOTS } from './horizon-rows'
 import type { MarketRow } from './market-model'
 import { EMPTY_TRACK } from '../../lib/agent-track'
 
@@ -102,5 +102,25 @@ describe('arrange', () => {
     expect(out.filter((x) => x?.family === 'a').length).toBe(2)
     // Two "a" tiles cannot both avoid the middle "a" in three slots, but the second pick took "b" first.
     expect(out[0]?.family).toBe('b')
+  })
+})
+
+describe('familyOf', () => {
+  it('groups one operator\'s "Brand, service" names whatever their avatar URL', () => {
+    expect(familyOf('Brain on BNB \u2014 DeFi Agent', 'a')).toBe(familyOf('Brain on BNB \u2014 BSC Grid Planner', 'b'))
+    expect(familyOf('Mandate: Risk', 'a')).toBe('brand:mandate')
+    expect(familyOf('Hyperliquid Agent', 'img-1')).toBe('img-1')
+  })
+  it('keeps six agents of one operator apart in Hire now', () => {
+    const NOW2 = Date.parse('2026-12-20T12:00:00Z')
+    const list = [
+      ...Array.from({ length: 6 }, (_, i) => row(`b${i}`, 'live', { name: `Brain on BNB \u2014 Service ${i}` })),
+      ...Array.from({ length: 12 }, (_, i) => row(`o${i}`, 'live', { name: `Other ${i}` })),
+    ]
+    const hire = horizonRows(list, true, NOW2)[1]!
+    const fam = hire.tiles.map((t) => (t.kind === 'agent' ? t.agent.family : null))
+    for (let i = 1; i < fam.length; i++) {
+      if (fam[i] !== null && fam[i] === fam[i - 1]) throw Error(`same family side by side at ${i}`)
+    }
   })
 })

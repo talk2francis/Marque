@@ -53,6 +53,9 @@
   background: linear-gradient(transparent, var(--canvas));
   pointer-events: none;
 }
+/* Day: the page ground is light, so the fade stays inside the bottom padding and the funnel's light text keeps its dark
+   ground (live check 20 Dec 2026: at 280 px the labels and the footer line faded to light on light). */
+:global([data-theme='day']) .fade { height: 110px; }
 
 /* Twinkles over the star field: 2 px dots, the larger ones 3 px with a 6 px glow. */
 .twinkle {
@@ -304,7 +307,9 @@
 /* Phones (BRIEF 3.8). */
 @media (max-width: 699px) {
   .band { zoom: 1; padding-bottom: 28px; }
-  .earth { top: -267px; }
+  /* The reference's phone earth is 1100 px wide, which puts the horizon behind the word (live check 20 Dec 2026). */
+  .earth { top: -267px; width: 1100px; }
+  :global([data-theme='day']) .fade { height: 28px; }
   .stage { height: 236px; perspective: 420px; perspective-origin: 50% 44%; }
   .fit { transform: scale3d(0.42, 0.42, 0.42); }
   .tile { --th: 150px; }
