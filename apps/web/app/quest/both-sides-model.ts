@@ -2,6 +2,7 @@ import { CAMPAIGN, marketplaceName } from '@marque/commerce/rules'
 import {
   capital, categoryWord, closeAt, clockLabel, dayLabel, DELIVERED_NOT_COMPLETED, listWords, networkWord, numberWord, ordinal, windowLabel,
 } from './both-sides-copy'
+import { referenceAgentByToken } from '../../lib/reference-agents'
 
 /**
  * Set and Earn "Both sides" (UI pack 5.3), as a pure model: the board for one wallet, from the quest projection
@@ -134,7 +135,16 @@ export function completedInWindow(fundedAt: string | null, completedAt: string |
 export const shortAddress = (a: string): string => `${a.slice(0, 6)}…${a.slice(-4)}`
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 export const agentKey = (a: Pick<BoardAgent, 'chainId' | 'tokenId'>): string => `${a.chainId}:${a.tokenId}`
-export const agentLabel = (a: Pick<BoardAgent, 'name' | 'tokenId'>): string => a.name?.trim() || `Agent #${a.tokenId}`
+/**
+ * One agent, one name (invariant 18): a Marque reference agent is named from the reference list on both networks,
+ * never by its token id (live 20 Dec 2026 the board read "Agent #341555" where every other page says Sluicegate).
+ */
+export function agentName(chainId: number, tokenId: string | null | undefined, name: string | null | undefined): string | null {
+  const ref = tokenId ? referenceAgentByToken(`${chainId}:registry:${tokenId}`) : undefined
+  if (ref) return ref.name
+  return name?.trim() || (tokenId ? `Agent #${tokenId}` : null)
+}
+export const agentLabel = (a: Pick<BoardAgent, 'name' | 'tokenId' | 'chainId'>): string => agentName(a.chainId, a.tokenId, a.name) ?? `Agent #${a.tokenId}`
 
 /** The agent the right side follows: the one asked for, else the one with the most checks observed. */
 export function pickAgent(q: BoardQuest, wanted?: string | null): BoardAgent | null {
@@ -225,7 +235,7 @@ function madeCard(h: BoardHire, x: BoardExtras, team: boolean): MadeCard {
     : [...parts, ...(kind ? [kind] : [])].join(', ')
   return {
     side: 'left', key,
-    name: h.agent.name?.trim() || (h.agent.tokenId ? `Agent #${h.agent.tokenId}` : 'Agent not identified'),
+    name: agentName(h.chainId, h.agent.tokenId, h.agent.name) ?? 'Agent not identified',
     avatarId: info?.id ?? (h.agent.tokenId ? `${h.chainId}:${h.agent.tokenId}` : `${h.chainId}:wallet:${h.provider}`),
     imageUrl: info?.imageUrl ?? null, reference: info?.reference ?? false,
     status, line,

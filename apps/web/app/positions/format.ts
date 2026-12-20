@@ -43,6 +43,8 @@ export function amount(v: number): string {
   if (a === 0) return '0'
   if (a >= 100) return grouped(Math.round(a), 0)
   if (a >= 1) return grouped(a, 2)
+  // Never scientific notation (live 20 Dec 2026: "7.2e-17 BNB"); a trace reads as under a millionth.
+  if (a < 1e-6) return 'under 0.000001'
   return String(Number(a.toPrecision(4)))
 }
 

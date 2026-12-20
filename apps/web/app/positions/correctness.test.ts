@@ -191,3 +191,29 @@ describe('approvals stay out while unchecked', () => {
     expect(verdictText(x.verdict)).not.toMatch(/approv/i)
   })
 })
+
+describe('live review fixes (20 Dec 2026)', () => {
+  it('a Venus supply with no debt is a row, so the total is never shown beside "no positions"', () => {
+    const ms = [market('USDT', 1, 1.47, 0)]
+    const x = read(base({ venus: { ok: true, error: null, hasPosition: true, healthFactor: null, weightedCollateralUsd: 1.18, totalBorrowedUsd: 0, markets: ms, unreadMarkets: 0, liquidation: null } }))
+    const rows = x.groups.flatMap((g) => g.rows)
+    expect(rows.map((r) => r.kind)).toEqual(['supply'])
+    expect(rows[0]!.sentence).toBe('1.47 USDT on Venus, with nothing borrowed against it.')
+    expect(verdictText(x.verdict)).toBe('Holds $1.47. Nothing is borrowed on Venus. Nothing needs you now.')
+  })
+  it('a trace balance never prints in scientific notation', async () => {
+    const { amount } = await import('./format')
+    expect(amount(7.2e-17)).toBe('under 0.000001')
+    expect(amount(0.0001234)).toBe('0.0001234')
+    expect(amount(0.5)).toBe('0.5')
+  })
+})
+
+describe('VAI debt and "nothing borrowed"', () => {
+  it('never says nothing is borrowed while the VAI debt is unread', () => {
+    const ms = [market('USDT', 1, 50, 0)]
+    const x = read(base({ venus: { ok: true, error: null, hasPosition: true, healthFactor: null, weightedCollateralUsd: 40, totalBorrowedUsd: 0, markets: ms, unreadMarkets: 0, vaiDebtUsd: null, liquidation: null } }))
+    expect(verdictText(x.verdict)).not.toMatch(/Nothing is borrowed/)
+    expect(x.groups.flatMap((g) => g.rows).some((r) => r.kind === 'supply')).toBe(false)
+  })
+})

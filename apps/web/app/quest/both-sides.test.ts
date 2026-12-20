@@ -283,3 +283,15 @@ describe('no sample figures in production code', () => {
     }
   })
 })
+
+describe('one agent, one name on the board', () => {
+  it('names reference agents from the reference list on both networks, never by token id', async () => {
+    const { agentName } = await import('./both-sides-model')
+    const { REFERENCE_AGENTS } = await import('../../lib/reference-agents')
+    const ref = REFERENCE_AGENTS[0]!
+    expect(agentName(56, String(ref.erc8004.tokenId), null)).toBe(ref.name)
+    expect(agentName(97, String(ref.erc8004Testnet.tokenId), 'something else')).toBe(ref.name)
+    expect(agentName(56, '999999999', 'Outside Agent')).toBe('Outside Agent')
+    expect(agentName(56, '999999999', null)).toBe('Agent #999999999')
+  })
+})
