@@ -1,3 +1,32 @@
+## 20 December 2026: first baseline on the current production server
+
+Release eb29e8a8, unchanged workload (`read-mix.js` SHA-256 7cc2ed4d…0e09, the same file as the 16 November runs),
+thresholds and stop rules. Started by the capacity lane after a dry run.
+
+- Dry run `dry-20261220t0709z` ([run 50594894689](https://github.com/talk2francis/Marque/actions/runs/50594894689)):
+  no requests, plan 25 to 500 visitors, artifact SHA-256 0f593157…c98a, equal to GitHub's own digest.
+- Real run `real-20261220t0725z` ([run 50596297916](https://github.com/talk2francis/Marque/actions/runs/50596297916)),
+  07:25 UTC (08:25 Lagos). The measured traffic over the previous 24 hours was flat at about 0.2 requests a second.
+  Artifact SHA-256 bbcef4a1…fd3c, equal to GitHub's digest.
+
+| Visitors | Requests | Requests/s | Page p95 | API p95 | 5xx | Hold | Result |
+|---|---|---|---|---|---|---|---|
+| 25 | 1,895 | 16.3 | 0.67 s | 0.41 s | 0 | complete | met |
+| 50 | 3,884 | 33.3 | 0.65 s | 0.41 s | 0 | complete | met |
+| 100 | 7,692 | 66.0 | 0.67 s | 0.41 s | 0 | complete | met |
+| 250 | 19,186 | 164.5 | 0.66 s | 0.41 s | 0 | complete | met |
+| 500 | 34,479 | 295.2 | 1.62 s | 0.83 s | 0 | complete | page target missed; run stopped |
+
+Host, read every 30 seconds through the run: no PM2 restart, memory available never under 18.4 GiB, no database
+deadlock, no statement over 5 s, no edge upstream error.
+
+**What limits it.** The time to the first byte stayed about 134 ms (one round trip from the generator) up to 250
+visitors. Most page time was receiving the body: 60 to 300 KB (uncompressed, since this generator does not ask for
+compression), in 2 to 4 more round trips, at every load level. That is the kernel restarting each connection's sending
+window after the visitors' pauses. The server's CPUs were mostly idle. At 500 the generator received about
+227 Mbit/s, and both the first byte and the receive time grew (p95 0.44 s and 0.89 s). The next change is the
+`tcp-idle` runbook (handover PR #22), measured by re-running this test unchanged.
+
 ## 18 December 2026: how capacity runs are started and recorded from now on
 
 Not yet measured on the new production server. The record's latest featured run is still the old server's.
