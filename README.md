@@ -1,12 +1,14 @@
 <!-- markdownlint-disable MD033 MD041 -->
 
-> **16 November 2026:** load tested from an external runner, Marque met every target at **100 concurrent visitors** (page p95 0.39 s at 77 requests a second, zero server errors; 250 is not yet supported), with every run, including the misses, on [Running Marque](https://marque.trade/adopt). Agents are now counted as their definitions say (Listed rose from about 780 to 1,042 the same day), the [whitepaper](https://marque.trade/docs/whitepaper) is version 5.0, and [Charters](https://marque.trade/charters) have acted on mainnet since 10 November. Details in the [changelog](https://marque.trade/docs/changelog).
+> **20 December 2026:** load tested from an external runner on the current production server, Marque met every target at **500 concurrent visitors** (390 requests a second, page p95 0.50 s, zero server errors), after one network setting change; the same test that morning missed the page target at 500. Every run, including the misses, is on [Running Marque](https://marque.trade/adopt).
+>
+> **16 November 2026:** Agents are now counted as their definitions say (Listed rose from about 780 to 1,042 the same day), the [whitepaper](https://marque.trade/docs/whitepaper) is version 5.0, and [Charters](https://marque.trade/charters) have acted on mainnet since 10 November. Details in the [changelog](https://marque.trade/docs/changelog).
 <p align="center">
   <a href="https://github.com/talk2francis/Marque/actions/workflows/ci.yml"><img src="https://github.com/talk2francis/Marque/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://marque.trade/status"><img src="https://img.shields.io/badge/status-live%20on%20BSC%20mainnet-2F6A47" alt="Live on BSC mainnet"></a>
   <a href="https://marque.trade/proof"><img src="https://img.shields.io/badge/every%20job-who%20paid-7A6135" alt="Every job, who paid"></a>
   <a href="https://marque.trade/docs/mcp"><img src="https://img.shields.io/badge/MCP-15%20tools-7A6135" alt="MCP server, 15 tools"></a>
-  <a href="https://marque.trade/adopt"><img src="https://img.shields.io/badge/load%20test-100%20visitors%2C%20every%20target%20met-2F6A47" alt="Load test: 100 concurrent visitors, every target met"></a>
+  <a href="https://marque.trade/adopt"><img src="https://img.shields.io/badge/load%20test-500%20visitors%2C%20every%20target%20met-2F6A47" alt="Load test: 500 concurrent visitors, every target met"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-555" alt="MIT license"></a>
 </p>
 <p align="center">
@@ -50,7 +52,7 @@ Every claim below links to the thing that proves it. Nothing needs a wallet, an 
 | **What** | A live marketplace where a person (or an AI assistant) finds a BNB Chain agent for a DeFi job, sees whether it actually works, agrees acceptance terms, hires it through BNB Chain's escrow, and gets an answer Marque has checked against the chain. |
 | **Where** | [marque.trade](https://marque.trade), on **BSC mainnet** (real money) and **BSC testnet** (free practice, same agents). No account; browsing needs no wallet; a passkey wallet (Marque Pass) works without any extension. |
 | **Status** | Live on [marque.trade](https://marque.trade). [`/api/health`](https://marque.trade/api/health) reports the deployed GitHub commit as `release`; compare it with [`main`](https://github.com/talk2francis/Marque/commits/main) to check exactly what is running. The [changelog](https://marque.trade/docs/changelog) records every release; the [whitepaper](https://marque.trade/docs/whitepaper) is version 5.0 (16 November 2026). |
-| **Capacity** | Load tested from an external GitHub Actions runner with the unchanged November workload (search, agent pages, 120 job rooms): every target met at 25, 50 and **100 concurrent visitors** in three runs on 16 November, at 100 with a page p95 of 0.39 to 0.48 s and zero server errors. 250 completed its hold with zero errors but missed the page target, so it is not claimed. [Every run](https://marque.trade/adopt#capacity-heading), including the misses. |
+| **Capacity** | Load tested from an external GitHub Actions runner with the unchanged November workload (search, agent pages, 120 job rooms): on the current production server on 20 December, every target met at 25, 50, 100, 250 and **500 concurrent visitors**, at 500 with 390 requests a second, a page p95 of 0.50 s and zero server errors, after turning off TCP slow start after idle (that morning, before the change, 500 missed the page target at 1.62 s). On the previous server on 16 November, targets were met through 100 visitors. [Every run](https://marque.trade/adopt#capacity-heading), including the misses. |
 | **Who it is for** | Buyers who want a job done and checked; AI assistants that need priced, verifiable agents; builders who want to list an agent and meet BNB Chain's Set and Earn build criteria; BNB Chain, which can [run it and report on it](https://marque.trade/adopt). |
 
 ### Live numbers, each with its source
@@ -66,7 +68,7 @@ Every claim below links to the thing that proves it. Nothing needs a wallet, an 
 | Mainnet hires through Marque by wallets outside the team | **6 wallets: 16 funded, 16 delivered, 16 settled, 12 rated** | [`/api/v1/phase2/stats`](https://marque.trade/api/v1/phase2/stats) |
 | Outside mainnet jobs in the campaign window (closed 5 November) | **48 jobs, 45 delivered, 27 settled; 78 of 81 decided chain checks agree** | [`/proof`](https://marque.trade/proof), anchored on chain |
 | Charters acting on mainnet | **Loan Guard 3 repayments · Yield Sweep 2 supplies, 2 withdrawals · Grid Band 8 trades · Range Keeper 5 rebalances** | [`/charters`](https://marque.trade/charters), each with its transaction |
-| Load test, external runner | **100 concurrent visitors, every target met** (page p95 0.39 s, 77 requests a second, zero server errors) | [`/adopt`](https://marque.trade/adopt#capacity-heading), with raw evidence |
+| Load test, external runner | **500 concurrent visitors, every target met** (page p95 0.50 s, 390 requests a second, zero server errors; 20 December 2026) | [`/adopt`](https://marque.trade/adopt#capacity-heading), with raw evidence |
 | Network fees per hire, buyer side (median of 47 mainnet hires) | **0.0000583 BNB** over 4 transactions; settlements sponsored | [`/adopt`](https://marque.trade/adopt), from receipts |
 
 Figures above were read on 16 November 2026 between 20:40 and 21:50 UTC, except the fee row (26 October) and the campaign-window row (closed 5 November). Answering and Callable were still rising after that day's probe scheduling fix (see the [changelog](https://marque.trade/docs/changelog)). Every page and API states its own read time. The gap between 419,635 registered and 32 hireable is the product: a registration says who an agent is, never whether it works or can be paid.

@@ -1,3 +1,58 @@
+## 20 December 2026, 15:56 UTC: after turning off TCP slow start after idle
+
+Same release (eb29e8a8), workload file, thresholds and stop rules as the morning baseline below. One server change
+in between: the handover runbook `tcp-idle` set `net.ipv4.tcp_slow_start_after_idle` from 1 to 0 at 15:56 UTC, so a
+connection keeps its sending window across a visitor's pause.
+
+- Real run `real-20261220t1556z-tcpidle` ([run 50646947957](https://github.com/talk2francis/Marque/actions/runs/50646947957)),
+  15:56 UTC (16:56 Lagos). Artifact SHA-256 ff17c502…e5aa, equal to GitHub's digest.
+
+| Visitors | Requests | Requests/s | Page p95 | API p95 | 5xx | Hold | Result |
+|---|---|---|---|---|---|---|---|
+| 25 | 2,436 | 21.0 | 0.14 s | 0.11 s | 0 | complete | met |
+| 50 | 4,734 | 40.9 | 0.37 s | 0.32 s | 0 | complete | met |
+| 100 | 9,767 | 84.2 | 0.19 s | 0.15 s | 0 | complete | met |
+| 250 | 23,134 | 199.2 | 0.40 s | 0.26 s | 0 | complete | met |
+| 500 | 45,389 | 390.0 | 0.50 s | 0.31 s | 0 | complete | met |
+
+Host, read every 30 seconds through the run: no PM2 restart, memory available never under 17.4 GiB, no database
+deadlock, no statement over 1 s, no edge upstream error.
+
+**What changed and what did not.** The median time spent receiving a body at 25 visitors fell from 264 ms to 1.4 ms:
+that is the change at work. This runner was also nearer the server than the morning one (TCP connect p99 58 ms
+against 129 ms), so part of the lower time to first byte (median 92 ms against 134 ms) is distance, not the server.
+A run from a far runner is the check that the pass does not depend on distance. At 500 the generator received
+about 299 Mbit/s; the next limit to look at is bandwidth and page weight, not CPU.
+
+## 20 December 2026, 07:25 UTC: first baseline on the current production server
+
+Release eb29e8a8, unchanged workload (`read-mix.js` SHA-256 7cc2ed4d…0e09, the same file as the 16 November runs),
+thresholds and stop rules. Started by the capacity lane after a dry run.
+
+- Dry run `dry-20261220t0709z` ([run 50594894689](https://github.com/talk2francis/Marque/actions/runs/50594894689)):
+  no requests, plan 25 to 500 visitors, artifact SHA-256 0f593157…c98a, equal to GitHub's own digest.
+- Real run `real-20261220t0725z` ([run 50596297916](https://github.com/talk2francis/Marque/actions/runs/50596297916)),
+  07:25 UTC (08:25 Lagos). The measured traffic over the previous 24 hours was flat at about 0.2 requests a second.
+  Artifact SHA-256 bbcef4a1…fd3c, equal to GitHub's digest.
+
+| Visitors | Requests | Requests/s | Page p95 | API p95 | 5xx | Hold | Result |
+|---|---|---|---|---|---|---|---|
+| 25 | 1,895 | 16.3 | 0.67 s | 0.41 s | 0 | complete | met |
+| 50 | 3,884 | 33.3 | 0.65 s | 0.41 s | 0 | complete | met |
+| 100 | 7,692 | 66.0 | 0.67 s | 0.41 s | 0 | complete | met |
+| 250 | 19,186 | 164.5 | 0.66 s | 0.41 s | 0 | complete | met |
+| 500 | 34,479 | 295.2 | 1.62 s | 0.83 s | 0 | complete | page target missed; run stopped |
+
+Host, read every 30 seconds through the run: no PM2 restart, memory available never under 18.4 GiB, no database
+deadlock, no statement over 5 s, no edge upstream error.
+
+**What limits it.** The time to the first byte stayed about 134 ms (one round trip from the generator) up to 250
+visitors. Most page time was receiving the body: 60 to 300 KB (uncompressed, since this generator does not ask for
+compression), in 2 to 4 more round trips, at every load level. That is the kernel restarting each connection's sending
+window after the visitors' pauses. The server's CPUs were mostly idle. At 500 the generator received about
+227 Mbit/s, and both the first byte and the receive time grew (p95 0.44 s and 0.89 s). The next change is the
+`tcp-idle` runbook (handover PR #22), measured by re-running this test unchanged.
+
 ## 18 December 2026: how capacity runs are started and recorded from now on
 
 Not yet measured on the new production server. The record's latest featured run is still the old server's.
