@@ -27,7 +27,7 @@ export const NAV: NavLink[] = [
 
 /**
  * The main links with Charters (AGENTS.md section 14) after Positions once CHARTERS_PUBLIC is on, with its small
- * "New" mark until CHARTERS_NEW_UNTIL. The header decides on the server and hands the list to the client nav.
+ * "New" mark while new charters are paused or until CHARTERS_NEW_UNTIL. The header decides on the server and hands the list to the client nav.
  */
 export function navWith(charters: { on: boolean; isNew: boolean }): NavLink[] {
   if (!charters.on) return NAV

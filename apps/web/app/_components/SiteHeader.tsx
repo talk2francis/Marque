@@ -14,6 +14,7 @@ import { LazyWallet } from './shell/LazyWallet'
 import { FooterPulse } from './shell/FooterPulse'
 import { navWith, type Active } from './nav-items'
 import { chartersPublic } from '../../lib/charters-access'
+import { CHARTERS_PAUSED } from '../../lib/charters-pause'
 import { footerActions } from '../../lib/post-close'
 import { OPERATOR } from '../../lib/operator'
 
@@ -27,8 +28,10 @@ import { OPERATOR } from '../../lib/operator'
  * folded into its dot), Connect, theme. Under 1024 px the nav and pills move into the drawer.
  */
 export function SiteHeader({ active }: { active?: Active }) {
+  // The "New" mark stays while new charters are paused (Francis, 20 Dec 2026: the feature is not live yet), and
+  // otherwise until CHARTERS_NEW_UNTIL.
   const until = Date.parse(process.env['CHARTERS_NEW_UNTIL'] ?? '')
-  const nav = navWith({ on: chartersPublic(), isNew: Number.isFinite(until) && Date.now() < until })
+  const nav = navWith({ on: chartersPublic(), isNew: CHARTERS_PAUSED || (Number.isFinite(until) && Date.now() < until) })
   return (
     <>
       <a href="#main" className="skip-link">Skip to content</a>
