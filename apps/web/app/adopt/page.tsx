@@ -36,11 +36,13 @@ const KEY_ADDRESSES: Record<string, Array<[string, string]>> = {
   'Mainnet deployer key': [['Deployer', '0x2e010AaDFdFEbC2AdFCAFA5F83e9687ffA47C573']],
 }
 
-// The monthly cost, item by item, in US dollars (27 Nov): the operator's own figures from its invoices and plans, not
+// The monthly cost, item by item, in US dollars (27 Nov; the production server bought for 8 Dec is not in it yet): the operator's own figures from its invoices and plans, not
 // measurements; a zero is shown only where the service is free by its own terms or on a free plan.
-const COSTS: Array<[string, string, string]> = [
-  ['Server 01: the public VPS (6 vCPU, 11 GiB RAM, 193 GB disk) running the site and services ($12 the first month)', '8.50', "The operator's hosting invoice"],
-  ['Server 02: a second VPS (4 vCPU, 8 GB RAM) bought 27 Nov 2026 to hold signing keys apart from the web stack; being set up ($9 the first month, including a $2.40 setup fee)', '6.60', "The operator's hosting invoice"],
+// A null amount is an item whose invoice figure has not been entered yet: shown as such and left out of the total.
+const COSTS: Array<[string, string | null, string]> = [
+  ['Production server since 8 Dec 2026 (8 vCPU, 24 GB RAM, 290 GB disk) running the site and services', null, "The operator's hosting invoice (figure not entered yet)"],
+  ['Server 01: the previous public VPS (6 vCPU, 11 GiB RAM, 193 GB disk), the site until 8 Dec 2026 and now kept for history and evidence ($12 the first month)', '8.50', "The operator's hosting invoice"],
+  ['Server 02: a second VPS (4 vCPU, 8 GB RAM) bought 27 Nov 2026 to hold signing keys apart from the web stack ($9 the first month, including a $2.40 setup fee)', '6.60', "The operator's hosting invoice"],
   ['Domain marque.trade (about $6 a year)', '0.50', "The operator's registrar invoice, spread over 12 months"],
   ['Public BSC RPC endpoints (reads and writes)', '0', 'Public endpoints, no key or plan'],
   ['NodeReal key (transfer history; MegaFuel gas sponsorship for settles)', '31.00', "The plan on the operator's account"],
@@ -50,6 +52,9 @@ const COSTS: Array<[string, string, string]> = [
   ['Source and CI (public GitHub repository, Actions)', '0', 'Free for public repositories'],
   ['Health alerts (Telegram bot)', '0', 'The Telegram Bot API is free'],
 ]
+
+const costTotal = COSTS.reduce((n, [, a]) => n + (a === null ? 0 : Number(a)), 0)
+const costsMissing = COSTS.filter(([, a]) => a === null).length
 
 const KEYS: Array<[string, string, string, string]> = [
   ['Buyers’ keys', 'In the buyer’s own wallet, or made on the buyer’s device from a passkey (Marque Pass)', 'Sign the buyer’s own hires and ratings', 'Marque never receives, stores or uses one. No server route accepts a user key.'],
@@ -87,13 +92,13 @@ export default async function AdoptPage() {
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead><tr><th>Item</th><th>Per month</th><th>Source</th></tr></thead>
-              <tbody>{COSTS.map(([item, amount, source]) => <tr key={item}><td>{item}</td><td>{amount === '0' ? '$0' : `$${amount}`}</td><td>{source}</td></tr>)}</tbody>
-              <tfoot><tr><td>Total</td><td>${COSTS.reduce((n, [, a]) => n + Number(a), 0).toFixed(2)}</td><td>About ${(COSTS.reduce((n, [, a]) => n + Number(a), 0) * 12).toFixed(0)} a year, before any change of plan or traffic.</td></tr></tfoot>
+              <tbody>{COSTS.map(([item, amount, source]) => <tr key={item}><td>{item}</td><td>{amount === null ? 'Not entered yet' : amount === '0' ? '$0' : `$${amount}`}</td><td>{source}</td></tr>)}</tbody>
+              <tfoot><tr><td>Total</td><td>${costTotal.toFixed(2)}</td><td>About ${(costTotal * 12).toFixed(0)} a year, before any change of plan or traffic{costsMissing ? `, and without ${costsMissing} item${costsMissing === 1 ? '' : 's'} not entered yet` : ''}.</td></tr></tfoot>
             </table>
           </div>
           <dl className={styles.facts}>
-            <div><dt>Server</dt><dd>One VPS: 6 vCPU, 11 GiB RAM, 193 GB disk (71% used), measured 16 Nov 2026. It runs the site, the indexer, probes, quotes, the keeper, the six reference sellers, the MCP server, Postgres and Redis. Since 16 Nov an in-memory edge cache in front of the web workers answers repeat public reads, so a page is rendered once and then served to everyone reading it.</dd></div>
-            <div><dt>Next server</dt><dd>Planned, not yet bought: a server two to three times this one in CPU and memory, so that page rendering, indexing, probing and the database stop sharing six cores. The cost line above changes when it is bought, and the capacity test below is run again on it.</dd></div>
+            <div><dt>Server</dt><dd>The production server since 8 Dec 2026: 8 vCPU, 24 GB RAM, 290 GB disk (37% used), read 20 Dec 2026. It runs the site, the indexer, probes, quotes, the keeper, the six reference sellers, the MCP server, Postgres and Redis. An in-memory edge cache in front of the web workers answers repeat public reads, so a page is rendered once and then served to everyone reading it. A second server holds the signing keys apart from the web stack.</dd></div>
+            <div><dt>Capacity</dt><dd>Measured on this server from an external runner with the unchanged November workload, failures included: the latest result is at the top of this page and every run is listed at the end.</dd></div>
             <div><dt>RPC</dt><dd>Pooled public BSC endpoints for reads and writes; a NodeReal key for transfer history; an archive endpoint used only to replay historical benchmarks.</dd></div>
             <div><dt>Storage</dt><dd>Read 6 Nov 2026, 05:58 UTC: PostgreSQL reported 8,736,054,295 bytes for the database; local backups occupied 10,912,378,397 bytes. Nightly dumps also have an encrypted offsite copy.</dd></div>
             <div><dt>Network fees per hire</dt><dd>{gas && gas.hireBnbMedian !== null ? <>Median {n(gas.hireBnbMedian, 7)} BNB{usd ? ` (about $${(gas.hireBnbMedian * usd).toFixed(3)})` : ''}, {n(gas.hireGasMedian)} gas over {n(gas.hireTxsMedian)} buyer transactions, paid by the buyer. Measured from {gas.hires} mainnet hires&apos; receipts.</> : 'Not measured just now.'}</dd></div>

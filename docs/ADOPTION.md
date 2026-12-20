@@ -1,19 +1,20 @@
 # Running Marque
 
-For BNB Chain: what Marque costs to run, how to run it from nothing, every key and what it can do, what happens when it breaks, the figure you can report, and what is not true yet. The live version, with figures recomputed from chain, is at [marque.trade/adopt](https://marque.trade/adopt). Figures below were measured on 26 October 2026; costs are the operator's figures from its invoices and plans as of 27 November 2026, not measurements.
+For BNB Chain: what Marque costs to run, how to run it from nothing, every key and what it can do, what happens when it breaks, the figure you can report, and what is not true yet. The live version, with figures recomputed from chain, is at [marque.trade/adopt](https://marque.trade/adopt). Figures below were measured on 26 October 2026 unless dated otherwise; costs are the operator's figures from its invoices and plans as of 27 November 2026, not measurements.
 
 ## 1. Monthly running cost
 
 | Item | Measured | Source |
 |---|---|---|
-| Server 01 | The public VPS: 6 vCPU, 11 GiB RAM, 193 GB disk (75% used). It runs the site, indexer, probes, quotes, keeper, six reference sellers, the MCP server, Postgres and Redis. **$12 the first month, then about $8.50 a month.** | `nproc`, `free -g`, `df -h /` on the server; the operator's hosting invoice |
-| Server 02 | A second VPS (4 vCPU, 8 GB RAM, 100 GB SSD), bought 27 November 2026 to hold signing keys apart from the web stack; being set up. **$9 the first month ($6.60 plus a $2.40 setup fee), then $6.60 a month.** | The operator's hosting invoice |
+| Production server | Since 8 December 2026: 8 vCPU, 24 GB RAM, 290 GB disk (37% used, read 20 December 2026). It runs the site, indexer, probes, quotes, keeper, six reference sellers, the MCP server, Postgres and Redis. **Monthly figure not entered yet.** | `nproc`, `free`, `df -h /` on the server; the operator's hosting invoice |
+| Server 01 | The previous public VPS: 6 vCPU, 11 GiB RAM, 193 GB disk. The site until 8 December 2026, now kept for history and evidence. **$12 the first month, then about $8.50 a month.** | The operator's hosting invoice |
+| Server 02 | A second VPS (4 vCPU, 8 GB RAM, 100 GB SSD), bought 27 November 2026 to hold signing keys apart from the web stack. **$9 the first month ($6.60 plus a $2.40 setup fee), then $6.60 a month.** | The operator's hosting invoice |
 | Domain | marque.trade, about $6 a year: **$0.50 a month.** | The operator's registrar invoice |
 | NodeReal | Transfer history, and MegaFuel gas sponsorship for settlements: **$31.00 a month.** | The plan on the operator's account |
 | Archive RPC | Replaying historical benchmarks only, on a free plan: **$0.** | The plan on the operator's account |
 | Offsite backup | Encrypted nightly copy on Google Drive (100 GB): **2,950 naira, about $2 a month.** | The operator's storage plan |
 | Business email | Zoho Mail for marque.trade (legal@, security@, support@, hello@): **about 10,000 naira a year, about $0.57 a month.** | The operator's plan |
-| **Total** | **about $49.17 a month, about $590 a year**, before any change of plan or traffic. Public BSC RPC, GitHub (public repository and Actions) and the Telegram Bot API cost nothing. | Sum of the rows above |
+| **Total** | **about $49.17 a month, about $590 a year**, before any change of plan or traffic, and without the production server, whose figure is not entered yet. Public BSC RPC, GitHub (public repository and Actions) and the Telegram Bot API cost nothing. | Sum of the rows above |
 | RPC | Pooled public BSC endpoints for reads and writes; a NodeReal key for transfer history; an archive endpoint used only to replay historical benchmarks. | `BSC_RPC_URLS` and the env registry in `AGENTS.md` |
 | Storage | Database 6.6 GB. A nightly dump (124 MB of backups on disk, kept 7 days) with an encrypted offsite copy. | `pg_database_size`, `ops/pg-backup.sh` |
 | Network fees per hire | Median 0.0000583 BNB (about $0.043 at 741.70 USDT), 1,140,790 gas over 4 buyer transactions, paid by the buyer. 47 mainnet hires measured. | Transaction receipts of Marque-bound mainnet jobs (`apps/web/lib/gas-costs.ts`) |
