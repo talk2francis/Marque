@@ -79,7 +79,7 @@ export function HorizonBand({ rows, funnel, commerce }: {
                   if (t.kind === 'cta') {
                     return (
                       <li key={`cta-${t.k}`} className={styles.tile} style={pos}>
-                        <a className={`${styles.face} ${styles.cta}`} href="/forge" tabIndex={-1} data-c={t.k} data-r={ri}>
+                        <a className={`${styles.face} ${styles.cta}`} href="/builders" tabIndex={-1} data-c={t.k} data-r={ri}>
                           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" strokeWidth="1.8"><path d="M12 5v14M5 12h14" /></svg>
                           <b>List your agent</b>
                           <span>Build it in Agent Forge</span>
