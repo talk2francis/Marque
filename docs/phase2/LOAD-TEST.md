@@ -1,3 +1,22 @@
+## 18 December 2026: how capacity runs are started and recorded from now on
+
+Not yet measured on the new production server. The record's latest featured run is still the old server's.
+
+The workload (`scripts/load/read-mix.js`, k6 0.54.0 by checksum), the thresholds (page p95 under 800 ms, API p95
+under 1,500 ms, 5xx under 0.5%, no restart) and the stop rules (first failed stage, any 429, a health or release
+change, the stage deadline) are unchanged. Stages are 25, 50, 100, 250 and 500 visitors. A run may be started by
+the maintainer's automation as well as by hand, within fixed limits enforced outside this repository:
+
+- only the guarded workflow, from `main`, for the release production is serving at that moment;
+- never two runs at once, never a reused run key, never a start that could put load on 02:45 to 05:30 Lagos;
+- at most 2 real runs a day and 6 a week, at least 60 minutes after the last one ended; a dry run first;
+- the run is cancelled at once if a persistent process restarts, host memory falls under 1 GiB, or errors appear.
+
+Every run, passed, failed or stopped, is written down with its workflow link, release, times, the SHA-256 of its
+artifact and each stage's figures. A stage that did not complete its 90-second hold is not a measurement. A figure
+reaches `docs/evidence/capacity-record.json` and the site only through a reviewed pull request, and nothing is
+extrapolated beyond the highest stage that passed.
+
 ## 16 November 2026: why every November stage failed, and the change
 
 Not yet measured on production. This entry records the cause and what the next run must report.
