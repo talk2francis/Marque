@@ -109,25 +109,36 @@ export const pancakeV3PoolAbi = [
 ] as const
 
 /**
- * The comptroller's current `markets(address)` record, which since Venus added liquidation thresholds to the core pool
- * carries seven fields (read on chain 20 Dec 2026). Kept apart from venusComptrollerAbi so the three-field decode the
- * health reader has always used is unchanged; only the liquidation threshold (field 4) is used from this one.
+ * Venus core's account-specific risk reads (on chain since its liquidation-threshold and e-mode upgrade; checked
+ * 21 Dec 2026). `getEffectiveLtvFactor(account, vToken, strategy)` returns the weight Venus applies to that account's
+ * supply in that market: strategy 0 the collateral factor (borrow limit), strategy 1 the liquidation threshold, both
+ * already resolved for the account's e-mode pool. `getBorrowingPower` is the account total on collateral factors;
+ * `getAccountLiquidity` (in venusComptrollerAbi) is the total on liquidation thresholds. VAI minted against the
+ * account is debt in both totals.
  */
-export const venusMarketLimitsAbi = [
+export const venusAccountRiskAbi = [
   {
-    type: 'function', name: 'markets', stateMutability: 'view',
-    inputs: [{ name: 'vToken', type: 'address' }],
-    outputs: [
-      { name: 'isListed', type: 'bool' },
-      { name: 'collateralFactorMantissa', type: 'uint256' },
-      { name: 'isVenus', type: 'bool' },
-      { name: 'liquidationThresholdMantissa', type: 'uint256' },
-      { name: 'liquidationIncentiveMantissa', type: 'uint256' },
-      { name: 'poolId', type: 'uint96' },
-      { name: 'isBorrowAllowed', type: 'bool' },
-    ],
+    type: 'function', name: 'getEffectiveLtvFactor', stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }, { name: 'vToken', type: 'address' }, { name: 'weightingStrategy', type: 'uint8' }],
+    outputs: [{ type: 'uint256' }],
+  },
+  {
+    type: 'function', name: 'getBorrowingPower', stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: 'error', type: 'uint256' }, { name: 'liquidity', type: 'uint256' }, { name: 'shortfall', type: 'uint256' }],
+  },
+  { type: 'function', name: 'vaiController', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+] as const
+
+export const vaiControllerAbi = [
+  {
+    type: 'function', name: 'getVAIRepayAmount', stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }], outputs: [{ type: 'uint256' }],
   },
 ] as const
+
+/** The weighting strategies of getEffectiveLtvFactor. */
+export const VENUS_WEIGHT = { COLLATERAL_FACTOR: 0, LIQUIDATION_THRESHOLD: 1 } as const
 
 export const venusComptrollerAbi = [
   {

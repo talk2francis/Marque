@@ -116,7 +116,11 @@ export const keelEngine: Engine = {
         .filter((m) => m.suppliedUsd > 0 && m.collateralFactor > 0)
         .sort((a, b) => b.suppliedUsd - a.suppliedUsd)[0]
 
+      // Venus liquidates on liquidation thresholds (account-specific, e-mode aware), with VAI as debt. Those figures are
+      // given only when the reader's sum matched the comptroller's own getAccountLiquidity at this block.
+      const liq = d.liquidation && d.liquidation.agrees ? d.liquidation : null
       return {
+        // The MCS-HF-1 fields keep their published meaning (the collateral-factor ratio); see healthFactorBasis.
         healthFactor: Number(d.healthFactor.value.toFixed(3)),
         primaryCollateralSymbol: primary?.underlyingSymbol ?? null,
         primaryCollateralFactor: primary?.collateralFactor ?? null,
@@ -124,6 +128,11 @@ export const keelEngine: Engine = {
         repayUsdToReachTarget: exactRepayToReachTargetHf(
           d.weightedCollateralUsd.value, d.totalBorrowedUsd.value, goal,
         ),
+        healthFactorBasis: 'healthFactor, primaryLiquidationPriceUsd and repayUsdToReachTarget use collateral factors (the borrow limit), as MCS-HF-1 grades today. Venus liquidates on liquidation thresholds: see liquidationHealthFactor.',
+        liquidationHealthFactor: liq && liq.health !== null ? Number(liq.health.toFixed(3)) : null,
+        primaryLiquidationThreshold: liq ? primary?.liquidationThreshold ?? null : null,
+        primaryLiquidationPriceAtThresholdUsd: liq ? primary?.liquidationPriceAtThresholdUsd ?? null : null,
+        repayUsdToReachTargetLiquidationHealth: liq ? exactRepayToReachTargetHf(liq.weightedUsd, liq.debtUsd, goal) : null,
         targetHealthFactor: goal,
         assumptions,
         blockNumber: r.blockNumber.toString(),

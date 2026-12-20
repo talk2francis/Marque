@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0xc92da74cd8ed9959a1590b7e943c3aa657be54c9ace0e29059b7d650f6e9ad3f",
+  "sha256": "0x69ef839165ecdb717db9a81fea48147e2d1595fd924a5b6d68c3f03de1937b09",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -131,11 +131,11 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/positions/src/abis.ts",
-      "sha256": "0x4e4009d0df7f2707352e8b7942d42da28f158e5c6223417149e7b94eee2b7f73"
+      "sha256": "0x9e5114a03d72b3a5c3cd28c4fe02af60acef48f0dc8007f1983a09c50e047ffb"
     },
     {
       "path": "packages/positions/src/index.ts",
-      "sha256": "0x088a7068bf112b514d9b74d0c4145d56d2018a39eba7eddd9f8e14fe735bfd3c"
+      "sha256": "0xafbf8bbe43295271e8743f3668661ef150a8a70d9d46327ceb5c864b6054b2be"
     },
     {
       "path": "packages/positions/src/pancake-v3.ts",
@@ -167,7 +167,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/positions/src/venus.ts",
-      "sha256": "0x8d32ef3b3d79e74daa395832bc8d54c0040136a2a8c959dba37cad4e8e827a21"
+      "sha256": "0x18c9e06f261541ba93dbe4a1da9b4c4ad9fe72d8b4d5705a7b4bb8757f067956"
     },
     {
       "path": "packages/positions/src/yield.ts",

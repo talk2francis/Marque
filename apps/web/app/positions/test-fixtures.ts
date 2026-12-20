@@ -27,13 +27,14 @@ export function base(over: Partial<PositionsResponse> = {}): PositionsResponse {
 
 export const market = (symbol: string, priceUsd: number, suppliedUsd: number, borrowedUsd: number, cf = 0.8, lt: number | null = cf): VenusMarket => ({
   symbol, collateralFactor: cf, priceUsd, suppliedUsd, borrowedUsd, liquidationPriceUsd: null, pctDropToLiquidation: null, liquidationThreshold: lt,
+  effectiveCollateralFactor: cf,
 })
 
 /** The comptroller's answer for a set of markets, as the reader returns it when its threshold sum agrees. */
-export function confirmed(markets: VenusMarket[], agrees = true): NonNullable<PositionsResponse['venus']['liquidation']> {
-  const weightedUsd = markets.reduce((t, m) => t + m.suppliedUsd * (m.liquidationThreshold ?? 0), 0)
-  const borrowed = markets.reduce((t, m) => t + m.borrowedUsd, 0)
-  return { weightedUsd, health: borrowed > 0 ? weightedUsd / borrowed : null, chainExcessUsd: weightedUsd - borrowed, agrees }
+export function confirmed(markets: VenusMarket[], agrees = true, vaiUsd = 0, weight: 'liquidationThreshold' | 'effectiveCollateralFactor' = 'liquidationThreshold'): NonNullable<PositionsResponse['venus']['liquidation']> {
+  const weightedUsd = markets.reduce((t, m) => t + m.suppliedUsd * (m[weight] ?? 0), 0)
+  const debtUsd = markets.reduce((t, m) => t + m.borrowedUsd, 0) + vaiUsd
+  return { weightedUsd, debtUsd, health: debtUsd > 0 ? weightedUsd / debtUsd : null, chainExcessUsd: weightedUsd - debtUsd, agrees }
 }
 
 /**

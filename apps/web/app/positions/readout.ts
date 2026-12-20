@@ -2,7 +2,7 @@ import type { Brief } from '../../lib/brief'
 import { amount, countWord, pct, plural, price, priceShort, ratio, usd, usdAbout } from './format'
 import {
   LIQUIDATION_HF, TARGET_HF, isStable, lpAmounts, lpModel, knownPrices, liquidationK, priceName, repayToTarget,
-  stressModel, venusBasis, venusComplete, venusModel, type LpModel, type StressModel, type VenusBasis,
+  stressModel, venusComplete, venusModel, venusTotals, type LpModel, type StressModel, type VenusBasis,
 } from './stress'
 import type { Approvals, PositionsResponse, SpotBalance } from './types'
 
@@ -118,7 +118,7 @@ export function loanLiquidation(r: PositionsResponse, bnbUsd: number | null): Lo
 }
 
 /** Split a repayment over the borrowed tokens, largest debt first, never more of a token than is owed in it. */
-export function repayParts(markets: PositionsResponse['venus']['markets'], repayUsd: number): LoanFacts['repay'] {
+export function repayParts(markets: ReadonlyArray<{ symbol: string; priceUsd: number; borrowedUsd: number }>, repayUsd: number): LoanFacts['repay'] {
   if (!(repayUsd > 0)) return null
   const owed = markets.filter((m) => m.borrowedUsd > 0 && m.priceUsd > 0).sort((a, b) => b.borrowedUsd - a.borrowedUsd)
   const parts: Array<{ amount: number; symbol: string; usd: number }> = []
@@ -137,14 +137,14 @@ export function repayParts(markets: PositionsResponse['venus']['markets'], repay
 
 function loanRow(r: PositionsResponse, bnbUsd: number | null, line: number): Row | null {
   if (!venusComplete(r) || !r.venus.hasPosition) return null
-  const basis = venusBasis(r)
-  const hf = basis === 'liquidation' ? r.venus.liquidation?.health ?? null : r.venus.healthFactor
+  const { basis, health: hf, weightedUsd, debtUsd, vaiUsd } = venusTotals(r)
   if (hf === null) return null
-  const weightedUsd = basis === 'liquidation' ? r.venus.liquidation!.weightedUsd : r.venus.weightedCollateralUsd
   const supplied = r.venus.markets.map((m) => ({ symbol: m.symbol, usd: m.suppliedUsd, priceUsd: m.priceUsd }))
   const borrowed = r.venus.markets.map((m) => ({ symbol: m.symbol, usd: m.borrowedUsd, priceUsd: m.priceUsd }))
   const liquidation = loanLiquidation(r, bnbUsd)
-  const repay = repayParts(r.venus.markets, repayToTarget(weightedUsd, r.venus.totalBorrowedUsd, TARGET_HF))
+  // VAI is repaid in VAI at a dollar; it joins the borrowed markets when the comptroller counted it.
+  const owedIn = vaiUsd > 0 ? [...r.venus.markets, { symbol: 'VAI', priceUsd: 1, borrowedUsd: vaiUsd }] : r.venus.markets
+  const repay = repayParts(owedIn, repayToTarget(weightedUsd, debtUsd, TARGET_HF))
   const under = hf < line
   let sentence: string
   if (basis === 'borrow-limit') {
@@ -163,7 +163,7 @@ function loanRow(r: PositionsResponse, bnbUsd: number | null, line: number): Row
     category: 'health_factor',
     loan: {
       hf, basis, line, collateralUsd: supplied.reduce((t, s) => t + s.usd, 0), collateralWords: tokenWords(supplied),
-      borrowedUsd: r.venus.totalBorrowedUsd, borrowedWords: tokenWords(borrowed), liquidation, bnbUsd, repay,
+      borrowedUsd: debtUsd, borrowedWords: tokenWords(vaiUsd > 0 ? [...borrowed, { symbol: 'VAI', usd: vaiUsd, priceUsd: 1 }] : borrowed), liquidation, bnbUsd, repay,
     },
   }
 }
@@ -335,7 +335,7 @@ export function readout(r: PositionsResponse, opts: { line: number; dustUsd: num
   const rangesUsd = rows.reduce((t, x) => t + (x.kind === 'range' ? x.valueUsd : 0), 0)
   const venusRead = venusComplete(r)
   const venusSupplied = venusRead ? r.venus.markets.reduce((t, m) => t + m.suppliedUsd, 0) : 0
-  const debtUsd = venusRead ? r.venus.totalBorrowedUsd : 0
+  const debtUsd = venusRead ? venusTotals(r).debtUsd : 0
   const grossUsd = spotUsd + rangesUsd + venusSupplied
   const missing = [
     !r.spot.ok ? 'wallet balances' : null,
