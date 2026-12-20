@@ -7,3 +7,4 @@ export { spotReader, priceInUsdt, TRACKED_TOKENS, type SpotBalance, type SpotHol
 export { yieldReader, netAprAtSize, aprFromRatePerBlock, type YieldVenue, type YieldQuote, type YieldOpportunities, type ExcludedVenue } from './yield.js'
 export { rangeHistory, swapEvent, MAX_LOG_SPAN, BSC_BLOCK_SECONDS, type RangeHistory } from './range-history.js'
 export { readTicks, measureOutOfRange, type TickReading, type OutOfRangeMeasure } from './pool-watch.js'
+export { POSITION_SAMPLES, LOAN_LINE, DUST_USD, showsCase, type PositionSample, type SampleCase, type SampleFacts } from './samples.js'
