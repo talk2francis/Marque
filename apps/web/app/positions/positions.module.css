@@ -4,13 +4,14 @@
   box-sizing: border-box;
   max-width: var(--measure-data);
   margin: 0 auto;
-  padding: 56px 32px 72px;
+  padding: 44px 32px 72px;
   font-family: var(--font-sans);
   color: var(--ink);
 }
 .head { min-width: 0; }
-.h1 { margin: 0; font-size: clamp(40px, 5vw, 64px); line-height: 1; font-weight: 600; letter-spacing: -.035em; color: var(--ink); }
-.sub { margin: 16px 0 0; max-width: 40em; font-size: 17px; line-height: 1.5; color: var(--ink-2); }
+/* The design system's hero scale, 48 and 32 on phones (Francis, 21 Dec 2026: the pack's 64 read too large). */
+.h1 { margin: 0; font-size: clamp(32px, 3.4vw, 48px); line-height: 1.05; font-weight: 600; letter-spacing: -.035em; color: var(--ink); }
+.sub { margin: 12px 0 0; max-width: 44em; font-size: 15.5px; line-height: 1.5; color: var(--ink-2); }
 
 @media (max-width: 640px) {
   .page { padding: 28px 18px 56px; }

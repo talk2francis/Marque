@@ -53,8 +53,8 @@ describe('horizonAgent', () => {
 describe('rowPlan', () => {
   it('keeps the full row and its "List your agent" slots when there are enough agents', () => {
     expect(rowPlan('preview', 40)).toEqual({ slots: 15, ctas: [10] })
-    expect(rowPlan('hire', 40)).toEqual({ slots: 19, ctas: [12] })
-    expect(rowPlan('off', 40)).toEqual({ slots: 15, ctas: [3, 11] })
+    expect(rowPlan('hire', 40)).toEqual({ slots: 19, ctas: [] })
+    expect(rowPlan('off', 40)).toEqual({ slots: 15, ctas: [4] })
   })
   it('shortens to at least nine slots and fills the rest with "List your agent"', () => {
     for (const g of ['preview', 'hire', 'off'] as const) {
@@ -90,7 +90,7 @@ describe('horizonRows', () => {
     const list = [row('r1', 'live', { isReference: true }), row('a', 'live'), row('b', 'live')]
     const hire = horizonRows(list, true, NOW)[1]!
     const centre = hire.tiles.filter((t) => t.kind === 'agent').sort((x, y) => Math.abs(x.c) - Math.abs(y.c))[0]
-    expect(centre && centre.kind === 'agent' ? centre.agent.id : null).toBe('56:a')
+    expect(centre && centre.kind === 'agent' ? centre.agent.reference : null).toBe(false)
   })
 })
 
@@ -122,5 +122,30 @@ describe('familyOf', () => {
     for (let i = 1; i < fam.length; i++) {
       if (fam[i] !== null && fam[i] === fam[i - 1]) throw Error(`same family side by side at ${i}`)
     }
+  })
+})
+
+describe('the wall picks', () => {
+  const make = (n: number, kind: Kind, prefix: string, extra: Partial<MarketRow> = {}) => Array.from({ length: n }, (_, i) => row(`${prefix}${i}`, kind, extra))
+  it('shows at most two of one operator per row and three on the wall, and at most two "List your agent" tiles', () => {
+    const brand = (n: number, kind: Kind, p: string) => make(n, kind, p).map((r, i) => ({ ...r, name: `Brain on BNB \u2014 S${p}${i}` }))
+    const rows = horizonRows([...brand(6, 'live', 'h'), ...make(30, 'live', 'x'), ...brand(4, 'off', 'o'), ...make(30, 'off', 'y'), ...make(30, 'prev', 'z')], true, NOW)
+    const fams = rows.map((r) => r.tiles.flatMap((t) => (t.kind === 'agent' && t.agent.family.startsWith('brand:brain') ? [1] : [])).length)
+    for (const f of fams) expect(f).toBeLessThanOrEqual(2)
+    expect(fams.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(3)
+    expect(rows.flatMap((r) => r.tiles).filter((t) => t.kind === 'cta').length).toBeLessThanOrEqual(2)
+  })
+  it('prefers agents with their own picture to the generated mark', () => {
+    const pictured = make(25, 'live', 'p')
+    const bare = make(25, 'live', 'b', { identity: { imageUrl: null, description: null, contractAddress: null, website: null, x402: false, registeredAt: null } } as Partial<MarketRow>)
+    const hire = horizonRows([...bare, ...pictured], true, NOW)[1]!
+    expect(hire.tiles.every((t) => t.kind !== 'agent' || t.agent.art)).toBe(true)
+  })
+  it('draws the same wall within an hour and may differ the next', () => {
+    const list = [...make(30, 'live', 'l'), ...make(20, 'off', 'o')]
+    const ids = (n: number) => horizonRows(list, true, n)[1]!.tiles.map((t) => (t.kind === 'agent' ? t.agent.id : '+')).join()
+    expect(ids(NOW)).toBe(ids(NOW + 60_000))
+    const later = Array.from({ length: 6 }, (_, h) => ids(NOW + (h + 1) * 3_600_000))
+    expect(later.some((x) => x !== ids(NOW))).toBe(true)
   })
 })

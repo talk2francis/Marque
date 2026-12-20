@@ -28,6 +28,8 @@ export interface HorizonAgent {
   label: string
   /** Tiles with the same avatar picture never sit next to each other. */
   family: string
+  /** True when the agent has its own picture (registry image or reference portrait), not the generated mark. */
+  art: boolean
 }
 
 export type HorizonTile =
@@ -49,9 +51,10 @@ export const WALL = { radius: 2000, step: 5.2, rowH: 224 } as const
 
 /** Slots per row and where the "List your agent" tiles sit, before any shortening. */
 const PLAN: Record<HorizonGroup, { max: number; slots: number; ctas: number[]; ampDeg: number; durS: number; reverse: boolean; label: string }> = {
+  // Two "List your agent" tiles in all, none in Hire now (Francis, 21 Dec 2026: four read as too many).
   preview: { max: 14, slots: 15, ctas: [10], ampDeg: 3.12, durS: 84, reverse: false, label: 'Preview only' },
-  hire: { max: 18, slots: 19, ctas: [12], ampDeg: 4.68, durS: 66, reverse: true, label: 'Hire now' },
-  off: { max: 13, slots: 15, ctas: [3, 11], ampDeg: 3.12, durS: 102, reverse: false, label: 'Not hireable now' },
+  hire: { max: 19, slots: 19, ctas: [], ampDeg: 4.68, durS: 66, reverse: true, label: 'Hire now' },
+  off: { max: 14, slots: 15, ctas: [4], ampDeg: 3.12, durS: 102, reverse: false, label: 'Not hireable now' },
 }
 /** A row never has fewer slots than this; with fewer agents it keeps its "List your agent" tiles. */
 export const MIN_SLOTS = 9
@@ -84,7 +87,7 @@ export function horizonAgent(r: MarketRow, now = Date.now()): { group: HorizonGr
   const src = avatarSource({ id: r.agentId, reference: r.isReference, imageUrl: r.identity.imageUrl, size: 132 })
   const agent: HorizonAgent = {
     id: r.agentId, name: r.name, href: agentHref(r.agentId), category: r.category, reference: r.isReference,
-    imageUrl: r.identity.imageUrl, state, label, family: familyOf(r.name, src.src ?? `none:${r.agentId}`),
+    imageUrl: r.identity.imageUrl, state, label, family: familyOf(r.name, src.src ?? `none:${r.agentId}`), art: src.kind !== 'fallback',
   }
   return { group: state === 'live' ? 'hire' : state === 'off' ? 'off' : 'preview', agent }
 }
@@ -139,6 +142,52 @@ export function rowPlan(group: HorizonGroup, agents: number): { slots: number; c
   return { slots, ctas: unique.sort((a, b) => a - b) }
 }
 
+/** At most this many tiles of one family per row, and on the whole wall (one operator's look never dominates). */
+export const FAMILY_PER_ROW = 2
+export const FAMILY_PER_WALL = 3
+
+/** A small seeded generator (mulberry32), so a given hour always draws the same wall on server and tests. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let x = Math.imul(a ^ (a >>> 15), 1 | a)
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+  }
+}
+function shuffled<T>(list: readonly T[], rnd: () => number): T[] {
+  const out = list.slice()
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1))
+    ;[out[i], out[j]] = [out[j]!, out[i]!]
+  }
+  return out
+}
+
+/**
+ * Which agents a row shows: agents with their own picture first (the generated mark only fills a row that would
+ * otherwise be short), at most FAMILY_PER_ROW of a family per row and FAMILY_PER_WALL on the wall, drawn in a
+ * different order each hour. Outside builders still come before Marque reference agents in Hire now.
+ */
+export function pickRow(list: readonly HorizonAgent[], max: number, used: Map<string, number>, rnd: () => number, group: HorizonGroup): HorizonAgent[] {
+  const tiers = group === 'hire' ? [list.filter((a) => !a.reference), list.filter((a) => a.reference)] : [list.slice()]
+  const ordered = tiers.flatMap((tier) => [...shuffled(tier.filter((a) => a.art), rnd), ...shuffled(tier.filter((a) => !a.art), rnd)])
+  // Pictures first across tiers too: a reference portrait beats an outside agent with no picture.
+  const byArt = [...ordered.filter((a) => a.art), ...ordered.filter((a) => !a.art)]
+  const out: HorizonAgent[] = []
+  const inRow = new Map<string, number>()
+  for (const a of byArt) {
+    if (out.length === max) break
+    const r = inRow.get(a.family) ?? 0, w = used.get(a.family) ?? 0
+    if (r >= FAMILY_PER_ROW || w >= FAMILY_PER_WALL) continue
+    out.push(a)
+    inRow.set(a.family, r + 1)
+    used.set(a.family, w + 1)
+  }
+  return out
+}
+
 /**
  * The three rows from the marketplace's listed agents, in its own ranking order.
  * `complete` is false when the list was capped: the labels then carry no count rather than a page size.
@@ -152,17 +201,21 @@ export function horizonRows(rows: readonly MarketRow[], complete: boolean, now =
     const { group, agent } = horizonAgent(r, now)
     groups[group].push(agent)
   }
-  // Outside builders first in Hire now, then Marque reference agents; each keeps the marketplace's order.
-  groups.hire = [...groups.hire.filter((a) => !a.reference), ...groups.hire.filter((a) => a.reference)]
   const order: HorizonGroup[] = ['preview', 'hire', 'off']
   const placed: Array<{ x: number; y: number; f: string }> = []
+  const used = new Map<string, number>()
+  const rnd = seeded(Math.floor(now / 3_600_000))
+  // Hire now picks first, so the wall's family budget goes to the agents a visitor can hire.
+  const picked: Record<HorizonGroup, HorizonAgent[]> = { preview: [], hire: [], off: [] }
+  for (const g of ['hire', 'preview', 'off'] as const) picked[g] = pickRow(groups[g], PLAN[g].max, used, rnd, g)
   return order.map((group, ri) => {
     const plan = PLAN[group]
     const list = groups[group]
-    const { slots, ctas } = rowPlan(group, list.length)
+    const shown = picked[group]
+    const { slots, ctas } = rowPlan(group, shown.length)
     const half = (slots - 1) / 2
     const slotPos = Array.from({ length: slots }, (_, k) => ({ x: k - half, y: ri, skip: ctas.includes(k) }))
-    const picks = arrange(slotPos, list.slice(0, plan.max), placed)
+    const picks = arrange(slotPos, shown, placed)
     const tiles: HorizonTile[] = []
     for (let k = 0; k < slots; k++) {
       const c = k - half

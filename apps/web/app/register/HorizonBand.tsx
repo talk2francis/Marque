@@ -119,6 +119,7 @@ export function HorizonBand({ rows, funnel, commerce }: {
 
       <div className={styles.title}>
         <h1 id="horizon-title" className={styles.h1}>Marketplace</h1>
+        <span className={styles.mark} aria-hidden="true"><i /><b /><i /></span>
         <p className={styles.sub}>Hire BNB Chain agents at a live price, paid into escrow. Every delivered answer is checked against the chain.</p>
         <div className={styles.ctas}>
           <a className={`${styles.button} ${styles.primary}`} href="#market">Browse hireable agents</a>

@@ -70,7 +70,7 @@
 
 /* ---- Verdict and summary ---- */
 .top { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; align-items: end; margin-top: 30px; }
-.verdict { margin: 0; max-width: 30em; font-size: clamp(24px, 2.6vw, 34px); line-height: 1.28; letter-spacing: -.015em; color: var(--ink-2); font-weight: 500; }
+.verdict { margin: 0; max-width: 32em; font-size: clamp(21px, 2.1vw, 28px); line-height: 1.28; letter-spacing: -.015em; color: var(--ink-2); font-weight: 500; }
 .verdict b { color: var(--ink); font-weight: 600; }
 .verdict b.r { color: var(--oxide); }
 .top:has(.verdict:only-child) { grid-template-columns: minmax(0, 1fr); }
@@ -78,7 +78,7 @@
 .sum > div { padding: 14px 16px; border-left: 1px solid var(--hair); border-top: 1px solid var(--hair); min-width: 0; }
 .sum > div:nth-child(odd) { border-left: 0; }
 .sum > div:nth-child(-n+2) { border-top: 0; }
-.sum b { display: block; margin-top: 5px; font-size: 21px; font-weight: 600; }
+.sum b { display: block; margin-top: 4px; font-size: 19px; font-weight: 600; }
 .missing { margin: 14px 0 0; font-size: 13.5px; color: var(--amber); }
 
 /* ---- Layout: stress full width, then groups 8/12 and steps 4/12 ---- */
@@ -92,11 +92,11 @@
 /* ---- "If BNB moves" ---- */
 .pbRead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px; }
 .pbPrice { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-.pbPrice b { font-size: 56px; font-weight: 600; letter-spacing: -.035em; line-height: 1; }
-.pbChg { font-size: 20px; font-weight: 600; }
+.pbPrice b { font-size: 44px; font-weight: 600; letter-spacing: -.035em; line-height: 1; }
+.pbChg { font-size: 18px; font-weight: 600; }
 .pbSide { display: flex; gap: 28px; flex-wrap: wrap; }
 .pbSide > div { display: flex; flex-direction: column; gap: 4px; }
-.pbSide b { font-size: 22px; font-weight: 600; }
+.pbSide b { font-size: 19px; font-weight: 600; }
 .pbChart { position: relative; margin-top: 26px; height: 300px; cursor: ew-resize; touch-action: pan-y; user-select: none; }
 .pbSvg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .pbZ { position: absolute; top: 8px; font-size: 12px; text-align: center; color: var(--brass); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
@@ -246,12 +246,12 @@ a.agentSub:hover { color: var(--ink-2); }
   .input { height: 48px; }
   .read { margin-top: 28px; }
   .meta { gap: 10px; }
-  .verdict { margin-top: 0; font-size: 22px; }
+  .verdict { margin-top: 0; font-size: 20px; }
   .top { margin-top: 22px; }
   .sum b { font-size: 18px; }
   .card { padding: 18px 16px; border-radius: 18px; }
   .stress { padding: 18px 14px; }
-  .pbPrice b { font-size: 40px; }
+  .pbPrice b { font-size: 34px; }
   .pbChg { font-size: 17px; }
   .pbSide { gap: 18px; }
   .pbSide b { font-size: 18px; }
