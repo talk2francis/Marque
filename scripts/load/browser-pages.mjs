@@ -38,14 +38,13 @@ function readPage() {
     kinds[k].count++
     kinds[k].bytes += r.transferSize || 0
   }
-  const lcp = performance.getEntriesByType('largest-contentful-paint').at(-1)
   const imgs = [...document.images]
   const wall = [...document.querySelectorAll('section[aria-labelledby="horizon-title"] img')]
   return {
     ttfbMs: nav ? nav.responseStart : null,
     domContentLoadedMs: nav ? nav.domContentLoadedEventEnd : null,
     loadMs: nav ? nav.loadEventEnd : null,
-    lcpMs: lcp ? lcp.startTime : null,
+    lcpMs: typeof globalThis.__marqueLcp === 'number' ? globalThis.__marqueLcp : null,
     documentBytes: nav ? nav.transferSize : null,
     transferBytes: (nav ? nav.transferSize : 0) + res.reduce((s, r) => s + (r.transferSize || 0), 0),
     byKind: kinds,
@@ -89,7 +88,11 @@ async function main() {
     let errors = 0, failed204 = 0, http5xx = 0
     page.on('console', (m) => { if (m.type() === 'error') errors++ })
     page.on('response', (r) => { if (r.status() === 204 && /\/img\//.test(r.url())) failed204++; if (r.status() >= 500) http5xx++ })
-    await page.addInitScript(() => { new PerformanceObserver(() => {}).observe({ type: 'largest-contentful-paint', buffered: true }) })
+    // LCP is only reported to an observer, never by getEntriesByType: keep the latest candidate on the page.
+    await page.addInitScript(() => {
+      new globalThis.PerformanceObserver((list) => { const e = list.getEntries().at(-1); if (e) globalThis.__marqueLcp = e.startTime })
+        .observe({ type: 'largest-contentful-paint', buffered: true })
+    })
     const t0 = Date.now()
     const response = await page.goto(`${BASE}${path}`, { waitUntil: 'load', timeout: 30_000 })
     const status = response ? response.status() : 0
