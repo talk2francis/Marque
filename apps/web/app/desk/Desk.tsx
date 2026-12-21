@@ -124,7 +124,9 @@ export function Desk({ initialAddress, agents, line, dustUsd, chartersPaused, sa
           <input placeholder="A BNB Chain address" aria-label="Address" value={input} onChange={(e) => setInput(e.target.value)} spellCheck={false} autoComplete="off" />
         </label>
         <button type="submit" className={`${s.b} ${s.pri}`}>Read chain</button>
-        <button type="button" className={s.b} onClick={() => setAsking(true)} disabled={asking}>Read my wallet, read only</button>
+        <button type="button" className={s.b} onClick={() => setAsking(true)} disabled={asking} aria-label="Read my wallet, read only">
+          <span className={s.wLong}>Read my wallet, read only</span><span className={s.wShort}>Read my wallet</span>
+        </button>
         {asking ? <ReadWallet onAddress={(a) => { setAsking(false); go(a) }} onCancel={() => setAsking(false)} /> : null}
       </form>
       {samples.length ? (
@@ -182,13 +184,7 @@ export function Desk({ initialAddress, agents, line, dustUsd, chartersPaused, sa
                 {' '}because no price was read for its tokens, so {ro.unvaluedRanges.length === 1 ? 'it is' : 'they are'} left out of every total.
               </p>
             ) : null}
-            {ro.empty ? null : (
-              <p className={s.quietLine}>
-                Token approvals are not checked here, so they are not part of this reading.{' '}
-                <a className={s.link} href={APPROVAL_CHECKER} target="_blank" rel="noopener noreferrer">Check approvals on a free BNB Chain approval checker</a>
-                {' '}(another site; it does not get this address from us).
-              </p>
-            )}
+
 
             {ro.empty ? null : (
               <div className={s.grid}>
@@ -224,6 +220,13 @@ export function Desk({ initialAddress, agents, line, dustUsd, chartersPaused, sa
               {ro.unpriced.length ? (
                 <span className={s.k}>No on-chain price for {listWords(ro.unpriced.map((d) => `${amount(d.amount)} ${d.symbol}`))}, so {ro.unpriced.length === 1 ? 'it is' : 'they are'} left out.</span>
               ) : null}
+              {ro.empty ? null : (
+                <span className={s.k}>
+                  Token approvals are not checked here, so they are not part of this reading.{' '}
+                  <a className={s.link} href={APPROVAL_CHECKER} target="_blank" rel="noopener noreferrer">Check them on a free BNB Chain approval checker</a>
+                  {' '}(another site; it does not get this address from us).
+                </span>
+              )}
               <a className={s.link} href="/pancakeswap">Ranges in depth: Pancake Desk</a>
               <a className={s.link} href={`/me?addr=${address}`}>Everything Marque holds on this address</a>
             </div>
@@ -259,6 +262,7 @@ function rowMoved(row: Row, sc: Scenario, model: StressModel): { at: string; pil
       return { at: pre + usd(r.valueUsd), pill: r.inRange ? { text: 'In range', tone: 'ok' } : { text: 'Out of range', tone: 'warn' } }
     }
     case 'spot': return { at: pre + usd(row.spot.usd * sc.k), pill: row.pill }
+    case 'supply': return { at: pre + (model.venus ? usd(model.venus.suppliedS + model.venus.suppliedV * sc.k) : usd(row.supply.usd)), pill: row.pill }
     default: return { at: pre + 'unchanged', pill: row.pill }
   }
 }
@@ -373,6 +377,9 @@ function RowBody({ row, moved, sc, model, agents, address, chartersPaused }: {
         <Agents list={agents.rebalancing} brief={brief} />
       </>
     )
+  }
+  if (row.kind === 'supply') {
+    return <p className={`${s.next} ${s.nextQuiet}`}>It stays supplied on Venus. Nothing is borrowed against it, so there is no health to watch.</p>
   }
   if (row.kind === 'spot') {
     const bnb = priceName(row.spot.symbol) === 'BNB'
