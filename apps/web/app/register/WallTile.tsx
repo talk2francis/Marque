@@ -1,8 +1,9 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MarqueMark } from '../_components/MarqueMark'
 import { TilePrice } from './HorizonWall'
 import type { MarketRow } from './market-model'
+import { afterFailure, pictureState } from './picture-state'
 
 /**
  * One agent tile on the Horizon wall (21 Dec 2026). The server only puts agents here whose own picture the image proxy
@@ -36,6 +37,15 @@ export function WallTile({ candidates, tabIndex, c, r, classes }: {
   const [loaded, setLoaded] = useState<string | null>(null)
   const a = candidates[Math.min(at, candidates.length - 1)]!
   const failedAll = at >= candidates.length
+  const picture = useRef<HTMLImageElement | null>(null)
+  const fail = (src: string) => setAt((i) => afterFailure(i, candidates.map((x) => x.imageSrc), src))
+  // A picture the browser finished or failed before hydration fires no event React can see: read it once here.
+  useEffect(() => {
+    if (failedAll) return
+    const state = pictureState(picture.current)
+    if (state === 'loaded') setLoaded(a.imageSrc)
+    else if (state === 'failed') fail(a.imageSrc)
+  }, [a.imageSrc, failedAll])
   return (
     <a className={classes.face} href={a.href} tabIndex={tabIndex} data-c={c} data-r={r} data-state={a.state} aria-label={a.ariaLabel}>
       <span className={classes.avatar} aria-hidden="true">
@@ -50,10 +60,9 @@ export function WallTile({ candidates, tabIndex, c, r, classes }: {
             height={132}
             decoding="async"
             data-loaded={loaded === a.imageSrc || undefined}
-            // A picture already complete before hydration fires no load event: count it on mount.
-            ref={(el) => { if (el?.complete && el.naturalWidth > 0 && loaded !== a.imageSrc) setLoaded(a.imageSrc) }}
+            ref={picture}
             onLoad={() => setLoaded(a.imageSrc)}
-            onError={() => setAt((i) => i + 1)}
+            onError={() => fail(a.imageSrc)}
           />
         )}
         {a.reference ? <span className={classes.ref} title="Marque reference agent"><MarqueMark size={14} variant="simple" /></span> : null}

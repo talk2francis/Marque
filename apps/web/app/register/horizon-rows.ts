@@ -98,14 +98,16 @@ export function firstWordOf(name: string): string | null {
 }
 
 /**
- * Every operator key of an agent. `shared` holds first words that start two or more listed names. A Marque reference
- * agent is not keyed by owner: each has its own designed portrait and they are labelled as first party. Artwork is
- * keyed separately (artKey), so two operators with one picture are still one picture.
+ * Every operator key of an agent. `shared` holds first words that start two or more listed names. The Marque reference
+ * agents are one operator (Marque), whatever owner address each was registered from, so they take their turn with
+ * every other operator and are spread over the wall like any operator's agents, not gathered in its centre
+ * (Francis, 21 Dec 2026). Artwork is keyed separately (artKey), so two operators with one picture are still one picture.
  */
 export function familiesOf(a: { name: string; owner?: string | null; reference: boolean }, shared: ReadonlySet<string>): string[] {
   const brand = brandOf(a.name)
   const word = firstWordOf(a.name)
   const keys = [
+    a.reference ? 'operator:marque-reference' : null,
     a.owner && !a.reference ? `owner:${a.owner.toLowerCase()}` : null,
     brand ? `brand:${brand}` : null,
     word && shared.has(word) ? `brand:${word}` : null,

@@ -155,7 +155,7 @@ describe('families', () => {
     expect(brandOf('Aave powered by HeyAnon')).toBe('heyanon')
     expect(brandOf('Hyperliquid Agent')).toBeNull()
   })
-  it('keys a shared first word and the owner, but never a reference agent by owner', () => {
+  it('keys a shared first word and the owner; every reference agent is one operator, never keyed by owner', () => {
     expect(firstWordOf('BORT Swap Core #10934')).toBe('bort')
     expect(firstWordOf('Mandate Range-1')).toBe('mandate')
     expect(firstWordOf('The Agent')).toBeNull()
@@ -163,7 +163,8 @@ describe('families', () => {
     expect(familiesOf({ name: 'Mandate Range-1', owner: '0xAB', reference: false }, shared)).toEqual(['owner:0xab', 'brand:mandate'])
     expect(familiesOf({ name: 'Pokter Facts Evidence', owner: null, reference: false }, shared))
       .toEqual(familiesOf({ name: 'Gridloom by Pokter', owner: null, reference: false }, shared))
-    expect(familiesOf({ name: 'Keel', owner: '0xAB', reference: true }, shared)).toEqual([])
+    expect(familiesOf({ name: 'Keel', owner: '0xAB', reference: true }, shared)).toEqual(['operator:marque-reference'])
+    expect(familiesOf({ name: 'Bound', owner: '0xCD', reference: true }, shared)).toEqual(['operator:marque-reference'])
   })
   it('keeps two operators apart in a full row of only their agents where it can', () => {
     const list = [
@@ -190,6 +191,27 @@ describe('families', () => {
 
 describe('the wall picks', () => {
   const make = (n: number, kind: Kind, prefix: string, extra: Partial<MarketRow> = {}) => Array.from({ length: n }, (_, i) => row(`${prefix}${i}`, kind, extra))
+  it('spreads the reference agents over the wall instead of gathering them in the centre (live wall, 21 Dec)', () => {
+    // As on the live wall: six reference agents hireable now, a few outside builders hireable now, the rest not.
+    const refs = ['Keel', 'Sluicegate', 'Lattice', 'Bound', 'Tidemark', 'Redcell'].map((n, i) =>
+      row(`ref${i}`, 'live', { name: n, isReference: true, owner: `0x${String(i).repeat(40)}` }))
+    for (let hour = 0; hour < 48; hour++) {
+      // Even hours: a pool smaller than the wall, so every reference agent is shown. Odd hours: more operators than
+      // tiles, so the reference agents, one operator, wait their turn like any other (the rest are reserves).
+      const others = hour % 2 ? 50 : 26
+      const list = [...refs, ...make(3, 'live', `l${hour}-`), ...make(others, 'prev', `p${hour}-`), ...make(6, 'off', `o${hour}-`)]
+      const rows = horizonRows(list, NOW + hour * 3_600_000, pictured(list))
+      const at = rows.flatMap((r, ri) => r.tiles.flatMap((t) => (t.kind === 'agent' && t.agent.reference ? [{ x: t.c, y: ri }] : [])))
+      if (hour % 2 === 0) expect(at.length).toBe(6)
+      else expect(at.length).toBeGreaterThanOrEqual(1)
+      for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) {
+        const d = (at[i]!.x - at[j]!.x) ** 2 + (at[i]!.y - at[j]!.y) ** 2
+        if (d <= 2.1) throw Error(`hour ${hour}: reference agents next to each other at ${JSON.stringify([at[i], at[j]])}`)
+      }
+      // Not all in the middle third of the wall.
+      expect(at.filter((p) => Math.abs(p.x) <= 3).length).toBeLessThanOrEqual(3)
+    }
+  })
   it('gives every operator one tile before any operator a second, with no quota that leaves rows empty', () => {
     // Few operators, eight agents each, every picture different: the wall still fills all its rows.
     const op = (o: string, n: number, kind: Kind) => make(n, kind, `${o}${kind}`).map((r, i) => ({ ...r, name: `Agent ${o} ${kind} ${i}`, owner: `0x${o}` }))
