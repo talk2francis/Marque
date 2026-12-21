@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { sql } from 'drizzle-orm'
-import { db, loadBlob, loadRecords, storeBlob, storeRecord, takeLease } from '@marque/db'
+import { db, loadBlob, storeBlob } from '@marque/db'
 import { safeFetch } from '@marque/probe'
 import { network } from '@marque/commerce'
 import { inspectImage } from './image-check'
@@ -37,6 +37,27 @@ export async function registryImageRaster(bytes: Uint8Array, contentType: string
  * of it, so a resized or re-encoded copy of the same artwork is recognised too.
  */
 export interface PortraitRecord { ok: boolean; at: number; sha?: string; dhash?: string }
+
+/*
+ * Records and the warm-up lease live in the existing shared blob store (packages/db is inside the MCS source anchor, so
+ * this front-end cache adds nothing there). loadBlob answers null both for "not stored" and "Redis unavailable"; with
+ * Redis down every agent is simply unknown and the wall shows reference portraits only.
+ */
+async function storeRecord(key: string, value: PortraitRecord, keepMs: number): Promise<boolean> {
+  return storeBlob(`rec:${key}`, Buffer.from(JSON.stringify(value)), keepMs)
+}
+async function loadRecords(keys: readonly string[]): Promise<Array<PortraitRecord | null>> {
+  return Promise.all(keys.map(async (k) => {
+    const raw = await loadBlob(`rec:${k}`)
+    if (!raw) return null
+    try { return JSON.parse(raw.toString('utf8')) as PortraitRecord } catch { return null }
+  }))
+}
+/** One process at a time warms pictures. Best effort: two slots may rarely both warm once, which is bounded and harmless. */
+async function takeLease(key: string, ms: number): Promise<boolean> {
+  if (await loadBlob(`lease:${key}`)) return false
+  return storeBlob(`lease:${key}`, Buffer.from(String(process.pid)), ms)
+}
 
 const RECORD_OK_MS = 7 * 24 * 3600_000
 const RECORD_MISS_MS = 30 * 60_000
@@ -132,8 +153,8 @@ export async function registryPortrait(chainId: 56 | 97, tokenId: string): Promi
     const stored = await loadBlob(storeKey(key))
     let bytes: Uint8Array | null = stored ? new Uint8Array(stored) : null
     if (!bytes) {
-      const [record] = (await loadRecords([storeKey(key)])) ?? [null]
-      const miss = record !== null && record !== undefined && (record as PortraitRecord).ok === false
+      const [record] = await loadRecords([storeKey(key)])
+      const miss = record?.ok === false
       // Fetching is bounded per process; reading the shared copy above is not.
       bytes = miss || pending.size > 32 ? null : await resolvePortrait(chainId, tokenId)
     }
@@ -153,16 +174,15 @@ export function identityOf(agentId: string): { chainId: 56 | 97; tokenId: string
 }
 
 /**
- * The shared records for these agents, in one Redis round trip, for the marketplace wall. Never fetches an image.
- * Null when the store cannot be read (the wall then knows nothing, rather than guessing).
+ * The shared records for these agents, for the marketplace wall (concurrent reads on one Redis connection). Never
+ * fetches an image. An agent with no readable record is left out: the wall does not draw it.
  */
 export async function portraitRecords(agentIds: readonly string[]): Promise<Map<string, PortraitRecord> | null> {
   const ids = agentIds.flatMap((id) => { const ident = identityOf(id); return ident ? [{ id, ident }] : [] })
   const raw = await loadRecords(ids.map((x) => storeKey(`${x.ident.chainId}:${x.ident.tokenId}`)))
-  if (raw === null) return null
   const out = new Map<string, PortraitRecord>()
   raw.forEach((r, i) => {
-    const rec = r as PortraitRecord | null
+    const rec = r
     if (rec && typeof rec.ok === 'boolean' && typeof rec.at === 'number') out.set(ids[i]!.id, rec)
   })
   return out

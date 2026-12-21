@@ -49,7 +49,7 @@ export default async function RegisterPage() {
     }).catch(() => null),
   ])
   const wallRows = (listed?.rows ?? []) as unknown as MarketRow[]
-  // Which registered pictures are known to load, from the shared portrait record (one Redis read, no image fetched).
+  // Which registered pictures are known to load, from the shared portrait records (Redis reads only, no image fetched).
   // Agents with no record yet are looked up after the page is sent, a few per render, so the wall fills within minutes
   // of a new listing and a fresh web slot never starts blank.
   const portraits = await portraitRecords(wallRows.filter((r) => !r.isReference).map((r) => r.agentId)).catch(() => null)
