@@ -207,6 +207,34 @@ export async function loadBlob(key: string): Promise<Buffer | null> {
   try { return await r.getBuffer(`blob:${key}`) } catch { return null }
 }
 
+/**
+ * Small JSON records shared by every process (21 Dec 2026: the portrait availability record, so a fresh web slot knows
+ * which agent pictures can be served without fetching any of them). `loadRecords` answers in one round trip and
+ * returns null, not a list of nulls, when Redis is down or absent, so a caller can tell "unknown" from "not stored".
+ */
+export async function storeRecord(key: string, value: unknown, keepMs: number): Promise<boolean> {
+  const r = redis()
+  if (!r) return false
+  try { await r.set(`rec:${key}`, JSON.stringify(value), 'PX', keepMs); return true } catch { return false }
+}
+
+export async function loadRecords(keys: readonly string[]): Promise<Array<unknown | null> | null> {
+  const r = redis()
+  if (!r) return null
+  if (!keys.length) return []
+  try {
+    const raw = await r.mget(...keys.map((k) => `rec:${k}`))
+    return raw.map((v) => { if (v === null) return null; try { return JSON.parse(v) as unknown } catch { return null } })
+  } catch { return null }
+}
+
+/** A short lease, so one process at a time does a shared background job. False when held elsewhere or Redis is down. */
+export async function takeLease(key: string, ms: number): Promise<boolean> {
+  const r = redis()
+  if (!r) return false
+  try { return await r.set(`lease:${key}`, String(process.pid), 'PX', ms, 'NX') === 'OK' } catch { return false }
+}
+
 /** Publish a complete binary snapshot only while this process owns its refresh. */
 export async function refreshBlob<T>(
   key: string,
