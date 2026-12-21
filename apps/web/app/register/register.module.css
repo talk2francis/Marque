@@ -70,18 +70,18 @@ a.introBack:hover { color: var(--fg); }
   /* Opaque, not frosted: a backdrop-filter here would become the containing
      block for the filter sheet and trap it under the site header. */
   background: transparent;
-  transition: box-shadow var(--dur) var(--ease), padding var(--dur) var(--ease);
 }
+/* Pinning changes paint only, never size: the bar sits in the page flow, so any change to its padding, gap or border
+   moved every result below it the moment it pinned or let go, which read as the bar clashing with the page while
+   scrolling up (Francis, 21 Dec 2026). The rule under it is a shadow, not a border, for the same reason. */
 .toolbarWrap[data-stuck] {
   /* Opaque the moment it pins, and a strip of the same ground above it, so nothing shows between it and the header. */
   background: var(--canvas);
-  box-shadow: 0 -12px 0 var(--canvas), var(--elev-1);
-  border-bottom: 1px solid var(--line);
-  padding-bottom: var(--s3);
+  box-shadow: 0 -12px 0 var(--canvas), 0 1px 0 var(--line), var(--elev-1);
 }
 @media (max-width: 900px) {
-  .toolbarWrap { top: calc(var(--header-h) - 1px); }
-  .toolbarWrap[data-stuck] { padding-block: var(--s2); gap: var(--s2); }
+  /* Phones keep one tighter spacing pinned or not. */
+  .toolbarWrap { padding-block: var(--s2); gap: var(--s2); }
 }
 
 .toolbar { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }

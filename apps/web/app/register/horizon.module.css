@@ -40,6 +40,9 @@
   left: 50%;
   top: -222px;
   width: max(1440px, 100%);
+  /* The site base caps images at their container (base.css: img max-width 100%), which shrank the earth to the
+     screen width and lifted it out of a phone's band entirely (Francis, 21 Dec 2026). The earth is meant to overflow. */
+  max-width: none;
   height: auto;
   transform: translateX(-50%);
   pointer-events: none;
