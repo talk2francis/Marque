@@ -1,3 +1,40 @@
+## 21 December 2026: proposal, stages of 750 and 1,000 visitors (for review, not run)
+
+Not a result. Nothing above 500 visitors has been run, and no figure in this section is a measurement of capacity.
+The extension is in `scripts/load/external.mjs` and `.github/workflows/capacity.yml` and takes effect only when the
+pull request that adds it is merged after review.
+
+- **Same test, two more stages.** Stages 25, 50, 100, 250, 500, then 750 and 1,000, same `read-mix.js`, thresholds
+  (page p95 under 1,500 ms, API p95 under 1,500 ms, 5xx under 0.5%, no restart) and stop rules (first failed stage,
+  any 429, a health or release change, the 180-second stage deadline). The first five stages stay directly comparable
+  with every earlier run. A stage starts only if the stage before it passed.
+- **Unchanged lane.** The relay's budgets and dispatch rules (2 real runs a day, 6 a week, 60 minutes after the last,
+  15 minutes between dispatches, `not_before` refused from 01:50 to 05:30 Lagos) are not changed.
+- **Timing envelope.** Seven stages take about 15.5 minutes (each 20 s ramp, 90 s hold, 5 s down, 20 s between),
+  plus the browser step (5 minutes at most) and setup. A run may start up to 30 minutes after `not_before`, so a new
+  guard, `validateEnvelope`, lets a stage begin only if its deadline plus the pause after it ends within 55 minutes
+  of `not_before`. The latest `not_before` the relay accepts is 01:49 Lagos, so no load can reach 02:45 however late
+  GitHub starts the job. The job timeout moves from 25 to 30 minutes as a second bound.
+- **Browser page loads, separately.** k6 fetches no images, scripts or fonts, and `read-mix.js` never requests
+  `/register` or `/positions`. Before the stages, `scripts/load/browser-pages.mjs` loads `/register`, `/positions` and
+  `/quest` in headless Chromium: three cold and one warm load at 1440 x 900 and one cold at 390 x 844 per page, then
+  four cold `/register` loads at once (22 recorded loads, 5 minutes at most). It records time to first byte, DOM
+  ready, load, largest contentful paint, bytes by kind, pictures that did not load and console errors. These are page
+  loads by one browser, never visitors, and never part of a capacity figure. Only a non-200 page, a 5xx or a health or
+  release change stops the run; a measurement error is recorded and the stages still run.
+- **Headroom read first.** The read-only `diag network` check (handover #23) ran on 21 Dec 09:28 UTC: virtio
+  network card, one receive and one send queue, link speed not reported by the driver (the provider sets the port
+  limit), fq_codel and cubic, slow start after idle off, no receive or send errors or drops since boot. At 500
+  visitors on 21 Dec the generator received about 323 Mbit/s. If traffic grows in proportion, 1,000 visitors would
+  need about twice that, which may be above the port's limit; that is a planning figure, not a measurement. A stage
+  that fails while the server's CPU and database stay idle points at the network or the generator, and is reported as
+  a failure all the same.
+- **Distance.** GitHub picks the runner. Every run records TCP connect times, so each result says whether it came
+  from a near or a far runner; a pass from a far runner remains the evidence that a pass does not depend on distance.
+- **Publication.** Only a stage that completed its 90-second hold and met every threshold is published, as visitors
+  of the read mix (simulated readers, not people, and never transactions or money moved). Nothing is extrapolated
+  beyond the highest stage that passed.
+
 ## 21 December 2026, 07:27 UTC: retest after the UI pack
 
 Release 9b461cd (the UI pack and the Venus liquidation health fix), same workload file (`read-mix.js` SHA-256

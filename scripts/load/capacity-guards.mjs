@@ -5,6 +5,20 @@ export function validateWindow(release, notBefore, now = Date.now()) {
   if (!Number.isFinite(start) || now < start || now > start + 30 * 60_000) throw new Error('Outside the approved 30-minute start window')
 }
 
+/**
+ * The load envelope (21 Dec 2026, stages to 1,000): the relay refuses a not_before from 01:50 to 05:30 Lagos and the
+ * run may start up to 30 minutes after it, so a stage may begin only if it ends, at its own deadline plus the pause
+ * after it, within ENVELOPE_MS of not_before. With not_before at 01:49 Lagos that is 02:44, before the 02:45 window,
+ * however late GitHub starts the job. The job's 30-minute timeout is a second bound.
+ */
+export const STAGE_DEADLINE_MS = 180_000
+export const STAGE_GAP_MS = 20_000
+export const ENVELOPE_MS = 55 * 60_000
+export function validateEnvelope(notBefore, now = Date.now()) {
+  const start = Date.parse(notBefore)
+  if (!Number.isFinite(start) || now + STAGE_DEADLINE_MS + STAGE_GAP_MS > start + ENVELOPE_MS) throw new Error('A further stage could run past the load envelope; no higher stage may start')
+}
+
 export function checkHealth(health, release) {
   if (health.ok !== true || health.release !== release) throw new Error('Production health or release changed')
 }

@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, readFile, writeFile, open } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { validateWindow, checkHealth, collectResponses, completedStage, measuredHoldCompleted } from './capacity-guards.mjs'
+import { validateWindow, validateEnvelope, checkHealth, collectResponses, completedStage, measuredHoldCompleted, STAGE_DEADLINE_MS } from './capacity-guards.mjs'
 
 const out = process.env.CAPACITY_OUT ?? 'capacity-results'
 const release = process.env.EXPECTED_RELEASE
@@ -14,7 +14,10 @@ const workload = 'scripts/load/read-mix.js'
 // 17 Dec 2026: a 500-visitor stage after 250, for the larger production server (8 Dec). 250 visitors produced about
 // 145 to 164 requests a second in earlier runs, so 250 was the ceiling of what this test could show, not of the site.
 // Same workload, targets and stop rules; it starts only if 250 passed.
-const STAGES = [25, 50, 100, 250, 500]
+// 21 Dec 2026 (proposed for review, not active until merged): 750 and 1,000 after 500, each only if the stage before it
+// passed, on the same workload, targets and stop rules, so the first five stages stay directly comparable with every
+// earlier run. Stops at the first failed stage. Every stage must also fit the load envelope (validateEnvelope).
+const STAGES = [25, 50, 100, 250, 500, 750, 1000]
 const manifest = {
   startedAt: new Date().toISOString(), release, notBefore, dryRun,
   generator: 'GitHub Actions ubuntu-latest; one external source IP',
@@ -43,6 +46,7 @@ if (dryRun) {
     validateWindow(release, notBefore)
     for (const vus of STAGES) {
       validateWindow(release, notBefore)
+      validateEnvelope(notBefore)
       await health()
       const stage = { vus, startedAt: new Date().toISOString(), counts: {}, completedHold: false }
       manifest.stages.push(stage)
@@ -79,7 +83,7 @@ if (dryRun) {
         try {
           await sample()
           if (stage.counts['429']) throw new Error('Rate limit reached; admission limit is not backend throughput')
-          if (Date.now() - Date.parse(stage.startedAt) > 180_000) throw new Error('Stage deadline exceeded')
+          if (Date.now() - Date.parse(stage.startedAt) > STAGE_DEADLINE_MS) throw new Error('Stage deadline exceeded')
           await health()
         } catch (error) { guardError = error; terminate(); break }
       }

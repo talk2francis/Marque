@@ -4,13 +4,22 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { validateWindow, checkHealth, persistentProcesses, checkHost, collectResponses, completedStage, measuredHoldCompleted } from './capacity-guards.mjs'
+import { validateWindow, validateEnvelope, ENVELOPE_MS, STAGE_DEADLINE_MS, STAGE_GAP_MS, checkHealth, persistentProcesses, checkHost, collectResponses, completedStage, measuredHoldCompleted } from './capacity-guards.mjs'
 const sha = 'a'.repeat(40), start = '2026-11-11T21:00:00Z', ms = Date.parse(start)
 test('only the exact approved start window and complete SHA are accepted', () => {
   validateWindow(sha, start, ms)
   for (const now of [ms - 1, ms + 30 * 60_000 + 1]) assert.throws(() => validateWindow(sha, start, now))
   assert.throws(() => validateWindow('main', start, ms))
   assert.throws(() => validateWindow(sha, 'invalid', ms))
+})
+test('no stage starts unless it ends inside the load envelope', () => {
+  validateEnvelope(start, ms)
+  validateEnvelope(start, ms + ENVELOPE_MS - STAGE_DEADLINE_MS - STAGE_GAP_MS)
+  assert.throws(() => validateEnvelope(start, ms + ENVELOPE_MS - STAGE_DEADLINE_MS - STAGE_GAP_MS + 1))
+  assert.throws(() => validateEnvelope('invalid', ms))
+  // The latest allowed not_before (01:49 Lagos, 00:49 UTC) keeps every stage before 02:45 Lagos (01:45 UTC).
+  const late = '2026-12-22T00:49:00Z'
+  assert.ok(Date.parse(late) + ENVELOPE_MS <= Date.parse('2026-12-22T01:45:00Z'))
 })
 test('unhealthy or changed production release stops the run', () => {
   checkHealth({ ok: true, release: sha }, sha)
