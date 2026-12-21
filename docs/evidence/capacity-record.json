@@ -926,6 +926,73 @@
       "note": "Same release, workload and targets as the 07:25 baseline, after one server change: TCP slow start after idle turned off (handover runbook tcp-idle, applied 15:56 UTC). Every stage met every target. At 500 visitors, 390.0 requests a second, page p95 0.50 s, API p95 0.31 s, zero 5xx. The median time spent receiving a body fell from 264 ms to 1.4 ms at 25 visitors, which is the change at work. This runner was also nearer the server than the morning one (TCP connect p99 58 ms against 129 ms), so part of the lower time to first byte is distance, not the server. PM2 restarts checked every 30 s during the run: none. Artifact SHA-256 ff17c50268ca60d7d7b843a5ebc9d0f8589a94ad4c7b7e3482d8154f259ee5aa.",
       "evidenceUrl": "https://github.com/talk2francis/Marque/actions/runs/50646947957",
       "featured": true
+    },
+    {
+      "date": "2026-12-21T07:27:52.546Z",
+      "release": "9b461cdc22e08e2d5769e89f957e962715631623",
+      "stages": [
+        {
+          "visitors": 25,
+          "requests": 2454,
+          "requestsPerSecond": 21.276407809534984,
+          "pageP95Ms": 184.9094445,
+          "apiP95Ms": 115.94856159999969,
+          "error5xxRate": 0,
+          "restarts": 0,
+          "completed": true,
+          "peakVus": 25
+        },
+        {
+          "visitors": 50,
+          "requests": 4892,
+          "requestsPerSecond": 42.23104602054399,
+          "pageP95Ms": 190.38675925,
+          "apiP95Ms": 119.50676874999999,
+          "error5xxRate": 0,
+          "restarts": 0,
+          "completed": true,
+          "peakVus": 50
+        },
+        {
+          "visitors": 100,
+          "requests": 9679,
+          "requestsPerSecond": 83.56080763689864,
+          "pageP95Ms": 194.912112,
+          "apiP95Ms": 140.95509199999998,
+          "error5xxRate": 0,
+          "restarts": 0,
+          "completed": true,
+          "peakVus": 100
+        },
+        {
+          "visitors": 250,
+          "requests": 23424,
+          "requestsPerSecond": 201.49468644513712,
+          "pageP95Ms": 372.3465882,
+          "apiP95Ms": 246.95877409999997,
+          "error5xxRate": 0,
+          "restarts": 0,
+          "completed": true,
+          "peakVus": 250
+        },
+        {
+          "visitors": 500,
+          "requests": 48001,
+          "requestsPerSecond": 413.4841655612297,
+          "pageP95Ms": 305.7526182999999,
+          "apiP95Ms": 191.76520659999994,
+          "error5xxRate": 0,
+          "restarts": 0,
+          "completed": true,
+          "peakVus": 500
+        }
+      ],
+      "method": "External GitHub Actions runner, November mix with search and cold job rooms, through the edge cache, current production server",
+      "processRestarts": 0,
+      "betweenStageRestarts": 0,
+      "note": "Retest after the UI pack (release 9b461cd), same workload file (SHA-256 7cc2ed4d...0e09), thresholds and stop rules as the 20 December 15:56 run. Every stage met every target. At 500 visitors, 413.5 requests a second, page p95 0.31 s, API p95 0.19 s, zero 5xx, against 390.0, 0.50 s and 0.31 s on 20 December. The runner was at a similar distance (TCP connect p99 90 ms at 500 visitors in both runs), so this is not a far-runner check. Bytes per request rose about 2% (97.6 KB against 95.9 KB). PM2 restarts checked every 30 s during the run: none. Artifact SHA-256 bcddcd7d4c0af8eac0787838227a26803df0518375ce83099098761cd07f9db1.",
+      "evidenceUrl": "https://github.com/talk2francis/Marque/actions/runs/50751385696",
+      "featured": true
     }
   ]
 }

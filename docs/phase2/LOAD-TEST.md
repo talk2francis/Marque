@@ -1,3 +1,30 @@
+## 21 December 2026, 07:27 UTC: retest after the UI pack
+
+Release 9b461cd (the UI pack and the Venus liquidation health fix), same workload file (`read-mix.js` SHA-256
+7cc2ed4d…0e09), thresholds and stop rules as the 20 December 15:56 run below, so the two are directly comparable.
+Started by the capacity lane after dry run `dry-20261221t0432z-uipack` passed.
+
+- Real run `real-20261221t0727z-uipack` ([run 50751385696](https://github.com/talk2francis/Marque/actions/runs/50751385696)),
+  07:27 UTC (08:27 Lagos). Artifact SHA-256 bcddcd7d…f9db1.
+
+| Visitors | Requests | Requests/s | Page p95 | API p95 | 5xx | Hold | Result |
+|---|---|---|---|---|---|---|---|
+| 25 | 2,454 | 21.3 | 0.18 s | 0.12 s | 0 | complete | met |
+| 50 | 4,892 | 42.2 | 0.19 s | 0.12 s | 0 | complete | met |
+| 100 | 9,679 | 83.6 | 0.19 s | 0.14 s | 0 | complete | met |
+| 250 | 23,424 | 201.5 | 0.37 s | 0.25 s | 0 | complete | met |
+| 500 | 48,001 | 413.5 | 0.31 s | 0.19 s | 0 | complete | met |
+
+Host, read every 30 seconds through the run: no PM2 restart, memory available never under 18.3 GiB, no statement
+over 1 s, no edge upstream error.
+
+**Against 20 December 15:56.** At 500 visitors: 413.5 requests a second against 390.0, page p95 0.31 s against
+0.50 s, API p95 0.19 s against 0.31 s, zero 5xx in both. The pages did not get heavier in a way that matters (97.6 KB
+per request against 95.9 KB; the generator received about 323 Mbit/s against 299). The runner was at a similar
+distance (TCP connect p99 at 500 visitors 90 ms in both runs), so this is again not the far-runner check: one run from
+a distant runner is still the evidence that the pass does not depend on distance. 500 visitors is the highest stage
+the workload has; nothing here says what happens above it.
+
 ## 20 December 2026, 15:56 UTC: after turning off TCP slow start after idle
 
 Same release (eb29e8a8), workload file, thresholds and stop rules as the morning baseline below. One server change

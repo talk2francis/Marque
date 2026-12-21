@@ -26,8 +26,11 @@ export interface HorizonAgent {
   state: HorizonState
   /** The live price ("0.05 U") for a Hire now tile, the state word otherwise. */
   label: string
-  /** Tiles with the same avatar picture never sit next to each other. */
-  family: string
+  /**
+   * The keys one operator's look is recognised by: its owner, a brand read from its name, and its avatar source.
+   * Two tiles sharing any key are one family: never side by side, and limited per row and per wall.
+   */
+  families: string[]
   /** True when the agent has its own picture (registry image or reference portrait), not the generated mark. */
   art: boolean
 }
@@ -65,17 +68,54 @@ export function agentHref(agentId: string): string {
 }
 
 /**
- * The avatar family the wall keeps apart: one operator's agents named "Brand <separator> service" share a brand even
- * when each serves its avatar from its own URL (live, 20 Dec 2026: six agents of one operator sat side by side in Hire
- * now). Otherwise the avatar's own source.
+ * The brand a name declares: "Brand <separator> service" (live, 20 Dec 2026: six agents of one operator sat side by
+ * side in Hire now) or "Service by Brand" / "Service powered by Brand" (one operator, a different owner per agent).
  */
-export function familyOf(name: string, src: string): string {
-  const m = /^(.{2,40}?)(?:\s+(?:\u2014|\u2013|-|\|)|:)\s+\S/.exec(name.trim())
-  return m ? `brand:${m[1]!.toLowerCase()}` : src
+export function brandOf(name: string): string | null {
+  const n = name.trim()
+  const sep = /^(.{2,40}?)(?:\s+(?:\u2014|\u2013|\u00b7|-|\|)|:)\s+\S/.exec(n)
+  if (sep) return sep[1]!.toLowerCase()
+  const by = /\s(?:powered\s+)?by\s+([A-Za-z0-9][\w.-]{1,30})$/i.exec(n)
+  return by ? by[1]!.toLowerCase() : null
+}
+
+/** Words too common to mark a brand when two names start with them. */
+const COMMON_FIRST = new Set(['the', 'a', 'an', 'my', 'ai', 'agent', 'bnb', 'bsc', 'defi', 'smart', 'auto', 'test', 'venus', 'pancakeswap', 'yield', 'grid'])
+
+/** A name's first word, when it could be a brand ("BORT Swap Core #10934", "Mandate Range-1"). */
+export function firstWordOf(name: string): string | null {
+  const m = /^([A-Za-z][A-Za-z0-9]{2,})(?=[\s:\u2014\u2013-])/.exec(name.trim())
+  const w = m ? m[1]!.toLowerCase() : null
+  return w && !COMMON_FIRST.has(w) ? w : null
+}
+
+/**
+ * Every family key of an agent. `shared` holds first words that start two or more listed names. A Marque reference
+ * agent is not keyed by owner: each has its own designed portrait and they are labelled as first party.
+ */
+export function familiesOf(a: { name: string; owner?: string | null; reference: boolean; src: string }, shared: ReadonlySet<string>): string[] {
+  const brand = brandOf(a.name)
+  const word = firstWordOf(a.name)
+  const keys = [
+    a.src,
+    a.owner && !a.reference ? `owner:${a.owner.toLowerCase()}` : null,
+    brand ? `brand:${brand}` : null,
+    word && shared.has(word) ? `brand:${word}` : null,
+  ]
+  return [...new Set(keys.filter((k): k is string => k !== null))]
+}
+
+const overlaps = (a: readonly string[], b: readonly string[]) => a.some((k) => b.includes(k))
+
+export interface WallOptions {
+  /** First words that start two or more listed names (see familiesOf). */
+  shared?: ReadonlySet<string>
+  /** True for an avatar source known to have no servable picture (the image proxy's recent misses). */
+  noArt?: (src: string) => boolean
 }
 
 /** Which group and tile a listed agent belongs to, at `now`. Pulled agents never reach this list (failed: 'group'). */
-export function horizonAgent(r: MarketRow, now = Date.now()): { group: HorizonGroup; agent: HorizonAgent } {
+export function horizonAgent(r: MarketRow, now = Date.now(), opts: WallOptions = {}): { group: HorizonGroup; agent: HorizonAgent } {
   const terms = termsOf(r.commerce, now)
   const nets = r.networks ?? (r.commerce.chainId === 97 ? [97] : [56])
   let state: HorizonState
@@ -87,7 +127,10 @@ export function horizonAgent(r: MarketRow, now = Date.now()): { group: HorizonGr
   const src = avatarSource({ id: r.agentId, reference: r.isReference, imageUrl: r.identity.imageUrl, size: 132 })
   const agent: HorizonAgent = {
     id: r.agentId, name: r.name, href: agentHref(r.agentId), category: r.category, reference: r.isReference,
-    imageUrl: r.identity.imageUrl, state, label, family: familyOf(r.name, src.src ?? `none:${r.agentId}`), art: src.kind !== 'fallback',
+    imageUrl: r.identity.imageUrl, state, label,
+    families: familiesOf({ name: r.name, owner: r.owner, reference: r.isReference, src: src.src ?? `none:${r.agentId}` }, opts.shared ?? new Set()),
+    // A declared picture the image proxy could not serve falls back to the platform mark in the browser.
+    art: src.kind !== 'fallback' && !(src.kind === 'registry' && opts.noArt?.(src.src) === true),
   }
   return { group: state === 'live' ? 'hire' : state === 'off' ? 'off' : 'preview', agent }
 }
@@ -104,8 +147,8 @@ export function tileName(a: HorizonAgent): string {
  * skipping a candidate whose avatar matches a placed neighbour within about two slots, across or between rows.
  * Ported from arrange() in the reference.
  */
-export function arrange<T extends { family: string }>(
-  slots: Array<{ x: number; y: number; skip: boolean }>, list: readonly T[], placed: Array<{ x: number; y: number; f: string }> = [],
+export function arrange<T extends { families: readonly string[] }>(
+  slots: Array<{ x: number; y: number; skip: boolean }>, list: readonly T[], placed: Array<{ x: number; y: number; f: readonly string[] }> = [],
 ): Array<T | null> {
   const pool = list.slice()
   const out: Array<T | null> = slots.map(() => null)
@@ -113,11 +156,11 @@ export function arrange<T extends { family: string }>(
   for (const { s, i } of order) {
     if (s.skip || !pool.length) continue
     const near = placed.filter((p) => (p.x - s.x) ** 2 + (p.y - s.y) ** 2 <= 4.1).map((p) => p.f)
-    let pick = pool.findIndex((a) => !near.includes(a.family))
+    let pick = pool.findIndex((a) => !near.some((f) => overlaps(f, a.families)))
     if (pick < 0) pick = 0
     const a = pool.splice(pick, 1)[0]!
     out[i] = a
-    placed.push({ x: s.x, y: s.y, f: a.family })
+    placed.push({ x: s.x, y: s.y, f: a.families })
   }
   return out
 }
@@ -142,9 +185,12 @@ export function rowPlan(group: HorizonGroup, agents: number): { slots: number; c
   return { slots, ctas: unique.sort((a, b) => a - b) }
 }
 
-/** At most this many tiles of one family per row, and on the whole wall (one operator's look never dominates). */
-export const FAMILY_PER_ROW = 2
-export const FAMILY_PER_WALL = 3
+/**
+ * At most this many tiles of one family per row, and on the whole wall (one operator's look never dominates; Francis,
+ * 21 Dec 2026: no repeated brand in a row).
+ */
+export const FAMILY_PER_ROW = 1
+export const FAMILY_PER_WALL = 2
 
 /** A small seeded generator (mulberry32), so a given hour always draws the same wall on server and tests. */
 function seeded(seed: number): () => number {
@@ -166,8 +212,8 @@ function shuffled<T>(list: readonly T[], rnd: () => number): T[] {
 }
 
 /**
- * Which agents a row shows: agents with their own picture first (the generated mark only fills a row that would
- * otherwise be short), at most FAMILY_PER_ROW of a family per row and FAMILY_PER_WALL on the wall, drawn in a
+ * Which agents a row shows: agents with their own picture (the generated mark only tops a row up to MIN_SLOTS, so a
+ * row with few pictured agents is shorter rather than filled with marks), at most FAMILY_PER_ROW of a family per row and FAMILY_PER_WALL on the wall, drawn in a
  * different order each hour. Outside builders still come before Marque reference agents in Hire now.
  */
 export function pickRow(list: readonly HorizonAgent[], max: number, used: Map<string, number>, rnd: () => number, group: HorizonGroup): HorizonAgent[] {
@@ -177,13 +223,17 @@ export function pickRow(list: readonly HorizonAgent[], max: number, used: Map<st
   const byArt = [...ordered.filter((a) => a.art), ...ordered.filter((a) => !a.art)]
   const out: HorizonAgent[] = []
   const inRow = new Map<string, number>()
+  // The generated mark only tops up a row that would otherwise fall below the shortest row (Francis, 21 Dec 2026).
+  const floor = Math.max(0, MIN_SLOTS - PLAN[group].ctas.length)
   for (const a of byArt) {
     if (out.length === max) break
-    const r = inRow.get(a.family) ?? 0, w = used.get(a.family) ?? 0
-    if (r >= FAMILY_PER_ROW || w >= FAMILY_PER_WALL) continue
+    if (!a.art && out.length >= floor) break
+    if (a.families.some((f) => (inRow.get(f) ?? 0) >= FAMILY_PER_ROW || (used.get(f) ?? 0) >= FAMILY_PER_WALL)) continue
     out.push(a)
-    inRow.set(a.family, r + 1)
-    used.set(a.family, w + 1)
+    for (const f of a.families) {
+      inRow.set(f, (inRow.get(f) ?? 0) + 1)
+      used.set(f, (used.get(f) ?? 0) + 1)
+    }
   }
   return out
 }
@@ -192,17 +242,24 @@ export function pickRow(list: readonly HorizonAgent[], max: number, used: Map<st
  * The three rows from the marketplace's listed agents, in its own ranking order.
  * `complete` is false when the list was capped: the labels then carry no count rather than a page size.
  */
-export function horizonRows(rows: readonly MarketRow[], complete: boolean, now = Date.now()): HorizonRow[] {
+export function horizonRows(rows: readonly MarketRow[], complete: boolean, now = Date.now(), opts: Pick<WallOptions, 'noArt'> = {}): HorizonRow[] {
   const groups: Record<HorizonGroup, HorizonAgent[]> = { preview: [], hire: [], off: [] }
   const seen = new Set<string>()
-  for (const r of rows) {
-    if (seen.has(r.agentId)) continue
-    seen.add(r.agentId)
-    const { group, agent } = horizonAgent(r, now)
+  const unique = rows.filter((r) => !seen.has(r.agentId) && seen.add(r.agentId) !== undefined)
+  const starts = new Map<string, number>()
+  for (const r of unique) {
+    const w = firstWordOf(r.name)
+    if (w) starts.set(w, (starts.get(w) ?? 0) + 1)
+  }
+  // A first word is a brand when it starts two names, or when another name declares it ("Gridloom by Pokter").
+  const declared = unique.map((r) => brandOf(r.name)).filter((b): b is string => b !== null && !/\s/.test(b))
+  const shared = new Set([...[...starts].filter(([, n]) => n >= 2).map(([w]) => w), ...declared])
+  for (const r of unique) {
+    const { group, agent } = horizonAgent(r, now, { ...opts, shared })
     groups[group].push(agent)
   }
   const order: HorizonGroup[] = ['preview', 'hire', 'off']
-  const placed: Array<{ x: number; y: number; f: string }> = []
+  const placed: Array<{ x: number; y: number; f: readonly string[] }> = []
   const used = new Map<string, number>()
   const rnd = seeded(Math.floor(now / 3_600_000))
   // Hire now picks first, so the wall's family budget goes to the agents a visitor can hire.

@@ -11,6 +11,7 @@ import { marketLadder, plainLadderQuery } from '../../lib/market-ladder'
 import { marketplaceAgentsCached } from '../../lib/market-cache'
 import { HorizonBand } from './HorizonBand'
 import { horizonRows } from './horizon-rows'
+import { portraitKnownMissing } from '../../lib/registry-image'
 import type { MarketRow } from './market-model'
 import styles from './register.module.css'
 
@@ -47,7 +48,7 @@ export default async function RegisterPage() {
     }).catch(() => null),
   ])
   const wallRows = (listed?.rows ?? []) as unknown as MarketRow[]
-  const rows = horizonRows(wallRows, listed !== null && listed.hasMore !== true)
+  const rows = horizonRows(wallRows, listed !== null && listed.hasMore !== true, Date.now(), { noArt: portraitKnownMissing })
   const commerce = Object.fromEntries(wallRows.map((r) => [r.agentId, r.commerce]))
   return (
     <>
