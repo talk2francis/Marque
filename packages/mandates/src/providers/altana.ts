@@ -92,7 +92,8 @@ export class AltanaCharterService implements CharterService {
       )
     }
     this.chain = config.chainId === 97 ? BNB_TESTNET : BNB
-    this.client = createClient({ chains: [this.chain] })
+    // No automatic ERC-8004 identity and no attribution tag (see ALTANA_CLIENT_SAFETY in apps/worker).
+    this.client = createClient({ chains: [this.chain], agentIdentity: false, attribution: false })
     this.admin = signerFromPrivateKey(config.adminPrivateKey)
   }
 

@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
+  "sha256": "0x854cfd75ec49a87ff4e7a7a7475252ab718c81629a8c00162087a5a7e50f33cd",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -215,7 +215,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "pnpm-lock.yaml",
-      "sha256": "0x8afd6f40170342a210fe8347442a0b57007a584376af3bfe6d0af64ef190e69f"
+      "sha256": "0x0ddfa3428bfdddbf4eb142aa0934cd63c8da1f05f92624b7472c4dd1988698c6"
     }
   ]
 } as const

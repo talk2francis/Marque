@@ -29,6 +29,15 @@ export interface Keel {
 
 export type AltanaClient = ReturnType<typeof createClient>
 
+/**
+ * Options every Altana client in Marque passes. From SDK 1.0 a wallet's first admin action is followed, by default,
+ * by a separate transaction that registers the wallet in the ERC-8004 registry as "Altana Agent": for an executor
+ * that would mint a second identity for an agent that already has one (invariant 18), paid from its wallet. And every
+ * execute() appends a public attribution tag (ERC-8021) to the calldata, so a Charter would receive more than the
+ * exact act() bytes that were simulated. Both stay off; signing-scope tests check every client.
+ */
+export const ALTANA_CLIENT_SAFETY = { agentIdentity: false, attribution: false } as const
+
 /** An Altana client for exactly the chains the worker runs on, with Keel's account set up on each (no transaction). */
 export async function altanaFor(chains: CharterChainId[], keel: Keel): Promise<AltanaClient> {
   if (chains.some((chainId) => signingFloor(chainId) !== '0')) {
@@ -36,7 +45,7 @@ export async function altanaFor(chains: CharterChainId[], keel: Keel): Promise<A
     if (!relay) throw new Error('the Charter Testnet relay is missing')
     await assertTestnetRelay(relay)
   }
-  const client = createClient({ chains: chains.map(networkOf), defaultChainId: chains[0] })
+  const client = createClient({ chains: chains.map(networkOf), defaultChainId: chains[0], ...ALTANA_CLIENT_SAFETY })
   if (!keel.key) return client // session-only client: execute() through a session needs no admin key
   const w = await client.createWallet({ signer: signerFromPrivateKey(keel.key) })
   if (w.address.toLowerCase() !== keel.address.toLowerCase()) throw new Error('Altana wallet is not the watcher address')
