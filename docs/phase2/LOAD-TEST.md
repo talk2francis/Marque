@@ -1,6 +1,7 @@
 ## 21 December 2026: proposal, stages of 750 and 1,000 visitors (for review, not run)
 
 Not a result. Nothing above 500 visitors has been run, and no figure in this section is a measurement of capacity.
+(Written before the 16:00 UTC run above; the proposal text below is unchanged.)
 The change is in `scripts/load/`, `.github/workflows/capacity.yml` and this file, and takes effect only when the pull
 request that adds it is merged after review. Revised 21 Dec after the orchestrator's review.
 
@@ -70,6 +71,55 @@ request that adds it is merged after review. Revised 21 Dec after the orchestrat
 - **Publication.** Only a stage that completed its 90-second hold and met every threshold is published, as visitors
   of the read mix (simulated readers, not people, and never transactions or money moved). Nothing is extrapolated
   beyond the highest stage that passed.
+
+## 21 December 2026, 16:00 UTC: first stage of 750 visitors, page target missed
+
+Release 2fe79fd (the showroom changes), same workload file (`read-mix.js` SHA-256 7cc2ed4d…0e09), thresholds and stop
+rules as the 07:27 run below. The first run allowed to reach 750, after review of the change below, the relay change
+(marque-handover #24) and dry run `dry-20261221t1229z-750`. The orchestrator approved one guarded run.
+
+- Real run `real-20261221t1600z-750` ([run 50840486316](https://github.com/talk2francis/Marque/actions/runs/50840486316)),
+  16:00 UTC (17:00 Lagos). Artifact zip SHA-256 94b83080…c5f1.
+
+| Visitors | Requests | Requests/s | Page p95 | API p95 | 5xx | Connect p99 | Hold | Result |
+|---|---|---|---|---|---|---|---|---|
+| 25 | 2,297 | 19.8 | 0.31 s | 0.20 s | 0 | 148 ms | complete | met |
+| 50 | 4,517 | 38.9 | 0.32 s | 0.23 s | 0 | 147 ms | complete | met |
+| 100 | 9,226 | 79.5 | 0.31 s | 0.21 s | 0 | 147 ms | complete | met |
+| 250 | 21,976 | 188.7 | 0.63 s | 0.44 s | 0 | 148 ms | complete | met |
+| 500 | 44,179 | 379.1 | 0.55 s | 0.31 s | 0 | 149 ms | complete | met |
+| 750 | 60,164 | 495.7 | 1.13 s | 0.70 s | 0 | 150 ms | complete | page target missed; run ended |
+
+At 750 the hold completed with no 5xx and no failed request, and API p95 (0.70 s) was inside its target, but page p95
+was 1.13 s against the 800 ms target, so the stage failed and k6 ended with its threshold code. No higher stage exists
+in this run, and 1,000 is not authorised: it needs a 750 stage that met every check.
+
+**Server, read every 30 seconds through the run (28 readings).** No PM2 restart, memory available never under 18.5 GiB,
+whole-host CPU at most 50% and load at most 4.93 (during the 750 stage), no statement over 1 s, no deadlock, no edge
+upstream error. The read-only `diag network` check ran during the 750 hold (16:14:40 UTC, 10 s): the server sent
+about 517 Mbit/s and received about 11 Mbit/s, with no receive or send errors or drops since boot. The driver does
+not report a link speed (virtual card; the provider sets the port limit).
+
+**Generator.** One GitHub runner. Its CPU averaged 28% (peak 38%) at 750 and its memory never fell under 13.9 GiB, so
+it was not saturated by the run's own rule. k6 received about 382 Mbit/s averaged over the 750 stage, ramp included
+(5.8 GB). The runner's interface counters read about twice k6's own byte count at every stage (for example 612 against
+292 Mbit/s at 500), so they are not used as a throughput figure here.
+
+**Where the time went at 750.** Median page time stayed near the round trip (207 ms against 161 ms at 500). The tail
+grew in two places: time to first byte p95 434 ms (243 ms at 500) and time spent receiving the body p95 541 ms
+(179 ms at 500). This is consistent with a limit on the network path or the port, and with queuing in the web
+process; the run does not separate the two, and neither has been tested. It is recorded as a failure.
+
+**Against 21 December 07:27 (the 500 baseline).** This runner was farther away: TCP connect p99 about 149 ms at every
+stage against 90 ms (median time to first byte about 155 ms against 94 ms), so every request carried about 60 ms more
+round trip. At 500 visitors: 379.1 requests a second against 413.5 (each simulated reader waits for its responses, so
+a longer round trip means fewer requests), page p95 0.55 s against 0.31 s, API p95 0.31 s against 0.19 s, zero 5xx in
+both. The 500 stage met every threshold from this farther runner, which is evidence that the 500 pass does not depend
+on the nearer runner's distance. 500 visitors remains the highest stage that has met every check; nothing is
+extrapolated beyond it.
+
+**Browser page loads (separate, before the stages).** 22 attempted, 19 recorded, step passed, no 429 or 5xx, no
+console error. These are single-browser loads, not visitors, and are not compared with the k6 figures.
 
 ## 21 December 2026, 07:27 UTC: retest after the UI pack
 
