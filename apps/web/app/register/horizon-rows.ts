@@ -4,17 +4,20 @@ import type { MarketRow } from './market-model'
 import { CATEGORY_LABEL } from './market-model'
 
 /**
- * The Horizon band's three rows (UI pack, Horizon B, 20 Dec 2026): pure, so it is tested without a browser.
+ * The Horizon band's three rows (UI pack, Horizon B; one showroom since 21 Dec 2026): pure, so it is tested without a
+ * browser.
  *
- * Preview only: listed agents that run only as a preview, plus agents hireable on BSC testnet only.
- * Hire now: agents with a live, unexpired quote on BSC mainnet; outside builders first, then Marque reference agents.
- * Not hireable now: every other listed agent (no live price, or not answering).
- *
- * The label count is the true size of the group, or null when the list it came from was capped (invariant 19).
+ * Francis, 21 Dec 2026: the rows are no longer split by hiring status and carry no row label. All three rows are drawn
+ * from one pool: every listed agent whose own picture is verified (a reference portrait, or a registered picture the
+ * image proxy has checked and stored), whatever its hiring state. Each tile keeps its own name, price or state and
+ * destination. Agents hireable at a live mainnet price sit nearest the centre of each row; different operators come
+ * before a second agent of an operator already shown, and one artwork appears once on the wall.
+ * The marketplace list, its filters, eligibility rules and counts below the band are not affected.
  */
 
 export type HorizonState = 'live' | 'test' | 'prev' | 'off'
-export type HorizonGroup = 'preview' | 'hire' | 'off'
+/** The three rows, top to bottom. */
+export type HorizonRowKey = 'top' | 'middle' | 'bottom'
 
 export interface HorizonAgent {
   id: string
@@ -27,22 +30,29 @@ export interface HorizonAgent {
   /** The live price ("0.05 U") for a Hire now tile, the state word otherwise. */
   label: string
   /**
-   * The keys one operator's look is recognised by: its owner, a brand read from its name, and its avatar source.
-   * Two tiles sharing any key are one family: never side by side, and limited per row and per wall.
+   * The keys one operator is recognised by: its owner and a brand read from its name. Two tiles sharing any key are one
+   * family: never side by side, one per family across the wall first, and a few more only to fill a row.
    */
   families: string[]
-  /** True when the agent has its own picture (registry image or reference portrait), not the generated mark. */
+  /**
+   * True when the agent's own picture is known to be servable: a reference portrait, or a registered picture the image
+   * proxy has checked and stored (the shared portrait record). Only these are ever drawn on the wall.
+   */
   art: boolean
+  /** The picture the tile shows (same origin), and its srcset for a reference portrait. */
+  imageSrc: string | null
+  imageSrcSet?: string
+  /** One key per distinct artwork: the same picture under another URL or agent has the same key. Unique on the wall. */
+  artKey: string | null
 }
 
 export type HorizonTile =
-  | { kind: 'agent'; k: number; c: number; agent: HorizonAgent; delayMs: number; angle: number }
+  /** `reserves`: pictured agents from the same row, used in turn if this tile's picture fails to load in the browser. */
+  | { kind: 'agent'; k: number; c: number; agent: HorizonAgent; reserves: HorizonAgent[]; delayMs: number; angle: number }
   | { kind: 'cta'; k: number; c: number; delayMs: number; angle: number }
 
 export interface HorizonRow {
-  group: HorizonGroup
-  label: string
-  count: number | null
+  key: HorizonRowKey
   tiles: HorizonTile[]
   ampDeg: number
   durS: number
@@ -52,15 +62,13 @@ export interface HorizonRow {
 /** Geometry of the wall, from the reference (HzB): cylinder radius, degrees between tiles, row offset. */
 export const WALL = { radius: 2000, step: 5.2, rowH: 224 } as const
 
-/** Slots per row and where the "List your agent" tiles sit, before any shortening. */
-const PLAN: Record<HorizonGroup, { max: number; slots: number; ctas: number[]; ampDeg: number; durS: number; reverse: boolean; label: string }> = {
-  // Two "List your agent" tiles in all, none in Hire now (Francis, 21 Dec 2026: four read as too many).
-  preview: { max: 14, slots: 15, ctas: [10], ampDeg: 3.12, durS: 84, reverse: false, label: 'Preview only' },
-  hire: { max: 19, slots: 19, ctas: [], ampDeg: 4.68, durS: 66, reverse: true, label: 'Hire now' },
-  off: { max: 14, slots: 15, ctas: [4], ampDeg: 3.12, durS: 102, reverse: false, label: 'Not hireable now' },
+/** Slots per row and where the "List your agent" tiles sit, before any shortening. Two "List your agent" tiles in all. */
+const PLAN: Record<HorizonRowKey, { max: number; slots: number; ctas: number[]; ampDeg: number; durS: number; reverse: boolean }> = {
+  top: { max: 14, slots: 15, ctas: [10], ampDeg: 3.12, durS: 84, reverse: false },
+  middle: { max: 19, slots: 19, ctas: [], ampDeg: 4.68, durS: 66, reverse: true },
+  bottom: { max: 14, slots: 15, ctas: [4], ampDeg: 3.12, durS: 102, reverse: false },
 }
-/** A row never has fewer slots than this; with fewer agents it keeps its "List your agent" tiles. */
-export const MIN_SLOTS = 9
+export const ROW_KEYS: readonly HorizonRowKey[] = ['top', 'middle', 'bottom']
 
 export function agentHref(agentId: string): string {
   const [chain, id] = agentId.includes(':') ? [agentId.split(':')[0], agentId.split(':').pop()] : ['56', agentId]
@@ -90,14 +98,16 @@ export function firstWordOf(name: string): string | null {
 }
 
 /**
- * Every family key of an agent. `shared` holds first words that start two or more listed names. A Marque reference
- * agent is not keyed by owner: each has its own designed portrait and they are labelled as first party.
+ * Every operator key of an agent. `shared` holds first words that start two or more listed names. The Marque reference
+ * agents are one operator (Marque), whatever owner address each was registered from, so they take their turn with
+ * every other operator and are spread over the wall like any operator's agents, not gathered in its centre
+ * (Francis, 21 Dec 2026). Artwork is keyed separately (artKey), so two operators with one picture are still one picture.
  */
-export function familiesOf(a: { name: string; owner?: string | null; reference: boolean; src: string }, shared: ReadonlySet<string>): string[] {
+export function familiesOf(a: { name: string; owner?: string | null; reference: boolean }, shared: ReadonlySet<string>): string[] {
   const brand = brandOf(a.name)
   const word = firstWordOf(a.name)
   const keys = [
-    a.src,
+    a.reference ? 'operator:marque-reference' : null,
     a.owner && !a.reference ? `owner:${a.owner.toLowerCase()}` : null,
     brand ? `brand:${brand}` : null,
     word && shared.has(word) ? `brand:${word}` : null,
@@ -107,15 +117,22 @@ export function familiesOf(a: { name: string; owner?: string | null; reference: 
 
 const overlaps = (a: readonly string[], b: readonly string[]) => a.some((k) => b.includes(k))
 
+/** One agent's shared portrait record (lib/registry-image.ts PortraitRecord), as the wall reads it. */
+export interface PortraitInfo { ok: boolean; sha?: string; dhash?: string }
+
 export interface WallOptions {
   /** First words that start two or more listed names (see familiesOf). */
   shared?: ReadonlySet<string>
-  /** True for an avatar source known to have no servable picture (the image proxy's recent misses). */
-  noArt?: (src: string) => boolean
+  /**
+   * The shared portrait records by agent id. An agent with no record, or a record that is not ok, has no picture on the
+   * wall (it is never drawn with a platform mark). Null when the store could not be read: then only reference portraits
+   * are drawn, since nothing says which registered pictures load.
+   */
+  portraits?: ReadonlyMap<string, PortraitInfo> | null
 }
 
-/** Which group and tile a listed agent belongs to, at `now`. Pulled agents never reach this list (failed: 'group'). */
-export function horizonAgent(r: MarketRow, now = Date.now(), opts: WallOptions = {}): { group: HorizonGroup; agent: HorizonAgent } {
+/** A listed agent's tile, at `now`. Pulled agents never reach this list. */
+export function horizonAgent(r: MarketRow, now = Date.now(), opts: WallOptions = {}): HorizonAgent {
   const terms = termsOf(r.commerce, now)
   const nets = r.networks ?? (r.commerce.chainId === 97 ? [97] : [56])
   let state: HorizonState
@@ -124,15 +141,23 @@ export function horizonAgent(r: MarketRow, now = Date.now(), opts: WallOptions =
   else if (terms.state === 'fresh' && terms.chainId === 97 && !nets.includes(56)) { state = 'test'; label = 'Testnet' }
   else if (r.commerce.state === 'preview_only' || (r.previewable && r.liveness !== 'down')) { state = 'prev'; label = 'Preview only' }
   else { state = 'off'; label = 'No live price' }
-  const src = avatarSource({ id: r.agentId, reference: r.isReference, imageUrl: r.identity.imageUrl, size: 132 })
+  const brand = avatarSource({ id: r.agentId, reference: r.isReference, imageUrl: r.identity.imageUrl, size: 132 })
+  const ident = /^(56|97):(?:0x[0-9a-fA-F]{40}:)?([1-9]\d{0,19})$/.exec(r.agentId)
+  const record = opts.portraits?.get(r.agentId)
+  // A reference agent's designed portrait; otherwise the registration's own picture through the image proxy, only once
+  // the proxy has checked and stored it. The proxy reads every declared https, ipfs:// and inline image, not only the
+  // indexer's copy, so this is the whole registered catalogue.
+  const picture = brand.kind === 'brand' ? { src: brand.src, srcSet: brand.srcSet as string | undefined, key: `brand:${brand.src}` }
+    : ident && record?.ok ? { src: `/img/agent/${ident[1]}/${ident[2]}`, srcSet: undefined, key: record.sha ? `sha:${record.sha}` : `agent:${r.agentId}` }
+      : null
   const agent: HorizonAgent = {
     id: r.agentId, name: r.name, href: agentHref(r.agentId), category: r.category, reference: r.isReference,
     imageUrl: r.identity.imageUrl, state, label,
-    families: familiesOf({ name: r.name, owner: r.owner, reference: r.isReference, src: src.src ?? `none:${r.agentId}` }, opts.shared ?? new Set()),
-    // A declared picture the image proxy could not serve falls back to the platform mark in the browser.
-    art: src.kind !== 'fallback' && !(src.kind === 'registry' && opts.noArt?.(src.src) === true),
+    families: familiesOf({ name: r.name, owner: r.owner, reference: r.isReference }, opts.shared ?? new Set()),
+    art: picture !== null, imageSrc: picture?.src ?? null, artKey: picture?.key ?? null,
+    ...(picture?.srcSet ? { imageSrcSet: picture.srcSet } : {}),
   }
-  return { group: state === 'live' ? 'hire' : state === 'off' ? 'off' : 'preview', agent }
+  return agent
 }
 
 /** "Name, category, price or state" for the tile's link. */
@@ -153,10 +178,22 @@ export function arrange<T extends { families: readonly string[] }>(
   const pool = list.slice()
   const out: Array<T | null> = slots.map(() => null)
   const order = slots.map((s, i) => ({ s, i })).sort((a, b) => Math.abs(a.s.x) - Math.abs(b.s.x) || a.i - b.i)
+  let free = slots.filter((s) => !s.skip).length
   for (const { s, i } of order) {
     if (s.skip || !pool.length) continue
     const near = placed.filter((p) => (p.x - s.x) ** 2 + (p.y - s.y) ** 2 <= 4.1).map((p) => p.f)
-    let pick = pool.findIndex((a) => !near.some((f) => overlaps(f, a.families)))
+    // Two slots apart where possible; otherwise at least not touching, across or between rows.
+    const touching = placed.filter((p) => (p.x - s.x) ** 2 + (p.y - s.y) ** 2 <= 1.1).map((p) => p.f)
+    // With no operator quota, one operator can hold many of a row's agents. Once its agents left are about half the
+    // free slots, it goes in at every slot that does not touch another of its own, or they would end up side by side
+    // at the row's ends.
+    const left = new Map<string, number>()
+    for (const a of pool) for (const f of a.families) left.set(f, (left.get(f) ?? 0) + 1)
+    const urgent = (a: T) => a.families.some((f) => (left.get(f) ?? 0) * 2 >= free - 1)
+    free--
+    let pick = pool.findIndex((a) => urgent(a) && !touching.some((f) => overlaps(f, a.families)))
+    if (pick < 0) pick = pool.findIndex((a) => !near.some((f) => overlaps(f, a.families)))
+    if (pick < 0) pick = pool.findIndex((a) => !touching.some((f) => overlaps(f, a.families)))
     if (pick < 0) pick = 0
     const a = pool.splice(pick, 1)[0]!
     out[i] = a
@@ -165,32 +202,24 @@ export function arrange<T extends { families: readonly string[] }>(
   return out
 }
 
-/** How many slots a row gets, and where its "List your agent" tiles go, so that no slot is ever blank. */
-export function rowPlan(group: HorizonGroup, agents: number): { slots: number; ctas: number[] } {
-  const p = PLAN[group]
+/**
+ * How many slots a row gets and where its "List your agent" tiles go: one slot per pictured agent plus the row's own
+ * "List your agent" tiles (two on the wall in all), never a spare slot. With fewer agents the row is shorter, centred on
+ * the wall, and its "List your agent" tile keeps its relative place. Nothing else fills a row.
+ */
+export function rowPlan(row: HorizonRowKey, agents: number): { slots: number; ctas: number[] } {
+  const p = PLAN[row]
   const full = p.slots
-  const shown = Math.min(agents, p.max)
-  const slots = Math.max(MIN_SLOTS, Math.min(full, shown + p.ctas.length))
+  const slots = Math.min(full, Math.min(agents, p.max) + p.ctas.length)
   if (slots === full) return { slots, ctas: p.ctas }
-  // Shortened: keep the same count of "List your agent" tiles, placed at the same relative positions.
-  const ctas = p.ctas.map((k) => Math.round((k / (full - 1)) * (slots - 1)))
+  const ctas = p.ctas.map((k) => (slots <= 1 ? 0 : Math.round((k / (full - 1)) * (slots - 1))))
   const unique = [...new Set(ctas)]
-  while (unique.length < p.ctas.length) unique.push([...Array(slots).keys()].reverse().find((k) => !unique.includes(k))!)
-  // With fewer agents than the remaining slots, the spare slots also become "List your agent" tiles.
-  const spare = slots - unique.length - shown
-  for (let i = 0; i < spare; i++) {
-    const free = [...Array(slots).keys()].filter((k) => !unique.includes(k)).sort((a, b) => Math.abs(b - (slots - 1) / 2) - Math.abs(a - (slots - 1) / 2))
-    if (free[0] !== undefined) unique.push(free[0])
-  }
+  while (unique.length < Math.min(p.ctas.length, slots)) unique.push([...Array(slots).keys()].reverse().find((k) => !unique.includes(k))!)
   return { slots, ctas: unique.sort((a, b) => a - b) }
 }
 
-/**
- * At most this many tiles of one family per row, and on the whole wall (one operator's look never dominates; Francis,
- * 21 Dec 2026: no repeated brand in a row).
- */
-export const FAMILY_PER_ROW = 1
-export const FAMILY_PER_WALL = 2
+/** Pictured agents kept per tile to replace a picture that fails to load in the browser. */
+export const RESERVES_PER_TILE = 2
 
 /** A small seeded generator (mulberry32), so a given hour always draws the same wall on server and tests. */
 function seeded(seed: number): () => number {
@@ -211,39 +240,108 @@ function shuffled<T>(list: readonly T[], rnd: () => number): T[] {
   return out
 }
 
+/** Bits that differ between two 64-bit hex difference hashes. */
+function hamming(a: string, b: string): number {
+  let x = BigInt('0x' + a) ^ BigInt('0x' + b), n = 0
+  while (x) { n += Number(x & 1n); x >>= 1n }
+  return n
+}
+/** A difference hash with too little structure (a flat or nearly flat picture) says nothing about sameness. */
+const informative = (h: string) => { const n = hamming(h, '0000000000000000'); return n >= 8 && n <= 56 }
+/** Pictures within this many bits are one artwork re-encoded or resized. */
+export const SAME_ART_BITS = 5
+
 /**
- * Which agents a row shows: agents with their own picture (the generated mark only tops a row up to MIN_SLOTS, so a
- * row with few pictured agents is shorter rather than filled with marks), at most FAMILY_PER_ROW of a family per row and FAMILY_PER_WALL on the wall, drawn in a
- * different order each hour. Outside builders still come before Marque reference agents in Hire now.
+ * One key per artwork across the agents: the same raster bytes (sha) are one artwork, and so are informative difference
+ * hashes within SAME_ART_BITS. Reference portraits keep their own keys.
  */
-export function pickRow(list: readonly HorizonAgent[], max: number, used: Map<string, number>, rnd: () => number, group: HorizonGroup): HorizonAgent[] {
-  const tiers = group === 'hire' ? [list.filter((a) => !a.reference), list.filter((a) => a.reference)] : [list.slice()]
-  const ordered = tiers.flatMap((tier) => [...shuffled(tier.filter((a) => a.art), rnd), ...shuffled(tier.filter((a) => !a.art), rnd)])
-  // Pictures first across tiers too: a reference portrait beats an outside agent with no picture.
-  const byArt = [...ordered.filter((a) => a.art), ...ordered.filter((a) => !a.art)]
-  const out: HorizonAgent[] = []
-  const inRow = new Map<string, number>()
-  // The generated mark only tops up a row that would otherwise fall below the shortest row (Francis, 21 Dec 2026).
-  const floor = Math.max(0, MIN_SLOTS - PLAN[group].ctas.length)
-  for (const a of byArt) {
-    if (out.length === max) break
-    if (!a.art && out.length >= floor) break
-    if (a.families.some((f) => (inRow.get(f) ?? 0) >= FAMILY_PER_ROW || (used.get(f) ?? 0) >= FAMILY_PER_WALL)) continue
-    out.push(a)
-    for (const f of a.families) {
-      inRow.set(f, (inRow.get(f) ?? 0) + 1)
-      used.set(f, (used.get(f) ?? 0) + 1)
+export function clusterArt(agents: readonly HorizonAgent[], portraits: ReadonlyMap<string, PortraitInfo> | null | undefined): void {
+  const withHash = agents.filter((a) => a.artKey && portraits?.get(a.id)?.dhash && informative(portraits.get(a.id)!.dhash!))
+  const parent = new Map<string, string>()
+  const find = (k: string): string => { let r = k; while (parent.get(r) && parent.get(r) !== r) r = parent.get(r)!; return r }
+  for (const a of agents) if (a.artKey) parent.set(a.artKey, parent.get(a.artKey) ?? a.artKey)
+  for (let i = 0; i < withHash.length; i++) {
+    for (let j = i + 1; j < withHash.length; j++) {
+      const a = withHash[i]!, b = withHash[j]!
+      if (hamming(portraits!.get(a.id)!.dhash!, portraits!.get(b.id)!.dhash!) <= SAME_ART_BITS) {
+        const ra = find(a.artKey!), rb = find(b.artKey!)
+        if (ra !== rb) parent.set(rb < ra ? ra : rb, rb < ra ? rb : ra)
+      }
     }
+  }
+  for (const a of agents) if (a.artKey) a.artKey = find(a.artKey)
+}
+
+/** An agent's operator, for ordering: its first family key, or itself when it has none. */
+const operatorOf = (a: HorizonAgent) => a.families[0] ?? `agent:${a.id}`
+
+/**
+ * The wall's agents in draw order, at most `max`: rounds over operators, so every operator gets one tile before any
+ * operator gets a second, then a third, and so on (no fixed quota: with few operators the rows still fill). Within a
+ * round the incoming order holds. A picture already taken (the same artwork under another agent) is skipped, so one
+ * artwork appears once on the wall. Returns the picked agents and the unpicked ones with distinct pictures (reserves).
+ */
+export function pickWall(ordered: readonly HorizonAgent[], max: number): { picked: HorizonAgent[]; spare: HorizonAgent[] } {
+  const art = new Set<string>()
+  const distinct: HorizonAgent[] = []
+  for (const a of ordered) {
+    if (!a.art || !a.artKey || art.has(a.artKey)) continue
+    art.add(a.artKey)
+    distinct.push(a)
+  }
+  const rounds: HorizonAgent[][] = []
+  const seen = new Map<string, number>()
+  for (const a of distinct) {
+    // Every family key of the agent counts: a second agent of any of its operators waits for the next round.
+    const n = Math.max(0, ...a.families.map((f) => seen.get(f) ?? 0), seen.get(operatorOf(a)) ?? 0)
+    ;(rounds[n] ??= []).push(a)
+    for (const f of [...a.families, operatorOf(a)]) seen.set(f, n + 1)
+  }
+  const all = rounds.flat()
+  return { picked: all.slice(0, max), spare: all.slice(max) }
+}
+
+/**
+ * How many agents each row gets from `n`: the middle row fills first (it is the widest and sits at eye level), the
+ * rest is split between the top and bottom rows, which are shortened and stay centred when there are not enough.
+ */
+export function rowTargets(n: number): Record<HorizonRowKey, number> {
+  const middle = Math.min(PLAN.middle.max, n)
+  const rest = n - middle
+  const top = Math.min(PLAN.top.max, Math.ceil(rest / 2))
+  const bottom = Math.min(PLAN.bottom.max, rest - top)
+  return { top, middle, bottom }
+}
+
+/**
+ * Deals the ordered agents to the rows in turn, each step to the row least full against its target (middle first on a
+ * tie), so the strongest agents sit near the centre of every row rather than all in one.
+ */
+export function dealRows(picked: readonly HorizonAgent[], targets: Record<HorizonRowKey, number>): Record<HorizonRowKey, HorizonAgent[]> {
+  const out: Record<HorizonRowKey, HorizonAgent[]> = { top: [], middle: [], bottom: [] }
+  const tie: HorizonRowKey[] = ['middle', 'top', 'bottom']
+  for (const a of picked) {
+    const open = tie.filter((k) => out[k].length < targets[k])
+    if (!open.length) break
+    const k = open.reduce((best, x) => (out[x].length / targets[x] < out[best].length / targets[best] ? x : best))
+    out[k].push(a)
   }
   return out
 }
 
-/**
- * The three rows from the marketplace's listed agents, in its own ranking order.
- * `complete` is false when the list was capped: the labels then carry no count rather than a page size.
- */
-export function horizonRows(rows: readonly MarketRow[], complete: boolean, now = Date.now(), opts: Pick<WallOptions, 'noArt'> = {}): HorizonRow[] {
-  const groups: Record<HorizonGroup, HorizonAgent[]> = { preview: [], hire: [], off: [] }
+/** Draw order: hireable now at a mainnet price first (outside builders, then reference agents), then every other agent, each tier in a new order each hour. */
+function drawOrder(list: readonly HorizonAgent[], rnd: () => number): HorizonAgent[] {
+  const pictured = list.filter((a) => a.art)
+  const tiers = [
+    pictured.filter((a) => a.state === 'live' && !a.reference),
+    pictured.filter((a) => a.state === 'live' && a.reference),
+    pictured.filter((a) => a.state !== 'live'),
+  ]
+  return tiers.flatMap((tier) => shuffled(tier, rnd))
+}
+
+/** The three rows from the marketplace's listed agents, in one pool. */
+export function horizonRows(rows: readonly MarketRow[], now = Date.now(), opts: Pick<WallOptions, 'portraits'> = {}): HorizonRow[] {
   const seen = new Set<string>()
   const unique = rows.filter((r) => !seen.has(r.agentId) && seen.add(r.agentId) !== undefined)
   const starts = new Map<string, number>()
@@ -254,22 +352,19 @@ export function horizonRows(rows: readonly MarketRow[], complete: boolean, now =
   // A first word is a brand when it starts two names, or when another name declares it ("Gridloom by Pokter").
   const declared = unique.map((r) => brandOf(r.name)).filter((b): b is string => b !== null && !/\s/.test(b))
   const shared = new Set([...[...starts].filter(([, n]) => n >= 2).map(([w]) => w), ...declared])
-  for (const r of unique) {
-    const { group, agent } = horizonAgent(r, now, { ...opts, shared })
-    groups[group].push(agent)
-  }
-  const order: HorizonGroup[] = ['preview', 'hire', 'off']
-  const placed: Array<{ x: number; y: number; f: readonly string[] }> = []
-  const used = new Map<string, number>()
+  const agents = unique.map((r) => horizonAgent(r, now, { ...opts, shared }))
+  clusterArt(agents, opts.portraits)
   const rnd = seeded(Math.floor(now / 3_600_000))
-  // Hire now picks first, so the wall's family budget goes to the agents a visitor can hire.
-  const picked: Record<HorizonGroup, HorizonAgent[]> = { preview: [], hire: [], off: [] }
-  for (const g of ['hire', 'preview', 'off'] as const) picked[g] = pickRow(groups[g], PLAN[g].max, used, rnd, g)
-  return order.map((group, ri) => {
-    const plan = PLAN[group]
-    const list = groups[group]
-    const shown = picked[group]
-    const { slots, ctas } = rowPlan(group, shown.length)
+  const capacity = ROW_KEYS.reduce((n, k) => n + PLAN[k].max, 0)
+  const { picked, spare } = pickWall(drawOrder(agents, rnd), capacity)
+  const dealt = dealRows(picked, rowTargets(picked.length))
+  const placed: Array<{ x: number; y: number; f: readonly string[] }> = []
+  let tileNo = 0
+  const tileCount = picked.length
+  return ROW_KEYS.map((key, ri) => {
+    const plan = PLAN[key]
+    const shown = dealt[key]
+    const { slots, ctas } = rowPlan(key, shown.length)
     const half = (slots - 1) / 2
     const slotPos = Array.from({ length: slots }, (_, k) => ({ x: k - half, y: ri, skip: ctas.includes(k) }))
     const picks = arrange(slotPos, shown, placed)
@@ -280,9 +375,13 @@ export function horizonRows(rows: readonly MarketRow[], complete: boolean, now =
       const angle = Number((c * WALL.step).toFixed(2))
       const a = picks[k]
       if (ctas.includes(k)) tiles.push({ kind: 'cta', k, c, delayMs, angle })
-      else if (a) tiles.push({ kind: 'agent', k, c, agent: a, delayMs, angle })
-      else tiles.push({ kind: 'cta', k, c, delayMs, angle }) // never a blank slot
+      else if (a) {
+        // Reserves are handed out across the whole wall in turn; each is a picture shown nowhere else.
+        const mine = spare.filter((_, i) => i % Math.max(1, tileCount) === tileNo)
+        tiles.push({ kind: 'agent', k, c, agent: a, reserves: mine.slice(0, RESERVES_PER_TILE), delayMs, angle })
+        tileNo++
+      }
     }
-    return { group, label: plan.label, count: complete ? list.length : null, tiles, ampDeg: plan.ampDeg, durS: plan.durS, reverse: plan.reverse }
+    return { key, tiles, ampDeg: plan.ampDeg, durS: plan.durS, reverse: plan.reverse }
   })
 }

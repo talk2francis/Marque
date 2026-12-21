@@ -1,8 +1,7 @@
 import type { CSSProperties } from 'react'
-import { AgentAvatar } from '../_components/AgentAvatar'
-import { MarqueMark } from '../_components/MarqueMark'
-import { HorizonWall, TilePrice } from './HorizonWall'
-import { WALL, tileName, type HorizonRow } from './horizon-rows'
+import { HorizonWall } from './HorizonWall'
+import { WallTile, type WallCandidate } from './WallTile'
+import { WALL, tileName, type HorizonAgent, type HorizonRow } from './horizon-rows'
 import type { MarketRow } from './market-model'
 import styles from './horizon.module.css'
 
@@ -30,7 +29,6 @@ const TWINKLES: ReadonlyArray<readonly [left: number, top: number, delay: number
   [20.3, 241, -8.6, false], [64.7, 359, -4.9, false], [17.2, 12, -4.0, false], [88.7, 358, -7.3, false],
 ]
 
-const ROW_DOT: Record<HorizonRow['group'], string> = { preview: 'var(--hz-steel)', hire: 'var(--hz-moss)', off: 'var(--hz-ink3)' }
 
 const rung = (stage: string | null, lane = 'mainnet') => `/register?tab=listed&lane=${lane}${stage ? `&stage=${stage}` : ''}#market`
 
@@ -43,10 +41,9 @@ export function HorizonBand({ rows, funnel, commerce }: {
   commerce: Record<string, MarketRow['commerce']>
 }) {
   const mid = (rows.length - 1) / 2
-  // The one tab stop: the Hire now agent nearest the centre, else the first agent anywhere.
-  const hireRow = rows.findIndex((r) => r.group === 'hire')
+  // The one tab stop: the agent nearest the centre of the middle row, else the first agent anywhere.
   const nearest = (r: HorizonRow | undefined) => r?.tiles.filter((t) => t.kind === 'agent').sort((a, b) => Math.abs(a.c) - Math.abs(b.c))[0]
-  const first = nearest(rows[hireRow]) ?? rows.map(nearest).find(Boolean)
+  const first = nearest(rows.find((r) => r.key === 'middle')) ?? rows.map(nearest).find(Boolean)
   const firstKey = first && first.kind === 'agent' ? first.agent.id : null
 
   const steps = funnel ? ([
@@ -68,11 +65,11 @@ export function HorizonBand({ rows, funnel, commerce }: {
           style={{ left: `${left}%`, top, animationDelay: `${delay}s` }} />
       ))}
 
-      <HorizonWall className={styles.stage} label="Agents on Marque, in three rows: preview only, hire now, and not hireable now">
+      <HorizonWall className={styles.stage} label="Agents listed on Marque, each with its own picture, name and price or state">
         <div className={styles.fit}>
           <div className={styles.axis} data-axis>
             {rows.map((row, ri) => (
-              <ul key={row.group} className={styles.row} data-reverse={row.reverse || undefined} aria-label={row.label}
+              <ul key={row.key} className={styles.row} data-reverse={row.reverse || undefined}
                 style={{ '--y': `${(ri - mid) * WALL.rowH}px`, '--amp': `${row.ampDeg}deg`, '--dur': `${row.durS}s` } as Vars}>
                 {row.tiles.map((t) => {
                   const pos = { '--t': `rotateY(${t.angle}deg) translateZ(-${WALL.radius}px)`, '--a': `${t.angle}deg`, '--d': `${t.delayMs}ms` } as Vars
@@ -88,19 +85,17 @@ export function HorizonBand({ rows, funnel, commerce }: {
                     )
                   }
                   const a = t.agent
+                  const candidates = [a, ...t.reserves].filter((x): x is HorizonAgent & { imageSrc: string } => x.imageSrc !== null).map((x): WallCandidate => ({
+                    id: x.id, name: x.name, href: x.href, ariaLabel: `${tileName(x)}${x.reference ? ', Marque reference agent' : ''}`,
+                    state: x.state, label: x.label, reference: x.reference, imageSrc: x.imageSrc,
+                    ...(x.imageSrcSet ? { imageSrcSet: x.imageSrcSet } : {}),
+                    ...(x.state === 'live' && commerce[x.id] ? { commerce: commerce[x.id]! } : {}),
+                  }))
+                  if (!candidates.length) return null
                   return (
                     <li key={a.id} className={styles.tile} style={pos}>
-                      <a className={styles.face} href={a.href} tabIndex={a.id === firstKey ? 0 : -1} data-c={t.k} data-r={ri} data-state={a.state}
-                        aria-label={`${tileName(a)}${a.reference ? ', Marque reference agent' : ''}`}>
-                        <span className={styles.avatar} aria-hidden="true">
-                          <AgentAvatar id={a.id} name={a.name} category={a.category} reference={a.reference} imageUrl={a.imageUrl} size={132} />
-                          {a.reference ? <span className={styles.ref} title="Marque reference agent"><MarqueMark size={14} variant="simple" /></span> : null}
-                        </span>
-                        <span className={styles.name}>{a.name}</span>
-                        {a.state === 'live' && commerce[a.id]
-                          ? <TilePrice id={a.id} commerce={commerce[a.id]!} initial={a.label} className={styles.price} offClassName={styles.state} />
-                          : <span className={a.state === 'test' ? styles.test : styles.state}>{a.label}</span>}
-                      </a>
+                      <WallTile candidates={candidates} tabIndex={a.id === firstKey ? 0 : -1} c={t.k} r={ri}
+                        classes={{ face: styles.face!, avatar: styles.avatar!, picture: styles.picture!, ref: styles.ref!, name: styles.name!, price: styles.price!, state: styles.state!, test: styles.test! }} />
                     </li>
                   )
                 })}
@@ -109,14 +104,6 @@ export function HorizonBand({ rows, funnel, commerce }: {
           </div>
         </div>
       </HorizonWall>
-      <div className={styles.labels} aria-hidden="true">
-        {rows.map((row) => (
-          <span key={row.group} className={styles.label} data-row={row.group}>
-            <i style={{ background: ROW_DOT[row.group] }} />{row.label}{row.count !== null ? <> <b>{row.count.toLocaleString('en-US')}</b></> : null}
-          </span>
-        ))}
-      </div>
-
       <div className={styles.title}>
         <h1 id="horizon-title" className={styles.h1}>Marketplace</h1>
         <span className={styles.mark} aria-hidden="true"><i /><b /><i /></span>
