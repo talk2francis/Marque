@@ -245,3 +245,13 @@ database and swapped into place by rename. The previous build is kept at
 
 The audit JSON behind this section is regenerable with
 `pnpm audit --prod --json`; nothing here is a summary of a summary.
+
+## Altana SDK client options (21 Dec 2026)
+
+`@altananetwork/sdk` is pinned to 1.2.0. From 1.0 the SDK, by default, sends a separate transaction after a wallet's
+first admin action that registers the wallet in the ERC-8004 registry as "Altana Agent", and appends a public
+attribution tag (ERC-8021) to every `execute` calldata. Marque turns both off on every client
+(`agentIdentity: false`, `attribution: false`; `ALTANA_CLIENT_SAFETY` in `apps/worker/src/charters/sessions.ts`), so a
+key pass never creates a second identity for an agent (invariant 18) and a Charter receives exactly the `act()` bytes
+that were simulated. `altana-client.test.ts` fails if any Altana client in `apps/` or `packages/` omits them, and
+`v2/grant-scope.test.ts` pins a grant to `act()` on its own Charter with the native fee cap.
