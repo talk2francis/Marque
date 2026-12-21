@@ -118,6 +118,48 @@ both. The 500 stage met every threshold from this farther runner, which is evide
 on the nearer runner's distance. 500 visitors remains the highest stage that has met every check; nothing is
 extrapolated beyond it.
 
+**Offline analysis of the artifacts (21 Dec, no new traffic).** Per route, over the 90-second holds only
+(`/work/capacity/bin/routes.py` and `whatif.py` on the raw k6 output).
+
+Measured:
+- At 750, 6.3% of requests took over 800 ms (3,288 of 52,043); at 500 in this run 1.8%; at 500 in the 07:27 run,
+  from the nearer runner, 0.1%. Distance roughly multiplied the slow share by 18 at 500, and 750 visitors multiplied it
+  by 3.5 again.
+- No single route causes the tail. Slow requests follow traffic share: job rooms 26% (24% of requests), the home page
+  12% (5% of requests), marketplace search 11% (14%), every other page 5 to 8%.
+- The home page is the heaviest response: 303 KB as k6 receives it (k6 does not ask for compression), against 99 to
+  185 KB for the other pages, 99 to 115 KB for job rooms, 58 KB for a marketplace list and under 8 KB for the small
+  APIs. It has the longest download at 750 (receive p95 1,039 ms, against 500 to 700 ms for other pages).
+- k6 measures uncompressed transfer; browsers do not. In the browser step the documents arrived compressed: /quest
+  24 KB against 185 KB uncompressed (7.7 times smaller).
+- At 750, time to first byte p95 rose to 434 ms (243 ms at 500) on every route alike, and receive p95 to 541 ms
+  (179 ms). The 308 redirect for /agents/56/341554 carries a 15.8 KB body.
+- Server: CPU at most 50%, memory never under 18.5 GiB, no restart, no error; about 517 Mbit/s sent in the 10-second
+  network reading. Per-process web CPU was recorded only as a sum (at most 54%), so queuing inside one web process
+  cannot be read from this run.
+
+Estimates from the same samples (counterfactuals, not measurements):
+- If the home page behaved like the other pages, page p95 at 750 would be about 1.02 s instead of 1.07 s
+  (per-request basis): not enough alone.
+- If every page's receive time were capped at its own route's median, page p95 at 750 would be about 0.53 s. The
+  tail is mostly download time that varies under load, not server compute.
+
+Hypotheses, not tested: the network path or the provider's port limit near the 500 Mbit/s the server sent; TCP
+loss and retransmission under that load (not measured: the network check reads no retransmission counters); queuing
+in the web process for the time-to-first-byte part.
+
+Targeted recommendations (none applied; each needs its own review):
+1. **Smaller pages for the same content.** The home page document is 303 KB uncompressed. Bringing it to the size of
+   the other pages (about 100 KB) cuts about 11 KB from the average request in this mix (about 103 KB), roughly 11% of
+   bytes; halving job-room documents too (about 25% of bytes) brings the total to about 23%. These are byte figures; the
+   latency effect has to be measured.
+2. **A bare 308 for redirected agent pages.** Saves 15.8 KB on 5% of requests (under 1% of bytes): small, cheap.
+3. **Measure before the next run.** Add TCP retransmission and socket counters to the read-only network check, and
+   per-process web CPU to the monitor, so the next run can tell the network from the web process. Repeat the
+   comparison from a near runner before attributing the miss to load alone.
+4. **A separately labelled companion measurement with compression on,** matching what browsers receive (about 7 to 8
+   times fewer bytes for documents), reported beside, never in place of, the comparable uncompressed series.
+
 **Browser page loads (separate, before the stages).** 22 attempted, 19 recorded, step passed, no 429 or 5xx, no
 console error. These are single-browser loads, not visitors, and are not compared with the k6 figures.
 
