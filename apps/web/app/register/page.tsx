@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { after } from 'next/server'
 import { Marketplace } from './Marketplace'
 import { initialMarket } from './initial'
 import { RegisterTable } from './RegisterTable'
@@ -11,7 +12,7 @@ import { marketLadder, plainLadderQuery } from '../../lib/market-ladder'
 import { marketplaceAgentsCached } from '../../lib/market-cache'
 import { HorizonBand } from './HorizonBand'
 import { horizonRows } from './horizon-rows'
-import { portraitKnownMissing } from '../../lib/registry-image'
+import { portraitRecords, warmPortraits } from '../../lib/registry-image'
 import type { MarketRow } from './market-model'
 import styles from './register.module.css'
 
@@ -48,7 +49,15 @@ export default async function RegisterPage() {
     }).catch(() => null),
   ])
   const wallRows = (listed?.rows ?? []) as unknown as MarketRow[]
-  const rows = horizonRows(wallRows, listed !== null && listed.hasMore !== true, Date.now(), { noArt: portraitKnownMissing })
+  // Which registered pictures are known to load, from the shared portrait records (Redis reads only, no image fetched).
+  // Agents with no record yet are looked up after the page is sent, a few per render, so the wall fills within minutes
+  // of a new listing and a fresh web slot never starts blank.
+  const portraits = await portraitRecords(wallRows.filter((r) => !r.isReference).map((r) => r.agentId)).catch(() => null)
+  if (portraits) {
+    const unknown = wallRows.filter((r) => !r.isReference && !portraits.has(r.agentId)).map((r) => r.agentId)
+    if (unknown.length) after(() => warmPortraits(unknown).catch(() => 0))
+  }
+  const rows = horizonRows(wallRows, Date.now(), { portraits })
   const commerce = Object.fromEntries(wallRows.map((r) => [r.agentId, r.commerce]))
   return (
     <>
