@@ -15,7 +15,9 @@ export function validateWindow(release, notBefore, now = Date.now()) {
  */
 export const STAGES = [25, 50, 100, 250, 500, 750, 1000]
 export const DEFAULT_MAX_VISITORS = 500
-export const APPROVED_MAX_VISITORS = 500
+// 750 by the 750-visitor authorisation (21 Dec 2026, reviewed with the relay change that allows the same). 1,000 only
+// after a 750 stage has passed every check, by a new reviewed change here and in the relay.
+export const APPROVED_MAX_VISITORS = 750
 export function stagesUpTo(maxVisitors, approved = APPROVED_MAX_VISITORS) {
   const max = maxVisitors === undefined || maxVisitors === '' ? DEFAULT_MAX_VISITORS : Number(maxVisitors)
   if (!STAGES.includes(max)) throw new Error(`max_visitors must be one of ${STAGES.join(', ')}`)

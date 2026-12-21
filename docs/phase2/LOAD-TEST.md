@@ -10,13 +10,14 @@ request that adds it is merged after review. Revised 21 Dec after the orchestrat
   the runner stops on any 429, any HTTP error, a health or release change or the 180-second stage deadline. The run
   ends at the first stage that fails; a stage starts only if the stage before it passed. The first five stages stay
   directly comparable with every earlier run.
-- **500 stays the default and the ceiling.** The workflow gains a `max_visitors` input (500, 750 or 1,000; default
-  500). The runner refuses, before any request, a value above `APPROVED_MAX_VISITORS` in `capacity-guards.mjs`, which
-  this change leaves at 500. The relay that starts runs rebuilds every dispatch with exactly four inputs and refuses
-  any other (tested on a copy of the installed relay: `max_visitors` of 500, 750 or 1,000 are all refused), so every
-  run it starts gets the default of 500. Running 750 needs two further reviewed changes: the ceiling raised to 750 in
-  a pull request Francis merges, and a relay change (a founder paste) that accepts `max_visitors` up to its own
-  ceiling of 750. 1,000 needs the same again, and only after a 750 stage has passed with every safety check.
+- **500 stays the default; 750 only by name, behind two reviewed locks.** The workflow gains a `max_visitors` input
+  (500, 750 or 1,000; default 500). The runner refuses, before any request, a value above `APPROVED_MAX_VISITORS` in
+  `capacity-guards.mjs`: 750 by the authorisation commit in this change, so 1,000 is refused. The relay that starts
+  runs rebuilds every dispatch from checked fields: as installed it refuses any `max_visitors` at all (tested on a copy:
+  500, 750 and 1,000 all refused), so every run gets 500 until the reviewed relay change (marque-handover, founder
+  paste `confine-capacity-750`) lets it pass 500 or 750 and still refuses 1,000. A run reaches 750 only when it asks
+  for 750 by name, after both are in place. 1,000 needs the same two changes again, and only after a 750 stage has
+  passed with every check.
 - **An absolute traffic deadline, with watchdogs.** The relay refuses a `not_before` from 01:50 to 05:30 Lagos and
   relies on load ending by `not_before` + 33 minutes (a 30-minute start window, then one stage). The runner enforces
   that directly: no health check (8 s), browser page load (40 s) or k6 stage (180 s deadline, one 5 s poll, 10 s kill

@@ -12,13 +12,15 @@ test('only the exact approved start window and complete SHA are accepted', () =>
   assert.throws(() => validateWindow('main', start, ms))
   assert.throws(() => validateWindow(sha, 'invalid', ms))
 })
-test('500 is the default and the reviewed ceiling; 750 and 1,000 are refused until both are raised', () => {
-  assert.equal(APPROVED_MAX_VISITORS, 500)
+test('500 is the default; the reviewed ceiling is 750; 1,000 is refused until a new review raises it', () => {
+  assert.equal(APPROVED_MAX_VISITORS, 750)
   assert.deepEqual(stagesUpTo(undefined), [25, 50, 100, 250, 500])
   assert.deepEqual(stagesUpTo(''), [25, 50, 100, 250, 500])
   assert.deepEqual(stagesUpTo('500'), [25, 50, 100, 250, 500])
   assert.deepEqual(stagesUpTo('100'), [25, 50, 100])
-  for (const v of ['750', '1000', 750, 1000]) assert.throws(() => stagesUpTo(v), /reviewed ceiling/)
+  assert.deepEqual(stagesUpTo('750'), [25, 50, 100, 250, 500, 750])
+  for (const v of ['1000', 1000]) assert.throws(() => stagesUpTo(v), /reviewed ceiling/)
+  for (const v of ['750', 750]) assert.throws(() => stagesUpTo(v, 500), /reviewed ceiling/)
   for (const v of ['600', '0', '-1', 'abc', '1e3', '2000']) assert.throws(() => stagesUpTo(v))
   // With a ceiling raised by review, only the stages up to it run.
   assert.deepEqual(stagesUpTo('750', 750), [25, 50, 100, 250, 500, 750])
@@ -207,7 +209,7 @@ function runExternal({ maxVisitors, notBefore = NOON, exit = 0, status = '200', 
     return { r, manifest, k6 }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
-for (const v of ['750', '1000', '600']) test(`external runner refuses max_visitors ${v} before any request`, () => {
+for (const v of ['1000', '600']) test(`external runner refuses max_visitors ${v} before any request`, () => {
   const { r, manifest, k6 } = runExternal({ maxVisitors: v })
   assert.equal(r.status, 1)
   assert.equal(k6, 0)
@@ -330,7 +332,7 @@ test('browser step: Chromium that never starts is a measurement error and sends 
   assert.match(result.failure, /measurement error/)
 })
 
-for (const v of ['750', '1000']) test(`browser step refuses max_visitors ${v} before any request`, () => {
+for (const v of ['1000']) test(`browser step refuses max_visitors ${v} before any request`, () => {
   const { r, result } = runBrowser({ maxVisitors: v })
   assert.equal(r.status, 1)
   assert.equal(result.loads.length, 0)
@@ -361,4 +363,17 @@ test('the capacity workflow passes the ceiling and runs each traffic step under 
     assert.match(step(name), /timeout -s KILL "\$secs" node /, name)
   }
   assert.match(wf, /permissions:\n {2}contents: read\n/)
+})
+
+test('external runner plans 750 only when asked, and 500 by default (dry run, no request)', () => {
+  for (const [v, last] of [[undefined, 500], ['500', 500], ['750', 750]]) {
+    const dir = mkdtempSync(join(tmpdir(), 'marque-plan-'))
+    try {
+      const r = spawnSync(process.execPath, [resolve('scripts/load/external.mjs')], { encoding: 'utf8', env: { ...process.env, EXPECTED_RELEASE: sha, NOT_BEFORE: new Date().toISOString(), CAPACITY_OUT: join(dir, 'out'), DRY_RUN: 'true', ...(v ? { MAX_VISITORS: v } : {}) } })
+      assert.equal(r.status, 0, r.stderr)
+      const m = JSON.parse(readFileSync(join(dir, 'out', 'manifest.json'), 'utf8'))
+      assert.equal(m.maxVisitors, last)
+      assert.match(m.plan, new RegExp(`${last} VUs`))
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
 })
