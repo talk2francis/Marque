@@ -19,7 +19,7 @@ export interface TaskValue {
 }
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/
-// A real Venus account with a live loan, the MCS-HF-1 subject (docs/standard). Shown as an example only.
+// A real Venus account with a live loan, the MCS-HF-2 subject (docs/standard). Shown as an example only.
 export const EXAMPLE_LOAN = '0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf'
 // Marque's own PancakeSwap V3 position (the proof-run LP, docs/pancakeswap-proof.json).
 export const EXAMPLE_POSITION = '7367728'
@@ -29,7 +29,7 @@ const num = (v: string) => (v.trim() === '' ? null : Number(v))
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 /** Live examples for the form (/api/v1/hire/examples): real Venus loans and PancakeSwap V3 positions, read from chain. */
-interface LiveExamples { loans: Array<{ address: string; healthFactor: number | null; borrowedUsd: number }>; positions: Array<{ tokenId: string; owner: string; pair: string; inRange: boolean }> }
+interface LiveExamples { loans: Array<{ address: string; healthFactor: number | null; basis?: string; borrowedUsd: number }>; positions: Array<{ tokenId: string; owner: string; pair: string; inRange: boolean }> }
 let examplesOnce: Promise<LiveExamples | null> | null = null
 function useLiveExamples(): LiveExamples | null {
   const [x, setX] = useState<LiveExamples | null>(null)
@@ -165,7 +165,7 @@ function HealthFactor({ agentName, onChange, disabled }: { agentName: string; on
       <Field label="Venus account to check" kind="mono" value={addr} onChange={setAddr} placeholder="0x…" disabled={disabled}
         error={addr && !addrOk ? 'A BNB Smart Chain address starts 0x and has 40 more characters.' : null}
         help={<span className="taskform-help">{address && addr.toLowerCase() === address.toLowerCase() ? 'Your connected wallet. ' : ''}{examples?.loans.length
-          ? <Examples label="Try a live Venus loan" disabled={disabled} items={examples.loans.map((l) => ({ key: l.address, title: l.address, pick: () => setAddr(l.address), text: `${shortAddr(l.address)} · HF ${l.healthFactor !== null && l.healthFactor < 100 ? l.healthFactor.toFixed(2) : 'n/a'} · ${usd(l.borrowedUsd)} borrowed` }))} />
+          ? <Examples label="Try a live Venus loan" disabled={disabled} items={examples.loans.map((l) => ({ key: l.address, title: l.address, pick: () => setAddr(l.address), text: `${shortAddr(l.address)} · ${l.basis === 'borrow-limit' ? 'borrow limit' : 'HF'} ${l.healthFactor !== null && l.healthFactor < 100 ? l.healthFactor.toFixed(2) : 'n/a'} · ${usd(l.borrowedUsd)} borrowed` }))} />
           : <>No Venus loan? <button type="button" className="taskform-link" onClick={() => setAddr(EXAMPLE_LOAN)}>Use a real account with a live loan</button></>}</span>} />
       <Field label="Restore it to" value={target} onChange={setTarget} unit="health factor" disabled={disabled}
         error={target && !targetOk ? 'Choose a target between 1 and 10.' : null} help={`${agentName} works out the exact repay to reach this.`} />

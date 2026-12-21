@@ -2,6 +2,7 @@ import { nearestUsableTick } from '@marque/positions'
 import type { ConformanceAdapter, TestCase } from './types.js'
 import type { RebGroundTruth } from './tests/mcs-reb-1.js'
 import type { HfGroundTruth } from './tests/mcs-hf-1.js'
+import type { Hf2GroundTruth } from './tests/mcs-hf-2.js'
 import type { GridGroundTruth } from './tests/mcs-grid-1.js'
 import type { YieldGroundTruth } from './tests/mcs-yield-1.js'
 import type { RyieldGroundTruth } from './tests/mcs-ryield-1.js'
@@ -45,6 +46,17 @@ export function correctAnswer(testId: string, gt: GroundTruth): unknown {
         primaryCollateralFactor: primary?.collateralFactor,
         primaryLiquidationPriceUsd: primary?.liquidationPriceUsd,
         repayUsdToReachTarget: g.repayUsd,
+      }
+    }
+    case 'MCS-HF-2': {
+      const g = gt as Hf2GroundTruth
+      const primary = g.markets.find((m) => m.underlyingSymbol === g.primaryCollateral)
+      return {
+        liquidationHealthFactor: Number(g.liquidationHealthFactor.toFixed(3)),
+        primaryCollateralSymbol: g.primaryCollateral,
+        primaryLiquidationThreshold: primary?.liquidationThreshold,
+        primaryLiquidationPriceAtThresholdUsd: primary?.liquidationPriceAtThresholdUsd,
+        repayUsdToReachTargetLiquidationHealth: g.repayUsd,
       }
     }
     case 'MCS-GRID-1': {
@@ -117,6 +129,17 @@ export function wrongAnswer(testId: string, gt: GroundTruth): unknown {
         ...correct,
         healthFactor: Number((g.healthFactor + 0.02).toFixed(3)),
         repayUsdToReachTarget: g.repayUsd * 0.5,
+      }
+    }
+    case 'MCS-HF-2': {
+      const g = gt as Hf2GroundTruth
+      const primary = g.markets.find((m) => m.underlyingSymbol === g.primaryCollateral)
+      // The borrow-limit answer passed off as the liquidation one: collateral factor for threshold, VAI left out of debt.
+      return {
+        ...correct,
+        liquidationHealthFactor: Number((g.liquidationHealthFactor + 0.02).toFixed(3)),
+        primaryLiquidationThreshold: primary ? primary.collateralFactor - 0.05 : undefined,
+        repayUsdToReachTargetLiquidationHealth: g.repayUsd * 0.5,
       }
     }
     case 'MCS-GRID-1': {

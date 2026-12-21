@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm'
 import { parseAbiItem, type PublicClient } from 'viem'
 import { cachedProjection, db } from '@marque/db'
 import { publicClient } from '@marque/chain'
-import { venusReader, pancakeV3Reader } from '@marque/positions'
+import { venusReader, venusHealth, pancakeV3Reader, type VenusHealthBasis } from '@marque/positions'
 import { CASES, REB_FALLBACK_SUBJECTS } from '@marque/conformance'
 
 /**
@@ -14,7 +14,8 @@ import { CASES, REB_FALLBACK_SUBJECTS } from '@marque/conformance'
  * positions from the published test cases and Marque's own position. Only accounts with a live loan and positions with
  * liquidity are offered. Nothing here is a recommendation; the buyer picks one or types their own.
  */
-export interface LoanExample { address: string; healthFactor: number | null; borrowedUsd: number; block: string }
+/** `healthFactor` is on `basis`: Venus's liquidation line when confirmed (MCS-HF-2), else the borrow-limit ratio. */
+export interface LoanExample { address: string; healthFactor: number | null; basis: VenusHealthBasis; borrowedUsd: number; block: string }
 export interface PositionExample { tokenId: string; owner: string; pair: string; inRange: boolean; block: string }
 export interface LiveExamples { loans: LoanExample[]; positions: PositionExample[]; readAt: string }
 
@@ -49,7 +50,7 @@ async function build(): Promise<LiveExamples> {
     from hire_intent i join agent_category c on c.agent_id = i.agent_id and c.category = 'health_factor'
     cross join lateral regexp_matches(coalesce(i.description, ''), '(0x[0-9a-fA-F]{40})', 'g') m
     group by 1 order by 2 desc limit 16`).catch(() => []))
-  const caseAccount = CASES.find((c) => c.testId === 'MCS-HF-1')?.subject['address']
+  const caseAccount = CASES.find((c) => c.testId === 'MCS-HF-2')?.subject['address']
   signal.throwIfAborted()
   const borrowers = await recentBorrowers(client, signal).catch(() => [] as string[])
   signal.throwIfAborted()
@@ -61,10 +62,12 @@ async function build(): Promise<LiveExamples> {
     const read = await venusReader(address as `0x${string}`, { client }).catch(() => null)
     if (!read || !read.ok) continue
     const borrowed = read.data.totalBorrowedUsd.value
-    // A loan worth acting on: at least $1,000 borrowed, with a health factor a repay plan can matter to (below 3).
-    const hf = read.data.healthFactor?.value ?? null
+    // A loan worth acting on: at least $1,000 borrowed, with a health factor a repay plan can matter to (below 3), read
+    // on Venus's liquidation line when the Comptroller confirms it.
+    const view = venusHealth(read.data)
+    const hf = view.health
     if (!(borrowed >= 1000) || hf === null || hf >= 3) continue
-    loans.push({ address, healthFactor: read.data.healthFactor?.value ?? null, borrowedUsd: Math.round(borrowed), block: read.blockNumber.toString() })
+    loans.push({ address, healthFactor: hf, basis: view.basis, borrowedUsd: Math.round(borrowed), block: read.blockNumber.toString() })
   }
   // PancakeSwap V3 positions: Marque's own, then the published case subjects.
   const rebCase = CASES.find((c) => c.testId === 'MCS-REB-1')?.subject

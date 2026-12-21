@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({
   execute: vi.fn(), published: vi.fn(),
 }))
 vi.mock('@marque/chain', () => ({ publicClient: h.publicClient }))
-vi.mock('@marque/positions', () => ({ venusReader: h.venus, pancakeV3Reader: h.pancake }))
+vi.mock('@marque/positions', async (orig) => ({ ...(await orig<typeof import('@marque/positions')>()), venusReader: h.venus, pancakeV3Reader: h.pancake }))
 vi.mock('@marque/db', () => ({
   db: () => ({ execute: h.execute }),
   cachedProjection: async (_key: string, build: () => Promise<unknown>) => {
@@ -13,7 +13,7 @@ vi.mock('@marque/db', () => ({
   },
 }))
 vi.mock('@marque/conformance', () => ({
-  CASES: [{ testId: 'MCS-HF-1', subject: { address: '0x1111111111111111111111111111111111111111' } },
+  CASES: [{ testId: 'MCS-HF-2', subject: { address: '0x1111111111111111111111111111111111111111' } },
     { testId: 'MCS-REB-1', subject: { owner: '0x2222222222222222222222222222222222222222', tokenId: '101' } }],
   REB_FALLBACK_SUBJECTS: [102, 103, 104, 105].map(tokenId => ({ tokenId: String(tokenId), owner: '0x2222222222222222222222222222222222222222' })),
 }))
@@ -26,7 +26,7 @@ beforeEach(() => {
   h.client.getBlockNumber.mockResolvedValue(100_000n)
   h.client.getLogs.mockResolvedValue(Array.from({ length: 60 }, (_, i) => ({ args: { borrower: `0x${String(i + 10).padStart(40, '0')}` } })))
   h.execute.mockResolvedValue([])
-  h.venus.mockResolvedValue({ ok: true, blockNumber: 100_000n, data: { totalBorrowedUsd: { value: 2000 }, healthFactor: { value: 1.5 } } })
+  h.venus.mockResolvedValue({ ok: true, blockNumber: 100_000n, data: { totalBorrowedUsd: { value: 2000 }, weightedCollateralUsd: { value: 3000 }, healthFactor: { value: 1.5 }, liquidation: null } })
   h.pancake.mockImplementation(async (_owner: string, { tokenId }: { tokenId: bigint }) => ({ ok: true, blockNumber: 100_000n,
     data: { positions: [{ tokenId, liquidity: '42', token0: { symbol: 'A' }, token1: { symbol: 'B' }, inRange: { value: 1 } }] } }))
 })
@@ -56,7 +56,7 @@ it('aborts borrower discovery without starting another window or publishing an e
 
 it('rejects a cancelled scan after one valid loan without publishing a partial projection', async () => {
   h.venus.mockImplementationOnce(async () => { stop.abort(Error('Stop scan')); return { ok: true, blockNumber: 100_000n,
-    data: { totalBorrowedUsd: { value: 2000 }, healthFactor: { value: 1.5 } } } })
+    data: { totalBorrowedUsd: { value: 2000 }, weightedCollateralUsd: { value: 3000 }, healthFactor: { value: 1.5 }, liquidation: null } } })
   await expect(liveExamples()).rejects.toThrow('Stop scan')
   expect(h.venus).toHaveBeenCalledOnce(); expect(h.pancake).not.toHaveBeenCalled(); expect(h.published).not.toHaveBeenCalled()
 })

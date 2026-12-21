@@ -48,7 +48,7 @@ const DEFAULT_ROUTES = [
   '/pancakeswap',
   // P10 builder and judge surfaces.
   '/builders/test', '/status',
-  '/standard/MCS-REB-1', '/standard/MCS-HF-1',
+  '/standard/MCS-REB-1', '/standard/MCS-HF-2', '/standard/MCS-HF-1',
   '/judge',
 ]
 

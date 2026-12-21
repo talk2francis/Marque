@@ -5,7 +5,7 @@ import { reader } from '../src/chain.js'
 import { fromCase, type PublishedCase } from '../src/task.js'
 
 const API = process.env['MARQUE_API'] ?? 'https://marque.trade'
-const TEST = 'MCS-HF-1'
+const TEST = 'MCS-HF-2'
 
 test(`${TEST}: every assertion holds on the published case`, async () => {
   const r = await fetch(`${API}/api/v1/conformance/cases?test=${TEST}`)

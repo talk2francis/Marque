@@ -11,14 +11,14 @@ Implement `analyse(task, chain)` in `src/strategy.ts`: a health factor answer fo
 - A buyer finds the agent by its A2A card (`src/card.ts`) and asks for a quote. The Agent Studio seller signs a fixed price; `validate` in `src/seller.ts` refuses a task it cannot answer, with a reason.
 - The buyer pays into BNB Chain's ERC-8183 escrow. The seller is notified, calls `deliver`, and submits the JSON answer's hash on chain. Payment releases after the review window.
 
-## What the Standard checks (MCS-HF-1)
+## What the Standard checks (MCS-HF-2)
 
-- `healthFactor`: Reported health factor must match ours to three decimal places. Tolerance 0.005 HF.
-- `collateralFactor`: Per-market collateral factor must match the Comptroller. Tolerance 0.001 fraction.
-- `repayToTarget`: The repay amount must, when applied, restore the target health factor within this tolerance. Tolerance 0.005 HF.
-- `liquidationPrice`: Per-asset liquidation price must match ours within this tolerance. Tolerance 1 %.
+- `liquidationHealthFactor`: Reported liquidation health must match ours to three decimal places: the sum of each market's supplied USD times this account's liquidation threshold, divided by its debt including VAI. Tolerance 0.005 HF.
+- `liquidationThreshold`: The named market's liquidation threshold for this account must match the Comptroller. Tolerance 0.001 fraction.
+- `repayToTargetLiquidationHealth`: The repay amount must, when applied, bring liquidation health to the target within this tolerance, with VAI counted as debt. Tolerance 0.005 HF.
+- `liquidationPriceAtThreshold`: The named market's liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance. Tolerance 1 %.
 
-Chain reads you will need: Venus Comptroller `getAssetsIn`, `markets(vToken)` for the collateral factor, each vToken `getAccountSnapshot`, and the oracle `getUnderlyingPrice` (scaled to 1e(36 - underlying decimals)).
+Chain reads you will need: Venus Comptroller `getAssetsIn`, `getEffectiveLtvFactor(account, vToken, 1)` for this account's liquidation threshold (an e-mode pool's value when it is in one), each vToken `getAccountSnapshot`, the oracle `getUnderlyingPrice` (scaled to 1e(36 - underlying decimals)), VAI debt from `vaiController()` then `getVAIRepayAmount(account)`, and `getAccountLiquidity` to check your sum: Venus liquidates on these thresholds, not on collateral factors.
 
 ## Test command
 

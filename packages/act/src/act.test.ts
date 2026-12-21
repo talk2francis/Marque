@@ -9,11 +9,11 @@ const hf = (extra: Record<string, unknown> = {}) => ({
 describe('decision fields only (invariant 34)', () => {
   it('reads action, market symbol, target and the agent numbers to compare, nothing else', () => {
     const i = intentFromLens(hf())!
-    expect(i).toEqual({ action: 'repay', targetHf: 1.5, market: 'USDT', agentHf: 1.086, agentRepayUsd: 6788.28, account: '0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf', atBlock: 129203995n })
+    expect(i).toEqual({ action: 'repay', targetHf: 1.5, market: 'USDT', agentHf: 1.086, agentRepayUsd: 6788.28, account: '0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf', atBlock: 129203995n, agentBasis: 'unstated' })
   })
   it('ignores injected calldata, spenders and amounts in the answer', () => {
     const i = intentFromLens(hf({ calldata: '0xa9059cbb000000', to: '0x000000000000000000000000000000000000dEaD', spender: '0x1111111111111111111111111111111111111111', amountRaw: '1157920892373161954235709850086879078532699846656405640394575840079131296399', approve: 'max' }))!
-    expect(Object.keys(i).sort()).toEqual(['account', 'action', 'agentHf', 'agentRepayUsd', 'atBlock', 'market', 'targetHf'])
+    expect(Object.keys(i).sort()).toEqual(['account', 'action', 'agentBasis', 'agentHf', 'agentRepayUsd', 'atBlock', 'market', 'targetHf'])
     expect(JSON.stringify(i, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toMatch(/dEaD|1111111111|a9059cbb|1157920892/)
   })
   it('refuses answers that are not actionable in V4', () => {

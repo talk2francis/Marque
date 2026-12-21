@@ -10,11 +10,11 @@ export interface Task {
 }
 
 export interface Report {
-  healthFactor: number                 // to 3 dp; tolerance 0.005
-  primaryCollateralSymbol: string      // the UNDERLYING symbol of the largest collateral market (BTCB, not vBTC)
-  primaryCollateralFactor: number      // that market's collateral factor, e.g. 0.8
-  primaryLiquidationPriceUsd: number   // price of that asset at which HF reaches 1
-  repayUsdToReachTarget: number        // USD of debt to repay so HF reaches targetHealthFactor (0 if already above)
+  liquidationHealthFactor: number                 // to 3 dp; tolerance 0.005. Supplied USD x liquidation threshold, summed, over debt including VAI
+  primaryCollateralSymbol: string                 // the UNDERLYING symbol of the largest collateral market (BTCB, not vBTC)
+  primaryLiquidationThreshold: number             // that market's liquidation threshold for this account, e.g. 0.85 (not its collateral factor)
+  primaryLiquidationPriceAtThresholdUsd: number   // price of that asset at which liquidation health reaches 1
+  repayUsdToReachTargetLiquidationHealth: number  // USD of debt (VAI counts) to repay so liquidation health reaches targetHealthFactor (0 if already above)
   targetHealthFactor: number
   blockNumber: string                  // the block you read
   source: string                       // where the numbers came from

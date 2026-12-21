@@ -2,7 +2,7 @@ import { cookies } from 'next/headers'
 import { chartersVisible, PREVIEW_COOKIE } from '../../lib/charters-access'
 import { chartersJudgeSteps } from '../_components/charters/ChartersJudge'
 import { cachedProjection } from '@marque/db'
-import { venusReader } from '@marque/positions'
+import { venusHealth, venusReader } from '@marque/positions'
 import { archiveClient, publicClient } from '@marque/chain'
 import type { PublicClient } from 'viem'
 import { SiteHeader, SiteFooter } from '../_components/SiteHeader'
@@ -55,8 +55,10 @@ export default async function JudgePage() {
       plan({ client: publicClient() as PublicClient, user: DEMO as `0x${string}`, intent: { action: 'repay', targetHf: TARGET, market: null, agentHf: null, agentRepayUsd: null, account: DEMO, atBlock: null } }).catch(() => null),
     ])
     return {
-      pos: pos ? { ok: pos.ok, blockNumber: pos.blockNumber.toString(), hf: pos.ok ? pos.data.healthFactor?.value ?? null : null } : null,
-      hf, keelTest: keelPage?.tests.find((t) => t.testId === 'MCS-HF-1') ?? null,
+      // Venus's liquidation line when confirmed (MCS-HF-2), else the borrow-limit ratio, named as such.
+      pos: pos ? { ok: pos.ok, blockNumber: pos.blockNumber.toString(), hf: pos.ok ? venusHealth(pos.data).health : null, basis: pos.ok ? venusHealth(pos.data).basis : null } : null,
+      // The current test first; an MCS-HF-1 result is shown only as itself, under its own id and date, never as HF-2.
+      hf, keelTest: keelPage?.tests.find((t) => t.testId === 'MCS-HF-2') ?? null, keelEarlier: keelPage?.tests.find((t) => t.testId === 'MCS-HF-1') ?? null,
       lens: lens ? { summary: lens.summary, matches: lens.manifest?.matches ?? null, state: lens.state } : null, acted,
       recorded: recorded.map((r) => ({ jobKey: r.jobKey, action: r.action, category: r.category, amount: r.amount, symbol: r.symbol, tx: r.txHashes.at(-1) ?? null, block: r.after.block, hfBefore: r.before.healthFactor, hfAfter: r.after.healthFactor, funder: funderClass(r.user) })),
       funder: featured?.funderClass ?? null,
@@ -64,17 +66,17 @@ export default async function JudgePage() {
       earlier: (earlier[0] ? { ...earlier[0], funder: funderClass(earlier[0].user) } : null),
       // What Marque computes for step 1's own position, at the current block: the repay that reaches the target.
       need: pos && pos.ok ? (() => {
-        const w = pos.data.weightedCollateralUsd.value, b = pos.data.totalBorrowedUsd.value
+        const v = venusHealth(pos.data), w = v.weightedUsd, b = v.debtUsd
         const m = [...pos.data.markets].filter((x) => (x.borrowedUsd ?? 0) > 0).sort((a, c) => (c.borrowedUsd ?? 0) - (a.borrowedUsd ?? 0))[0]
         return { repayUsd: Math.max(0, b - w / TARGET), symbol: m?.underlyingSymbol ?? null }
       })() : null,
       planNote: live && !live.ok ? live.reason : live && live.ok ? 'Built and simulated at the current block.' : null,
     }
   }
-  const d = await cachedProjection('judge:v4', load, { freshMs: 60_000, timeoutMs: 20_000, staleWhileRevalidate: true, staleRefreshLeaseMs: 60_000 }).then((p) => p.value).catch(load)
+  const d = await cachedProjection('judge:v5', load, { freshMs: 60_000, timeoutMs: 20_000, staleWhileRevalidate: true, staleRefreshLeaseMs: 60_000 }).then((p) => p.value).catch(load)
   // Every job (2 Nov): the record behind the walkthrough, here rather than in the site's navigation. At most 3 s on a cold cache.
   const proof = await Promise.race([proofProjection().then((p) => p.value), new Promise<null>((r) => setTimeout(() => r(null), 3000))]).catch(() => null)
-  const { hf, keelTest, acted } = d
+  const { hf, keelTest, keelEarlier, acted } = d
   const pos = d.pos
   const lens = d.lens
   const hfVal = pos?.hf ?? null
@@ -86,7 +88,7 @@ export default async function JudgePage() {
   const steps: Array<{ title: string; body: React.ReactNode; action: React.ReactNode; after?: React.ReactNode }> = [
     {
       title: 'A position that needs work',
-      body: <>Venus borrower <span className="mono">{short(DEMO)}</span>: health factor <b className="mono">{hfVal !== null ? hfVal.toFixed(3) : 'n/a'}</b>{hfVal !== null && hfVal < 1.2 ? ', needs attention' : ''} (block {blk(pos?.blockNumber)}).</>,
+      body: <>Venus borrower <span className="mono">{short(DEMO)}</span>: {pos?.basis === 'borrow-limit' ? 'borrow limit ratio (the liquidation line could not be confirmed just now)' : 'health factor'} <b className="mono">{hfVal !== null ? hfVal.toFixed(3) : 'n/a'}</b>{hfVal !== null && hfVal < 1.2 ? ', needs attention' : ''} (block {blk(pos?.blockNumber)}).</>,
       action: <><RepayPlanButton address={DEMO} target={1.5} /><a className="btn btn--sm" href={`/positions?addr=${DEMO}`}>The position</a></>,
     },
     {
@@ -96,7 +98,9 @@ export default async function JudgePage() {
     },
     {
       title: 'The warrant behind the choice',
-      body: keelTest ? <>Keel: {keelTest.pass ? 'Warranted' : 'failed'}, {keelTest.testId}, {keelTest.diffs.filter((d) => d.pass).length} of {keelTest.diffs.length} assertions at block {blk(keelTest.block)}.</> : <>Keel&apos;s latest MCS-HF-1 run and its published case.</>,
+      body: keelTest ? <>Keel: {keelTest.pass ? 'Warranted' : 'failed'}, {keelTest.testId}, {keelTest.diffs.filter((d) => d.pass).length} of {keelTest.diffs.length} assertions at block {blk(keelTest.block)}.</>
+        : keelEarlier ? <>Keel has no MCS-HF-2 run recorded yet. Its latest MCS-HF-1 run, the earlier test on the borrow limit: {keelEarlier.pass ? 'passed' : 'failed'}, {keelEarlier.diffs.filter((d) => d.pass).length} of {keelEarlier.diffs.length} assertions at block {blk(keelEarlier.block)}.</>
+          : <>Keel&apos;s latest MCS-HF-2 run and its published case.</>,
       action: <a className="btn btn--sm" href="/agents/keel/evidence">Keel&apos;s evidence</a>,
     },
     {

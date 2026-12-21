@@ -15,7 +15,7 @@ vi.mock('@marque/positions', async (orig) => {
   return { ...real, venusReader: async () => reader.result }
 })
 
-const { keelEngine } = await import('./keel.js')
+const { keelEngine, KEEL_META, readTarget } = await import('./keel.js')
 const ACCOUNT = '0x01534cb4265d4a4712eb646e0e5a6a66e652ccc7'
 
 function account(agrees: boolean) {
@@ -55,5 +55,20 @@ describe('keel', () => {
     expect(a['liquidationHealthFactor']).toBeNull()
     expect(a['primaryLiquidationThreshold']).toBeNull()
     expect(a['repayUsdToReachTargetLiquidationHealth']).toBeNull()
+  })
+  it('declares MCS-HF-2 on its card and reads the MCS-HF-2 prompt target', () => {
+    expect(KEEL_META.testId).toBe('MCS-HF-2')
+    const prompt = 'Block: 100: answer for this block only.\n\nPOLICY YOU MUST FOLLOW: report the account\u2019s current liquidation health on Venus\u2019s liquidation thresholds, with VAI counted as debt, and the exact USD of debt that must be repaid to bring it to 2.5\n\nUse Venus\'s liquidation line, not its borrow limit: weight each market\'s supplied USD by this account\'s\nliquidation threshold (Comptroller getEffectiveLtvFactor(account, vToken, 1), which applies an e-mode pool\'s\nvalue), and count every borrowed market plus VAI minted against the account as debt.'
+    expect(readTarget(prompt)).toEqual({ target: 2.5, assumptions: [] })
+  })
+  it('answers an account whose only debt is VAI on the liquidation line', async () => {
+    const r = account(true) as { data: Record<string, unknown> }
+    r.data = { ...r.data, healthFactor: null, totalBorrowedUsd: { value: 0 }, liquidation: { weightedUsd: 1700, debtUsd: 100, health: 17, chainExcessUsd: 1600, agrees: true } }
+    reader.result = r
+    const a = await keelEngine.run(`Health factor of ${ACCOUNT}? Restore it to 2.`) as Record<string, unknown>
+    expect(a['healthFactor']).toBeNull()
+    expect(a['repayUsdToReachTarget']).toBeNull()
+    expect(a['liquidationHealthFactor']).toBe(17)
+    expect(a['repayUsdToReachTargetLiquidationHealth']).toBe(0)
   })
 })

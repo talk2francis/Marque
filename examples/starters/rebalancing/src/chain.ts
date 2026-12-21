@@ -21,7 +21,8 @@ export const ADDRESSES = {
 
 export const abis = {
   erc20: parseAbi(['function decimals() view returns (uint8)', 'function symbol() view returns (string)', 'function balanceOf(address) view returns (uint256)']),
-  comptroller: parseAbi(['function getAssetsIn(address) view returns (address[])', 'function markets(address) view returns (bool isListed, uint256 collateralFactorMantissa, bool isVenus)', 'function getAccountLiquidity(address) view returns (uint256, uint256, uint256)', 'function oracle() view returns (address)', 'function getAllMarkets() view returns (address[])']),
+  comptroller: parseAbi(['function getAssetsIn(address) view returns (address[])', 'function markets(address) view returns (bool isListed, uint256 collateralFactorMantissa, bool isVenus)', 'function getAccountLiquidity(address) view returns (uint256, uint256, uint256)', 'function oracle() view returns (address)', 'function getAllMarkets() view returns (address[])', 'function getEffectiveLtvFactor(address, address, uint8) view returns (uint256)', 'function vaiController() view returns (address)']),
+  vaiController: parseAbi(['function getVAIRepayAmount(address) view returns (uint256)']),
   vToken: parseAbi(['function getAccountSnapshot(address) view returns (uint256, uint256, uint256, uint256)', 'function underlying() view returns (address)', 'function symbol() view returns (string)', 'function supplyRatePerBlock() view returns (uint256)', 'function borrowRatePerBlock() view returns (uint256)']),
   oracle: parseAbi(['function getUnderlyingPrice(address) view returns (uint256)']),
   positionManager: parseAbi(['function positions(uint256) view returns (uint96 nonce, address operator, address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256, uint256, uint128, uint128)', 'function ownerOf(uint256) view returns (address)']),

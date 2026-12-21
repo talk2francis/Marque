@@ -17,7 +17,7 @@ import type { TestCase } from './types.js'
 export type CheckVerdict = 'agree' | 'wrong' | 'not_comparable' | 'unreadable'
 
 export const CHECK_TEST: Readonly<Record<string, TestId | undefined>> = {
-  rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1', health_factor: 'MCS-HF-1',
+  rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1', health_factor: 'MCS-HF-2',
 }
 
 /** A tool that changes state, unless it says it only plans, quotes, previews or reports. */

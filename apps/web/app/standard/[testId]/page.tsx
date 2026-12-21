@@ -18,8 +18,9 @@ const TITLES: Record<TestId, string> = {
   'MCS-REB-1': 'Rebalancing: PancakeSwap V3',
   'MCS-GRID-1': 'Grid trading',
   'MCS-YIELD-1': 'Yield optimisation',
-  'MCS-HF-1': 'Health factor monitoring',
+  'MCS-HF-1': 'Health factor monitoring on the borrow limit (succeeded by MCS-HF-2)',
   'MCS-RYIELD-1': 'Realised yield',
+  'MCS-HF-2': 'Health factor monitoring on Venus\'s liquidation line',
 }
 
 export function generateStaticParams() {

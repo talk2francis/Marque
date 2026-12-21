@@ -235,6 +235,55 @@ export const HF = tol({
 })
 
 // ---------------------------------------------------------------------------
+// MCS-HF-2: Venus liquidation health (added 21 Dec 2026)
+//
+// The successor to MCS-HF-1 for health-factor conformance from 21 Dec 2026. MCS-HF-1 stays as published: its
+// definition, tolerances and stored results are unchanged and keep verifying with its own checker. MCS-HF-2 grades the
+// line Venus actually liquidates on: each market's liquidation threshold for this account (getEffectiveLtvFactor with
+// weight type 1, so an e-mode pool's own value applies), with VAI minted against the account counted as debt. Adding a
+// test changes no existing tolerance, so MCS_TOLERANCE_REVISION is unchanged and no older result is re-labelled.
+// The numeric bounds are MCS-HF-1's: the arithmetic is the same shape, only the weights and the debt differ.
+// ---------------------------------------------------------------------------
+
+export const HF2 = tol({
+  LIQUIDATION_HEALTH: {
+    id: 'liquidationHealthFactor',
+    description:
+      'Reported liquidation health must match ours to three decimal places: the sum of each market\'s supplied USD times this account\'s liquidation threshold, divided by its debt including VAI.',
+    value: 0.005,
+    unit: 'HF',
+    rationale:
+      'The same arithmetic as MCS-HF-1 on Venus\'s own liquidation weights, so the same half of the third decimal place. A case is used only when our sum agrees with the Comptroller\'s getAccountLiquidity at the case block; when it does not (or cannot be read), the case is unavailable and nobody is graded on it.',
+  },
+  LIQUIDATION_THRESHOLD: {
+    id: 'liquidationThreshold',
+    description: 'The named market\'s liquidation threshold for this account must match the Comptroller.',
+    value: 0.001,
+    unit: 'fraction',
+    rationale:
+      'Read from getEffectiveLtvFactor(account, vToken, 1), which returns an e-mode pool\'s value when the account is in one. Using the collateral factor instead is the error this test exists to catch.',
+  },
+  REPAY_AMOUNT: {
+    id: 'repayToTargetLiquidationHealth',
+    description:
+      'The repay amount must, when applied, bring liquidation health to the target within this tolerance, with VAI counted as debt.',
+    value: 0.005,
+    unit: 'HF',
+    rationale:
+      'Checked by APPLYING the agent\'s number to the frozen snapshot and recomputing liquidation health, as in MCS-HF-1. An agent that reaches the target by a different but valid route passes. When the account is already at or above the target, the right answer is zero.',
+  },
+  LIQUIDATION_PRICE_PCT: {
+    id: 'liquidationPriceAtThreshold',
+    description:
+      'The named market\'s liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance.',
+    value: 1,
+    unit: '%',
+    rationale:
+      'A closed-form function of collateral, debt including VAI and liquidation thresholds. One percent admits oracle rounding, not method error.',
+  },
+})
+
+// ---------------------------------------------------------------------------
 // MCS-RYIELD-1 — Realised yield (added 26 Oct 2026)
 // ---------------------------------------------------------------------------
 
@@ -288,6 +337,7 @@ export const ALL_TOLERANCES = {
   'MCS-YIELD-1': YIELD,
   'MCS-HF-1': HF,
   'MCS-RYIELD-1': RYIELD,
+  'MCS-HF-2': HF2,
 } as const
 
 export type TestId = keyof typeof ALL_TOLERANCES
@@ -323,5 +373,11 @@ export const EXCLUDED_CHECKS: ReadonlyArray<{ check: string; test: TestId; reaso
     test: 'MCS-HF-1',
     reason:
       'Measured and published, but in the Ledger against a pre-registered rubric, never as a pass/fail certificate.',
+  },
+  {
+    check: 'Whether the target health factor is a wise one, and whether repaying is better than adding collateral',
+    test: 'MCS-HF-2',
+    reason:
+      'Judgement. The case supplies the target; we check that the arithmetic reaches it on Venus\'s liquidation line, not that it was the right target or the right remedy.',
   },
 ]

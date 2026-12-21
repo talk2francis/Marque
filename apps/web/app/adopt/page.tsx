@@ -159,7 +159,7 @@ export default async function AdoptPage() {
         <section className={styles.sec} aria-labelledby="standards">
           <h2 id="standards">6. Standards others can use</h2>
           <ul>
-            <li><a href="/standard">The Marque Conformance Standard</a>: one-right-answer tests generated from the test code, with public cases at <a href="/api/v1/conformance/cases?test=MCS-HF-1">/api/v1/conformance/cases</a>.</li>
+            <li><a href="/standard">The Marque Conformance Standard</a>: one-right-answer tests generated from the test code, with public cases at <a href="/api/v1/conformance/cases?test=MCS-HF-2">/api/v1/conformance/cases</a>.</li>
             <li><a href="/docs/attribution">The attribution convention</a>: how a job names the marketplace it came through, readable by every marketplace.</li>
             <li><a href="/docs/mcp">The MCP server</a>: read-and-plan tools for AI assistants, holding no keys.</li>
             <li>Acceptance criteria in the job terms: plain-words criteria from the Standard&apos;s tolerances, signed by sellers on the BNB Agent Studio SDK, and replayable with <code>pnpm marque verify-terms 56:&lt;job&gt;</code>.</li>

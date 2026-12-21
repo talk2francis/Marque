@@ -3,7 +3,7 @@ import { storefrontByToken } from '../../../../lib/storefront'
 
 export const dynamic = 'force-dynamic'
 
-const TEST: Record<string, string> = { yield: 'MCS-YIELD-1', grid: 'MCS-GRID-1', rebalancing: 'MCS-REB-1', health_factor: 'MCS-HF-1' }
+const TEST: Record<string, string> = { yield: 'MCS-YIELD-1', grid: 'MCS-GRID-1', rebalancing: 'MCS-REB-1', health_factor: 'MCS-HF-2' }
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 // Verdana 11 px averages close to 6.8 px a character; the same metric shields-style badges use.
 const width = (s: string) => Math.round(s.length * 6.8 + 16)

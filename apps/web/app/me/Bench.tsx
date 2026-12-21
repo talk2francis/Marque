@@ -25,7 +25,7 @@ const History = z.object({ agentId: z.string(), standard: z.string().nullable(),
 })
 type LocalRun = { receivedAt: string; result: BenchResult }
 const LocalRuns = z.array(z.object({ receivedAt: z.string().datetime(), result: z.object({ testId: z.string(), pass: z.boolean(), error: z.string().nullable(), latencyMs: z.number().finite(), caseId: z.string(), blockNumber: z.string(), note: z.string(), diffs: z.array(z.object({ field: z.string(), pass: z.boolean(), expected: z.string(), actual: z.string(), tolerance: z.string(), detail: z.string().optional() })) }) }))
-const standards = new Set(['MCS-HF-1', 'MCS-REB-1', 'MCS-GRID-1', 'MCS-YIELD-1', 'MCS-RYIELD-1'])
+const standards = new Set(['MCS-HF-1', 'MCS-HF-2', 'MCS-REB-1', 'MCS-GRID-1', 'MCS-YIELD-1', 'MCS-RYIELD-1'])
 const storageKey = (agentId: string) => `marque:bench:v1:${agentId}`
 const netName = (c: number) => (c === 56 ? 'BSC mainnet' : 'BSC testnet')
 

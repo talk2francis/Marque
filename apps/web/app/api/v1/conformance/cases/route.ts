@@ -7,7 +7,7 @@ const H = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-ag
 const TESTS = Object.keys(ALL_TOLERANCES) as TestId[]
 
 /**
- * GET /api/v1/conformance/cases?test=MCS-HF-1 (SPEC-BUILDERS 6.1): the active published case for a test,
+ * GET /api/v1/conformance/cases?test=MCS-HF-2 (SPEC-BUILDERS 6.1): the active published case for a test,
  * the same row the scheduled conformance runs and /standard read, with the question asked and the
  * tolerances it is graded at. Ground truth stays server side; grade an answer with POST /grade.
  */

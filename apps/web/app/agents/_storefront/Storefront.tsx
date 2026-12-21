@@ -43,7 +43,7 @@ export type { SectionId } from './sections'
 
 const CAT: Record<string, string> = { yield: 'Yield', grid: 'Grid trading', rebalancing: 'Rebalancing', health_factor: 'Health factor', security: 'Security' }
 const NET: Record<number, string> = { 56: 'BSC mainnet', 97: 'BSC testnet' }
-const TEST: Record<string, string> = { yield: 'MCS-YIELD-1', grid: 'MCS-GRID-1', rebalancing: 'MCS-REB-1', health_factor: 'MCS-HF-1' }
+const TEST: Record<string, string> = { yield: 'MCS-YIELD-1', grid: 'MCS-GRID-1', rebalancing: 'MCS-REB-1', health_factor: 'MCS-HF-2' }
 /** The test an agent is judged on: its own declared standard, else its category's. */
 const testOf = (d: { standard: string | null; category: string | null }) => d.standard ?? (d.category ? TEST[d.category] : undefined)
 const TENDER = new Set(['health_factor', 'yield', 'grid', 'rebalancing', 'security'])

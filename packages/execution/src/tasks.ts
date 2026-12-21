@@ -92,7 +92,8 @@ export const TASK_TEST: Record<StructuredTask['kind'], string> = {
   rebalance: 'MCS-REB-1',
   grid: 'MCS-GRID-1',
   yield: 'MCS-YIELD-1',
-  health_factor: 'MCS-HF-1',
+  // MCS-HF-2 succeeded MCS-HF-1 on 21 Dec 2026 (Venus's liquidation line). Older receipts keep the test id they carry.
+  health_factor: 'MCS-HF-2',
 }
 
 /**
@@ -143,9 +144,10 @@ export function renderTaskPrompt(task: StructuredTask): string {
     case 'health_factor':
       return [
         ...head,
-        `Task: report this account's Venus health factor and restore it to ${task.policy.targetHealthFactor}.`,
+        `Task: report this account's Venus liquidation health and restore it to ${task.policy.targetHealthFactor}.`,
+        'Use each market\'s liquidation threshold for this account and count VAI as debt.',
         '',
-        'Return strict JSON: { "healthFactor", "primaryCollateralSymbol", "primaryCollateralFactor", "primaryLiquidationPriceUsd", "repayUsdToReachTarget" }.',
+        'Return strict JSON: { "liquidationHealthFactor", "primaryCollateralSymbol", "primaryLiquidationThreshold", "primaryLiquidationPriceAtThresholdUsd", "repayUsdToReachTargetLiquidationHealth" }.',
         'No prose.',
       ].join('\n')
   }

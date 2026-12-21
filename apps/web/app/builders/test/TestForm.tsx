@@ -34,6 +34,10 @@ const HINT: Record<string, string> = {
   repayToTarget: 'Solve weighted collateral / (debt - repay) = target for repay; 0 when the account is already at or above the target.',
   liquidationPrice: 'The price at which the primary collateral alone brings the health factor to 1, other prices held.',
   primaryCollateralSymbol: 'The underlying symbol of the market with the largest collateral USD.',
+  liquidationHealthFactor: 'Sum supplied USD x this account\'s liquidation threshold (getEffectiveLtvFactor(account, vToken, 1)) across markets entered, divide by all debt including VAI, at the case block. Round to 3 dp.',
+  liquidationThreshold: 'Read getEffectiveLtvFactor(account, vToken, 1) / 1e18 for the named market: the liquidation threshold, not the collateral factor.',
+  repayToTargetLiquidationHealth: 'Solve threshold-weighted collateral / (debt including VAI - repay) = target for repay; 0 when already at or above it.',
+  liquidationPriceAtThreshold: 'The price at which the named collateral alone brings liquidation health to 1, other prices held.',
   currentTick: 'Read slot0().tick from the position\'s pool at the case block.',
   inRange: 'tickLower <= tick < tickUpper, from positions(tokenId) and slot0.',
   distanceToBound: 'Percent from spot to the nearer bound, by price, not by tick count.',
@@ -57,7 +61,7 @@ const TESTS = [
   { id: 'MCS-REB-1', label: 'PancakeSwap V3 range' },
   { id: 'MCS-GRID-1', label: 'spacing, allocation, fee drag' },
   { id: 'MCS-YIELD-1', label: 'net APR at size, sourced' },
-  { id: 'MCS-HF-1', label: 'Venus, exact repay' },
+  { id: 'MCS-HF-2', label: 'Venus liquidation line, exact repay' },
   { id: 'MCS-RYIELD-1', label: 'Venus rates between archived blocks' },
 ] as const
 
@@ -70,7 +74,7 @@ const REFERENCE_ENDPOINTS = [
   { slug: 'bound', name: 'Bound', cat: 'rebalancing', testId: 'MCS-REB-1' },
   { slug: 'lattice', name: 'Lattice', cat: 'grid trading', testId: 'MCS-GRID-1' },
   { slug: 'sluicegate', name: 'Sluicegate', cat: 'yield', testId: 'MCS-YIELD-1' },
-  { slug: 'keel', name: 'Keel', cat: 'health factor', testId: 'MCS-HF-1' },
+  { slug: 'keel', name: 'Keel', cat: 'health factor', testId: 'MCS-HF-2' },
   { slug: 'tidemark', name: 'Tidemark', cat: 'realised yield', testId: 'MCS-RYIELD-1' },
 ] as const
 const refUrl = (slug: string) => `https://marque.trade/agents/${slug}/.well-known/agent-card.json`

@@ -1,5 +1,5 @@
 import { decodeFunctionResult, encodeFunctionData, formatUnits, getAddress, parseAbi, parseUnits, type Address, type Hex, type PublicClient } from 'viem'
-import { venusReader, BSC_ADDRESSES, type VenusAccount } from '@marque/positions'
+import { venusReader, venusHealth, BSC_ADDRESSES, type VenusAccount, type VenusHealthBasis } from '@marque/positions'
 
 /**
  * Act on the answer (SPEC-ACT, invariant 34). The agent decides; Marque rebuilds the transaction.
@@ -22,7 +22,7 @@ const oracleAbi = parseAbi(['function getUnderlyingPrice(address) view returns (
 
 /** The decision an answer carries. Nothing here is an address, an amount to send or calldata. */
 export type Intent =
-  | { action: 'repay'; targetHf: number; market: string | null; agentHf: number | null; agentRepayUsd: number | null; account: string | null; atBlock: bigint | null }
+  | { action: 'repay'; targetHf: number; market: string | null; agentHf: number | null; agentRepayUsd: number | null; account: string | null; atBlock: bigint | null; agentBasis?: 'liquidation' | 'unstated' }
   | { action: 'supply'; asset: string; sizeUsd: number | null; atBlock: bigint | null }
 
 interface LensLike { kind: string; meta?: { block?: string | null } | null; [k: string]: unknown }
@@ -50,6 +50,7 @@ export function intentFromLens(lens: LensLike, hints: { taskAsset?: string | nul
       agentHf: typeof lens['healthFactor'] === 'number' ? (lens['healthFactor'] as number) : null,
       agentRepayUsd: typeof lens['repayUsd'] === 'number' ? (lens['repayUsd'] as number) : null,
       account: typeof lens['account'] === 'string' ? (lens['account'] as string) : null, atBlock,
+      agentBasis: lens['healthBasis'] === 'liquidation' ? 'liquidation' : 'unstated',
     }
   }
   if (lens.kind === 'yield') {
@@ -87,7 +88,11 @@ export async function allowedMarkets(client: PublicClient, blockNumber?: bigint)
 }
 
 export interface PlanCall { to: Address; data: Hex; kind: 'approval' | 'repay' | 'supply'; words: string }
-export interface PlanState { block: string; healthFactor: number | null; debtUsd: number; weightedUsd: number; market: { borrowed: number; supplied: number; walletBalance: number } }
+/**
+ * `basis` (21 Dec 2026, MCS-HF-2): 'liquidation' when the health, debt (VAI included) and weights are Venus's liquidation
+ * line confirmed by getAccountLiquidity; 'borrow-limit' for the collateral-factor ratio. Absent on plans built before it.
+ */
+export interface PlanState { block: string; basis?: VenusHealthBasis; healthFactor: number | null; debtUsd: number; weightedUsd: number; market: { borrowed: number; supplied: number; walletBalance: number } }
 export type Plan =
   | {
     ok: true; chainId: 56; user: Address; action: 'repay' | 'supply'
@@ -129,9 +134,11 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
   ])
   if (!acct || !acct.ok) return { ok: false, code: 'read_failed', reason: 'Venus could not be read at the current block. Nothing was built.' }
   const a: VenusAccount = acct.data
-  const debt = a.totalBorrowedUsd.value ?? 0
-  const weighted = a.weightedCollateralUsd.value ?? 0
-  const hf = a.healthFactor?.value ?? null
+  // Venus's liquidation line when confirmed (thresholds, VAI as debt), else the collateral-factor ratio, named as such.
+  const view = venusHealth(a)
+  const debt = view.debtUsd
+  const weighted = view.weightedUsd
+  const hf = view.health
 
   let m: AllowedMarket | undefined
   if (intent.action === 'repay') {
@@ -212,7 +219,7 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
     gas = sim.results.slice(0, calls.length).map((r) => r.gasUsed.toString())
   }
 
-  const cf = inPosition ? inPosition.collateralFactor : 0 // collateral counts only in an entered market
+  const cf = inPosition ? view.weightOf(inPosition) : 0 // collateral counts only in an entered market, at this basis's weight
   const debtAfter = Math.max(0, debt - (borrowedUnits - borrowedAfter) * priceUsd)
   const weightedAfter = weighted + (suppliedAfter - suppliedUnits) * priceUsd * cf
   const hfAfter = debtAfter > 0 ? weightedAfter / debtAfter : null
@@ -223,10 +230,15 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
   let stale: Extract<Plan, { ok: true }>['stale'] = null
   if (intent.action === 'repay') {
     const old = intent.atBlock !== null && head - intent.atBlock > STALE_BLOCKS
-    const moved = intent.agentHf !== null && hf !== null && Math.abs(intent.agentHf - hf) > 0.05
+    // An answer that did not name its basis is compared with the nearer of the two lines Venus defines.
+    const limitHf = a.healthFactor?.value ?? null
+    const agentHf = intent.agentHf
+    const seen = agentHf === null || intent.agentBasis === 'liquidation' || limitHf === null || hf === null ? hf
+      : Math.abs(agentHf - limitHf) < Math.abs(agentHf - hf) ? limitHf : hf
+    const moved = agentHf !== null && seen !== null && Math.abs(agentHf - seen) > 0.05
     if (old || moved) {
       stale = {
-        reason: old ? `The agent answered at block ${intent.atBlock!.toLocaleString('en-US')}, more than 30 minutes ago.` : `The health factor moved from ${intent.agentHf!.toFixed(3)} to ${hf!.toFixed(3)} since the agent answered.`,
+        reason: old ? `The agent answered at block ${intent.atBlock!.toLocaleString('en-US')}, more than 30 minutes ago.` : `The health factor moved from ${intent.agentHf!.toFixed(3)} to ${seen!.toFixed(3)} since the agent answered.`,
         agentSays: intent.agentRepayUsd !== null ? `$${fmt(intent.agentRepayUsd)}` : 'not stated',
         nowNeeds: `${fmt(need, 4)} ${m.symbol} ($${fmt(need * priceUsd)})`,
       }
@@ -237,8 +249,8 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
     ok: true, chainId: 56, user, action: intent.action,
     market: { vToken: m.vToken, underlying: m.underlying, symbol: m.symbol, decimals: m.decimals, priceUsd },
     amountRaw: amountRaw.toString(), amount, amountUsd: amount * priceUsd, bounds: { min: 0, max }, calls,
-    before: { block: head.toString(), healthFactor: hf, debtUsd: debt, weightedUsd: weighted, market: { borrowed: borrowedUnits, supplied: suppliedUnits, walletBalance } },
-    predicted: { block: head.toString(), healthFactor: hfAfter, debtUsd: debtAfter, weightedUsd: weightedAfter, market: { borrowed: borrowedAfter, supplied: suppliedAfter, walletBalance: Math.max(0, walletBalance - amount) }, simulated: !short },
+    before: { block: head.toString(), basis: view.basis, healthFactor: hf, debtUsd: debt, weightedUsd: weighted, market: { borrowed: borrowedUnits, supplied: suppliedUnits, walletBalance } },
+    predicted: { block: head.toString(), basis: view.basis, healthFactor: hfAfter, debtUsd: debtAfter, weightedUsd: weightedAfter, market: { borrowed: borrowedAfter, supplied: suppliedAfter, walletBalance: Math.max(0, walletBalance - amount) }, simulated: !short },
     gas, readAt: new Date().toISOString(), viewOnly,
     agent: { atBlock: intent.atBlock?.toString() ?? null, healthFactor: intent.action === 'repay' ? intent.agentHf : null, repayUsd: intent.action === 'repay' ? intent.agentRepayUsd : null, target: intent.action === 'repay' ? intent.targetHf : null },
     stale, capped,
@@ -254,8 +266,9 @@ export async function measure(client: PublicClient, user: Address, vToken: Addre
     client.readContract({ address: vToken, abi: vTokenAbi, functionName: 'underlying', blockNumber }),
   ])
   const bal = await client.readContract({ address: underlying, abi: erc20Abi, functionName: 'balanceOf', args: [user], blockNumber })
+  const view = venusHealth(acct.data)
   return {
-    block: blockNumber.toString(), healthFactor: acct.data.healthFactor?.value ?? null, debtUsd: acct.data.totalBorrowedUsd.value ?? 0, weightedUsd: acct.data.weightedCollateralUsd.value ?? 0,
+    block: blockNumber.toString(), basis: view.basis, healthFactor: view.health, debtUsd: view.debtUsd, weightedUsd: view.weightedUsd,
     market: { borrowed: Number(formatUnits(snap[2], decimals)), supplied: Number(formatUnits((snap[1] * snap[3]) / 10n ** 18n, decimals)), walletBalance: Number(formatUnits(bal, decimals)) },
   }
 }

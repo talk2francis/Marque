@@ -19,6 +19,7 @@ import { toast } from '../../lib/toast'
 import { copyText } from '../../lib/clipboard'
 import { explorerTx } from '../../lib/network'
 import { savedAgents, watched, saveWatched, hireLimit, setHireLimit, firedAlerts, markFired, SAVED_EVENT, WATCH_EVENT, type SavedAgent, type WatchedPosition } from '../../lib/local-watch'
+import { loanHealth } from '../../lib/loan-health'
 import { ProfileAvatar } from '../_components/profile/ProfileAvatar'
 import { ProfileEditor } from '../_components/profile/ProfileEditor'
 import { AgentPortraitControl } from '../_components/profile/AgentPortraitControl'
@@ -717,10 +718,11 @@ function useWatchAlerts() {
       setAlerts([])
       let failed = false
       for (const w of list) {
-        const j = await fetch(`/api/v1/positions/${w.address}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { venus?: { ok?: boolean; healthFactor?: number | null } } | null
+        const j = await fetch(`/api/v1/positions/${w.address}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { venus?: { ok?: boolean; healthFactor?: number | null; liquidation?: { health?: number | null; agrees?: boolean } | null } } | null
         if (controller.signal.aborted) return
         if (!j?.venus?.ok) failed = true
-        const hf = j?.venus?.healthFactor ?? null
+        // Venus's liquidation line when confirmed (MCS-HF-2), else the borrow-limit ratio.
+        const hf = loanHealth(j?.venus).health
         if (j?.venus?.ok && w.hfBelow !== null && typeof hf === 'number' && Number.isFinite(hf) && hf < w.hfBelow) {
           out.push({ kind: 'watch', title: `${short(w.address)} health factor ${hf.toFixed(2)}`, sentence: `Below your ${w.hfBelow} line. Ask every health factor agent for a repay plan.`, deadline: null, chainId: 56, jobId: null, action: { label: 'Get a repay plan', href: `/tender?category=health_factor&account=${w.address}` }, side: 'hiring' })
           const key = `${w.address}:hf:${new Date().toISOString().slice(0, 13)}`

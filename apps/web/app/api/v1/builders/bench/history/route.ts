@@ -4,7 +4,7 @@ import { cachedProjection, db, firstPartyAgentsAllLanes } from '@marque/db'
 import { checkWindow, clientKey } from '../../../../../../lib/limits'
 export const dynamic = 'force-dynamic'
 const rowsOf = (r: unknown) => ((r as { rows?: unknown[] }).rows ?? r) as Array<Record<string, unknown>>
-const TEST = { health_factor: 'MCS-HF-1', rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1' }
+const TEST = { health_factor: 'MCS-HF-2', rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1' }
 export async function GET(request: Request) {
   const agentId = new URL(request.url).searchParams.get('agentId') ?? ''
   if (!/^(56|97):0x[0-9a-fA-F]{40}:\d{1,12}$/.test(agentId)) return NextResponse.json({ error: 'bad_request' }, { status: 400 })

@@ -24,9 +24,11 @@ export const KEEL_META: EngineMeta = {
   id: 'keel',
   name: 'Keel',
   category: 'health_factor',
-  testId: 'MCS-HF-1',
+  // Declared on the agent card (x-marque.standard). MCS-HF-2 succeeded MCS-HF-1 on 21 Dec 2026; the answer still carries
+  // the MCS-HF-1 fields, on their published collateral-factor basis, beside the MCS-HF-2 ones.
+  testId: 'MCS-HF-2',
   description:
-    'Reads a Venus Core position on BNB Smart Chain and reports the health factor to three decimals, the per-market collateral factor, the liquidation price, and the exact repayment that restores a requested health factor. Non-custodial: it computes, it never signs.',
+    'Reads a Venus Core position on BNB Smart Chain and reports its liquidation health to three decimals on Venus\'s own liquidation thresholds (VAI counted as debt), the per-market threshold, the liquidation price, and the exact repayment that restores a requested health factor. Non-custodial: it computes, it never signs.',
   priceUsd: 0.05,
   skills: [
     {
@@ -102,7 +104,11 @@ export const keelEngine: Engine = {
       if (!r.ok) return refuse(`could not read Venus state: ${r.error}`)
 
       const d = r.data
-      if (d.healthFactor === null) {
+      // Venus liquidates on liquidation thresholds (account-specific, e-mode aware), with VAI as debt. Those figures are
+      // given only when the reader's sum matched the comptroller's own getAccountLiquidity at this block.
+      const liq = d.liquidation && d.liquidation.agrees ? d.liquidation : null
+      // VAI alone is debt too: an account with no borrowed market but VAI minted has a liquidation health.
+      if (d.healthFactor === null && (liq === null || liq.health === null)) {
         return {
           healthFactor: null,
           note: 'this account carries no debt, so it has no health factor',
@@ -115,23 +121,26 @@ export const keelEngine: Engine = {
       const primary = [...d.markets]
         .filter((m) => m.suppliedUsd > 0 && m.collateralFactor > 0)
         .sort((a, b) => b.suppliedUsd - a.suppliedUsd)[0]
+      // When no supplied market has a collateral factor, the largest one that counts on the liquidation line is named
+      // instead (only then: otherwise the MCS-HF-1 fields are exactly as before). Both tests grade the named market.
+      const named = primary ?? (liq ? [...d.markets]
+        .filter((m) => m.suppliedUsd > 0 && (m.liquidationThreshold ?? 0) > 0)
+        .sort((a, b) => b.suppliedUsd - a.suppliedUsd)[0] : undefined)
 
-      // Venus liquidates on liquidation thresholds (account-specific, e-mode aware), with VAI as debt. Those figures are
-      // given only when the reader's sum matched the comptroller's own getAccountLiquidity at this block.
-      const liq = d.liquidation && d.liquidation.agrees ? d.liquidation : null
       return {
-        // The MCS-HF-1 fields keep their published meaning (the collateral-factor ratio); see healthFactorBasis.
-        healthFactor: Number(d.healthFactor.value.toFixed(3)),
-        primaryCollateralSymbol: primary?.underlyingSymbol ?? null,
-        primaryCollateralFactor: primary?.collateralFactor ?? null,
-        primaryLiquidationPriceUsd: primary?.liquidationPriceUsd ?? null,
-        repayUsdToReachTarget: exactRepayToReachTargetHf(
+        // The MCS-HF-1 fields keep their published meaning (the collateral-factor ratio); see healthFactorBasis. The MCS-HF-2
+        // fields follow them.
+        healthFactor: d.healthFactor === null ? null : Number(d.healthFactor.value.toFixed(3)),
+        primaryCollateralSymbol: named?.underlyingSymbol ?? null,
+        primaryCollateralFactor: named?.collateralFactor ?? null,
+        primaryLiquidationPriceUsd: named?.liquidationPriceUsd ?? null,
+        repayUsdToReachTarget: d.healthFactor === null ? null : exactRepayToReachTargetHf(
           d.weightedCollateralUsd.value, d.totalBorrowedUsd.value, goal,
         ),
-        healthFactorBasis: 'healthFactor, primaryLiquidationPriceUsd and repayUsdToReachTarget use collateral factors (the borrow limit), as MCS-HF-1 grades today. Venus liquidates on liquidation thresholds: see liquidationHealthFactor.',
+        healthFactorBasis: 'liquidationHealthFactor, primaryLiquidationThreshold, primaryLiquidationPriceAtThresholdUsd and repayUsdToReachTargetLiquidationHealth are on Venus\'s liquidation thresholds with VAI as debt (MCS-HF-2), given only when the sum matched the Comptroller. healthFactor, primaryCollateralFactor, primaryLiquidationPriceUsd and repayUsdToReachTarget use collateral factors (the borrow limit), as MCS-HF-1 graded.',
         liquidationHealthFactor: liq && liq.health !== null ? Number(liq.health.toFixed(3)) : null,
-        primaryLiquidationThreshold: liq ? primary?.liquidationThreshold ?? null : null,
-        primaryLiquidationPriceAtThresholdUsd: liq ? primary?.liquidationPriceAtThresholdUsd ?? null : null,
+        primaryLiquidationThreshold: liq ? named?.liquidationThreshold ?? null : null,
+        primaryLiquidationPriceAtThresholdUsd: liq ? named?.liquidationPriceAtThresholdUsd ?? null : null,
         repayUsdToReachTargetLiquidationHealth: liq ? exactRepayToReachTargetHf(liq.weightedUsd, liq.debtUsd, goal) : null,
         targetHealthFactor: goal,
         assumptions,

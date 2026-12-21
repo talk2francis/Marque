@@ -92,10 +92,10 @@ export default async function StandardPage() {
     `).then(unwrap).catch(() => []),
   ])
 
-  const TESTS = ['MCS-REB-1', 'MCS-GRID-1', 'MCS-YIELD-1', 'MCS-HF-1'] as const
+  const TESTS = ['MCS-REB-1', 'MCS-GRID-1', 'MCS-YIELD-1', 'MCS-HF-2', 'MCS-HF-1'] as const
   const TEST_LABEL: Record<string, string> = {
     'MCS-REB-1': 'Rebalancing', 'MCS-GRID-1': 'Grid trading',
-    'MCS-YIELD-1': 'Yield optimisation', 'MCS-HF-1': 'Health factor',
+    'MCS-YIELD-1': 'Yield optimisation', 'MCS-HF-2': 'Health factor', 'MCS-HF-1': 'Health factor on the borrow limit, before 21 Dec 2026',
   }
   const summary = TESTS.map((id) => {
     const row = perTest.find((r) => String(r['test_id']) === id)

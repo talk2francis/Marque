@@ -6,13 +6,23 @@ import { RecheckResult } from './recheck-schema'
 
 const meta = { block: '1000000', readAt: '2026-11-05T10:00:00Z', source: null, method: null, assumptions: [], limitations: [], note: null }
 const check = (key: string, state: LensCheck['state'] = 'match'): LensCheck => ({ key, state, label: key, agent: null, marque: null, how: 'chain', detail: null })
-const hf: Lens = { kind: 'health_factor', account: '0x0000000000000000000000000000000000000001', healthFactor: 2, target: 2.5, repayUsd: 20, hasPosition: true, collateralSymbol: 'BNB', collateralFactor: .8, liquidationPriceUsd: 100, markets: [], meta, error: null }
+const hf: Lens = { kind: 'health_factor', account: '0x0000000000000000000000000000000000000001', healthFactor: 2, healthBasis: 'unstated', liquidationThreshold: null, target: 2.5, repayUsd: 20, hasPosition: true, collateralSymbol: 'BNB', collateralFactor: .8, liquidationPriceUsd: 100, markets: [], meta, error: null }
 describe('current comparisons use the original category math', () => {
   it('compares HF, applies the original repay to the current debt and reads the matching collateral price', () => {
     const rows = compareRecheck(hf, [check('hf'), check('repay'), check('liq')], { kind: 'health_factor', healthFactor: 1.5, weightedCollateralUsd: 150, totalBorrowedUsd: 100, liquidation: { BNB: 110 } }, '1000000', '1000010')
     expect(rows.map(r => r.stillHolds)).toEqual([false, false, false])
     expect(rows[1]!.now.value).toBe(40)
     expect(rows[0]!.atAnswer.block).toBe('1000000'); expect(rows[0]!.now.block).toBe('1000010')
+  })
+  it('compares an answer on the liquidation line with the confirmed line, and with nothing when it is not confirmed (MCS-HF-2)', () => {
+    const onLine: Lens = { ...hf, healthBasis: 'liquidation' } as Lens
+    const fresh = { kind: 'health_factor' as const, healthFactor: 1.5, weightedCollateralUsd: 150, totalBorrowedUsd: 100, liquidation: { BNB: 110 }, line: { weightedUsd: 200, debtUsd: 100, health: 2, prices: { BNB: 100 } } }
+    const rows = compareRecheck(onLine, [check('hf'), check('repay'), check('liq')], fresh, '1000000', '1000010')
+    expect(rows.map(r => r.stillHolds)).toEqual([true, true, true])
+    expect(rows[1]!.now.value).toBe(20)
+    expect(rows[0]!.detail).toMatch(/liquidation line/)
+    const unconfirmed = compareRecheck(onLine, [check('hf')], { ...fresh, line: null }, '1000000', '1000010')
+    expect(unconfirmed[0]!.now.value).toBeNull(); expect(unconfirmed[0]!.stillHolds).toBeNull()
   })
   it('keeps an unavailable/no-debt HF unavailable and never upgrades an original failure', () => {
     const rows = compareRecheck(hf, [check('hf', 'differs')], { kind: 'health_factor', healthFactor: 2, weightedCollateralUsd: 200, totalBorrowedUsd: 100, liquidation: {} }, '1000000', '1000010')

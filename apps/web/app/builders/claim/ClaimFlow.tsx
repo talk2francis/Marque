@@ -43,7 +43,7 @@ const CATEGORIES = [
   { v: 'rebalancing', label: 'Rebalancing', test: 'MCS-REB-1' },
   { v: 'grid', label: 'Grid trading', test: 'MCS-GRID-1' },
   { v: 'yield', label: 'Yield optimisation', test: 'MCS-YIELD-1' },
-  { v: 'health_factor', label: 'Health factor', test: 'MCS-HF-1' },
+  { v: 'health_factor', label: 'Health factor', test: 'MCS-HF-2' },
   { v: 'security', label: 'Security', test: null },
 ] as const
 
