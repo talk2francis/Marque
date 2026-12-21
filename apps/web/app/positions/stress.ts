@@ -157,7 +157,26 @@ export const venusComplete = (r: PositionsResponse): boolean => r.venus.ok && !(
 
 export function venusBasis(r: PositionsResponse): VenusBasis {
   const l = r.venus.liquidation
-  return l && l.agrees && r.venus.markets.every((m) => typeof m.liquidationThreshold === 'number') ? 'liquidation' : 'borrow-limit'
+  return l && l.agrees && typeof l.debtUsd === 'number' && r.venus.markets.every((m) => typeof m.liquidationThreshold === 'number') ? 'liquidation' : 'borrow-limit'
+}
+
+/** Whether the account's own borrowing capacity (effective collateral factors, VAI included) matched getBorrowingPower. */
+export const capacityConfirmed = (r: PositionsResponse): boolean => {
+  const c = r.venus.borrowCapacity
+  return !!c && c.agrees && typeof c.debtUsd === 'number' && r.venus.markets.every((m) => typeof m.effectiveCollateralFactor === 'number')
+}
+
+/**
+ * The weighted collateral, debt and health a loan is read with: Venus's liquidation line when confirmed; otherwise the
+ * account's confirmed borrowing capacity; otherwise the market-wide collateral-factor ratio. Debt includes VAI
+ * whenever the comptroller's total was confirmed.
+ */
+export function venusTotals(r: PositionsResponse): { basis: VenusBasis; weightedUsd: number; debtUsd: number; health: number | null; vaiUsd: number } {
+  const basis = venusBasis(r)
+  const l = r.venus.liquidation, c = r.venus.borrowCapacity
+  if (basis === 'liquidation' && l && typeof l.debtUsd === 'number') return { basis, weightedUsd: l.weightedUsd, debtUsd: l.debtUsd, health: l.health, vaiUsd: Math.max(0, l.debtUsd - r.venus.totalBorrowedUsd) }
+  if (capacityConfirmed(r) && c && typeof c.debtUsd === 'number') return { basis, weightedUsd: c.weightedUsd, debtUsd: c.debtUsd, health: c.health, vaiUsd: Math.max(0, c.debtUsd - r.venus.totalBorrowedUsd) }
+  return { basis, weightedUsd: r.venus.weightedCollateralUsd, debtUsd: r.venus.totalBorrowedUsd, health: r.venus.healthFactor, vaiUsd: 0 }
 }
 
 /** Collateral (weighted per `basis`) and debt, split by whether they move with BNB. */
@@ -175,11 +194,14 @@ export interface VenusModel {
 
 export function venusModel(r: PositionsResponse): VenusModel | null {
   if (!venusComplete(r) || !r.venus.hasPosition) return null
-  const basis = venusBasis(r)
-  const v: VenusModel = { basis, cs: 0, cv: 0, bs: 0, bv: 0, suppliedS: 0, suppliedV: 0, borrowedS: 0, borrowedV: 0 }
+  const { basis, vaiUsd } = venusTotals(r)
+  const capacity = basis === 'borrow-limit' && capacityConfirmed(r)
+  // VAI is a dollar debt: it stays put when BNB moves.
+  const v: VenusModel = { basis, cs: 0, cv: 0, bs: vaiUsd, bv: 0, suppliedS: 0, suppliedV: 0, borrowedS: vaiUsd, borrowedV: 0 }
   for (const m of r.venus.markets) {
     const st = isStable(m.symbol)
-    const w = m.suppliedUsd * (basis === 'liquidation' ? m.liquidationThreshold ?? 0 : m.collateralFactor)
+    const weight = basis === 'liquidation' ? m.liquidationThreshold ?? 0 : capacity ? m.effectiveCollateralFactor ?? 0 : m.collateralFactor
+    const w = m.suppliedUsd * weight
     if (st) { v.cs += w; v.bs += m.borrowedUsd; v.suppliedS += m.suppliedUsd; v.borrowedS += m.borrowedUsd }
     else { v.cv += w; v.bv += m.borrowedUsd; v.suppliedV += m.suppliedUsd; v.borrowedV += m.borrowedUsd }
   }

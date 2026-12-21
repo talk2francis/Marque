@@ -87,6 +87,46 @@ describe('Venus liquidation thresholds', () => {
   })
 })
 
+describe('account-specific Venus weights and VAI (21 Dec 2026)', () => {
+  // An e-mode style account: market-wide BNB CF 0.8, but this account's effective CF 0.9 and threshold 0.93.
+  const ms = () => [market('BNB', BNB, 4.2 * BNB, 0, 0.8, 0.93), market('USDT', 1, 0, 1500)].map((m) => m.symbol === 'BNB' ? { ...m, effectiveCollateralFactor: 0.9 } : m)
+  const read2 = (vaiUsd: number, agrees = true, capacity = true): PositionsResponse => base({ venus: {
+    ok: true, error: null, hasPosition: true, healthFactor: Math.round((4.2 * BNB * 0.8 / 1500) * 1000) / 1000,
+    weightedCollateralUsd: 4.2 * BNB * 0.8, totalBorrowedUsd: 1500, markets: ms(), unreadMarkets: 0, vaiDebtUsd: vaiUsd,
+    liquidation: confirmed(ms(), agrees, vaiUsd), borrowCapacity: capacity ? confirmed(ms(), true, vaiUsd, 'effectiveCollateralFactor') : null,
+  } })
+  it('reads health on the account\'s own threshold and counts VAI as debt', () => {
+    const l = loanOf(read(read2(200)))!
+    expect(l.loan.basis).toBe('liquidation')
+    expect(l.loan.hf).toBeCloseTo((4.2 * BNB * 0.93) / 1700, 9)
+    expect(l.loan.borrowedUsd).toBeCloseTo(1700, 9)
+    expect(read(read2(200)).debtUsd).toBeCloseTo(1700, 9)
+    // The liquidation move: 4.2 * BNB * 0.93 * k = 1700 (VAI and USDT stay at a dollar).
+    expect(l.loan.liquidation!.movePct).toBeCloseTo((1700 / (4.2 * BNB * 0.93) - 1) * 100, 6)
+  })
+  it('falls back to the confirmed borrowing capacity, named borrow limit, when the liquidation total disagrees', () => {
+    const l = loanOf(read(read2(200, false)))!
+    expect(l.loan.basis).toBe('borrow-limit')
+    expect(l.loan.hf).toBeCloseTo((4.2 * BNB * 0.9) / 1700, 9)
+    expect(l.loan.liquidation).toBeNull()
+  })
+  it('uses the market-wide ratio only when neither total is confirmed', () => {
+    const l = loanOf(read(read2(0, false, false)))!
+    expect(l.loan.basis).toBe('borrow-limit')
+    expect(l.loan.hf).toBeCloseTo(Math.round((4.2 * BNB * 0.8 / 1500) * 1000) / 1000, 9)
+  })
+  it('repays VAI as a dollar debt after the larger market debt', () => {
+    const vaiHeavy = base({ venus: {
+      ok: true, error: null, hasPosition: true, healthFactor: 0.5, weightedCollateralUsd: 0, totalBorrowedUsd: 300,
+      markets: [market('USDT', 1, 600, 300)], unreadMarkets: 0, vaiDebtUsd: 500,
+      liquidation: confirmed([market('USDT', 1, 600, 300)], true, 500), borrowCapacity: null,
+    } })
+    const step = read(vaiHeavy).steps.find((s) => s.category === 'health_factor')!
+    // Target 1.50: 800 - 480 / 1.5 = 480 to repay: 480 VAI first (the larger debt), never more than the 500 owed.
+    expect(step.parts.map((p) => p.t).join('')).toMatch(/^Repay 480(\.0+)? VAI so the loan is back at health 1\.50\.$/)
+  })
+})
+
 describe('repayments', () => {
   it('never asks for more of a token than is owed in it', () => {
     const ms = [market('USDT', 1, 0, 300), market('BNB', BNB, 0, 0.5 * BNB), market('CAKE', 2, 0, 100)]
@@ -166,5 +206,14 @@ describe('live review fixes (20 Dec 2026)', () => {
     expect(amount(7.2e-17)).toBe('under 0.000001')
     expect(amount(0.0001234)).toBe('0.0001234')
     expect(amount(0.5)).toBe('0.5')
+  })
+})
+
+describe('VAI debt and "nothing borrowed"', () => {
+  it('never says nothing is borrowed while the VAI debt is unread', () => {
+    const ms = [market('USDT', 1, 50, 0)]
+    const x = read(base({ venus: { ok: true, error: null, hasPosition: true, healthFactor: null, weightedCollateralUsd: 40, totalBorrowedUsd: 0, markets: ms, unreadMarkets: 0, vaiDebtUsd: null, liquidation: null } }))
+    expect(verdictText(x.verdict)).not.toMatch(/Nothing is borrowed/)
+    expect(x.groups.flatMap((g) => g.rows).some((r) => r.kind === 'supply')).toBe(false)
   })
 })

@@ -33,18 +33,29 @@ export interface VenusMarket {
   borrowedUsd: number
   liquidationPriceUsd: number | null
   pctDropToLiquidation: number | null
-  /** Venus's liquidation threshold for the market (can sit above the collateral factor); null when unread. */
+  /** This account's liquidation threshold for the market (e-mode aware, getEffectiveLtvFactor); null when unread. */
   liquidationThreshold?: number | null
+  /** This account's collateral factor for the market (borrow-limit weight, e-mode aware); null when unread. */
+  effectiveCollateralFactor?: number | null
+  /** Price at which this asset alone brings liquidation health to 1.00 (Venus's own line); null when not applicable. */
+  liquidationPriceAtThresholdUsd?: number | null
+  pctDropToThresholdLiquidation?: number | null
 }
 
-/** The account weighted by liquidation thresholds, beside the comptroller's own getAccountLiquidity (20 Dec 2026). */
-export interface VenusLiquidation {
+/**
+ * One weighting of the account beside the comptroller's own total for it: liquidation thresholds against
+ * getAccountLiquidity, or collateral factors (borrowing capacity) against getBorrowingPower.
+ */
+export interface VenusWeighted {
   weightedUsd: number
+  /** Debt the comptroller counts: borrowed markets plus VAI. Absent on reads from before 21 Dec 2026. */
+  debtUsd?: number
   health: number | null
   chainExcessUsd: number
   /** True only when our sum matches the comptroller's to within a cent, with every market read. */
   agrees: boolean
 }
+export type VenusLiquidation = VenusWeighted
 
 export interface SpotBalance {
   symbol: string
@@ -78,7 +89,10 @@ export interface PositionsResponse {
     totalBorrowedUsd: number
     /** Entered markets the reader could not read; above 0 the Venus totals are incomplete. */
     unreadMarkets?: number
+    /** VAI minted against the account, in USD; null when unread. */
+    vaiDebtUsd?: number | null
     liquidation?: VenusLiquidation | null
+    borrowCapacity?: VenusWeighted | null
     markets: VenusMarket[]
   }
   spot: { ok: boolean; totalValueUsd: number; idleStableUsd: number; balances: SpotBalance[] }
