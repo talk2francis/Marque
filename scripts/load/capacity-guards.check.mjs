@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { validateWindow, stagesUpTo, APPROVED_MAX_VISITORS, assertTrafficFits, touchesMaintenance, trafficDeadline, TrafficDeadline, TRAFFIC_MS, START_WINDOW_MS, STAGE_BUDGET_MS, STAGE_DEADLINE_MS, HEALTH_BUDGET_MS, generatorStage, readGenerator, stageFigures, checkHealth, persistentProcesses, checkHost, collectResponses, completedStage, measuredHoldCompleted } from './capacity-guards.mjs'
+import { validateWindow, stagesUpTo, APPROVED_MAX_VISITORS, assertTrafficFits, hardStopAt, touchesMaintenance, trafficDeadline, TrafficDeadline, TRAFFIC_MS, START_WINDOW_MS, STAGE_BUDGET_MS, STAGE_DEADLINE_MS, HEALTH_BUDGET_MS, generatorStage, readGenerator, stageFigures, checkHealth, persistentProcesses, checkHost, collectResponses, completedStage, measuredHoldCompleted } from './capacity-guards.mjs'
 const sha = 'a'.repeat(40), start = '2026-11-11T21:00:00Z', ms = Date.parse(start)
 test('only the exact approved start window and complete SHA are accepted', () => {
   validateWindow(sha, start, ms)
@@ -92,12 +92,44 @@ test('stage figures: latency, throughput, errors and distance from the k6 summar
     http_5xx: { value: 0 }, http_req_connecting: { 'p(99)': 90 }, data_received: { rate: 40_375_000 }, data_sent: { rate: 125_000 },
   } })
   assert.equal(f.requestsPerSecond, 413.5)
-  assert.equal(f.pageP95Ms, 310.12)
+  assert.equal(f.pageP95Ms, 310.123)
   assert.equal(f.receivedMbitPerSec, 323)
   assert.equal(f.sentMbitPerSec, 1)
   assert.equal(f.connectP99Ms, 90)
   assert.equal(f.http5xxRate, 0)
   assert.equal(stageFigures({}).requests, null)
+  // Error rates exactly as k6 measured them, never rounded away, with their counts.
+  const e = stageFigures({ metrics: { http_5xx: { value: 0.0041234, passes: 197, fails: 47_804 }, http_req_failed: { value: 0.00002, passes: 1, fails: 49_999 } } })
+  assert.equal(e.http5xxRate, 0.0041234)
+  assert.equal(e.http5xxCount, 197)
+  assert.equal(e.failedRate, 0.00002)
+  assert.equal(e.failedCount, 1)
+})
+test('hard stop: the traffic deadline, or the maintenance window if it comes first', () => {
+  const at = (iso) => Date.parse(iso)
+  assert.equal(hardStopAt('2026-12-22T12:00:00Z', at('2026-12-22T12:10:00Z')), at('2026-12-22T12:33:00Z'))
+  assert.equal(hardStopAt('2026-12-22T01:30:00Z', at('2026-12-22T01:31:00Z')), at('2026-12-22T01:45:00Z'))
+  assert.equal(hardStopAt('2026-12-22T00:49:59Z', at('2026-12-22T01:10:00Z')), at('2026-12-22T01:22:59Z'))
+  assert.equal(hardStopAt('2026-12-22T02:00:00Z', at('2026-12-22T02:05:00Z')), at('2026-12-22T02:05:00Z')) // inside: now
+  assert.equal(hardStopAt('2026-12-21T23:50:00Z', at('2026-12-21T23:55:00Z')), at('2026-12-22T00:23:00Z')) // across midnight
+  assert.throws(() => hardStopAt('invalid'), TrafficDeadline)
+})
+test('seconds-left: the outside watchdog for each traffic step', () => {
+  const run = (nb, at, cap) => {
+    const dir = mkdtempSync(join(tmpdir(), 'marque-left-'))
+    try {
+      const r = spawnSync(process.execPath, [...clock(dir, Date.parse(at)), resolve('scripts/load/seconds-left.mjs'), String(cap)], { encoding: 'utf8', env: { ...process.env, NOT_BEFORE: nb } })
+      return { status: r.status, secs: Number(r.stdout.trim()) }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+  const a = run('2026-12-22T12:00:00Z', '2026-12-22T12:00:00Z', 330)
+  assert.equal(a.status, 0); assert.ok(a.secs >= 329 && a.secs <= 330) // capped by the step
+  const b = run('2026-12-22T12:00:00Z', '2026-12-22T12:31:00Z', 1800)
+  assert.equal(b.status, 0); assert.ok(b.secs >= 119 && b.secs <= 120) // the traffic deadline
+  const c = run('2026-12-22T01:30:00Z', '2026-12-22T01:44:00Z', 1800)
+  assert.ok(c.secs >= 59 && c.secs <= 60) // the maintenance window
+  assert.deepEqual(run('2026-12-22T12:00:00Z', '2026-12-22T12:33:00Z', 1800), { status: 1, secs: 0 })
+  assert.deepEqual(run('invalid', '2026-12-22T12:00:00Z', 1800), { status: 1, secs: 0 })
 })
 test('unhealthy or changed production release stops the run', () => {
   checkHealth({ ok: true, release: sha }, sha)
@@ -213,6 +245,7 @@ const page = () => {
     goto: async (url) => {
       gotos++
       if (mode === 'slow') globalThis.__advance(15_000)
+      if (mode === 'stallnav' && gotos === 1) return new Promise(() => {})
       if (mode === 'throw' && gotos === 4) { const e = new Error('net::ERR_CONNECTION_RESET'); e.name = 'Error'; throw e }
       if (mode === 'timeout' && gotos === 2) { const e = new Error('Timeout 30000ms exceeded'); e.name = 'TimeoutError'; throw e }
       const status = mode === 'doc503' && gotos === 3 ? 503 : 200
@@ -223,14 +256,14 @@ const page = () => {
       return { status: () => status }
     },
     waitForTimeout: async () => {},
-    evaluate: async () => ({ ttfbMs: 1, lcpMs: 2, images: 3, imagesNotLoaded: 0, wallImages: 3, wallImagesNotLoaded: 0 }),
+    evaluate: async () => mode === 'stalleval' && gotos === 1 ? new Promise(() => {}) : ({ ttfbMs: 1, lcpMs: 2, images: 3, imagesNotLoaded: 0, wallImages: 3, wallImagesNotLoaded: 0 }),
     close: async () => {},
   }
 }
 const ctx = () => ({ newPage: async () => page(), close: async () => {} })
 export const chromium = { launch: async () => { if (mode === 'nolaunch') throw new Error('no chromium'); return { newContext: async () => ctx(), close: async () => {} } } }
 `
-function runBrowser({ mode = 'ok', notBefore = NOON, healthRelease = () => 'a'.repeat(40) }) {
+function runBrowser({ mode = 'ok', notBefore = NOON, now = NOON, maxVisitors, healthRelease = () => 'a'.repeat(40) }) {
   const dir = mkdtempSync(join(tmpdir(), 'marque-browser-'))
   const out = join(dir, 'out')
   try {
@@ -241,9 +274,9 @@ function runBrowser({ mode = 'ok', notBefore = NOON, healthRelease = () => 'a'.r
     writeFileSync(join(pw, 'index.js'), FAKE_PLAYWRIGHT)
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ type: 'module' }))
     writeFileSync(join(dir, 'fetch.mjs'), `let n = 0; const rel = ${healthRelease.toString()}; globalThis.fetch = async () => { n++; return { ok:true, json:async()=>({ok:true,release:rel(n)}) } }`)
-    const r = spawnSync(process.execPath, [...clock(dir, NOON), '--import', join(dir, 'fetch.mjs'), join(dir, 'browser-pages.mjs')], {
-      encoding: 'utf8', timeout: 30_000,
-      env: { ...process.env, EXPECTED_RELEASE: sha, NOT_BEFORE: new Date(notBefore).toISOString(), CAPACITY_OUT: out, DRY_RUN: 'false', FAKE_MODE: mode },
+    const r = spawnSync(process.execPath, [...clock(dir, now), '--import', join(dir, 'fetch.mjs'), join(dir, 'browser-pages.mjs')], {
+      encoding: 'utf8', timeout: 90_000,
+      env: { ...process.env, EXPECTED_RELEASE: sha, NOT_BEFORE: new Date(notBefore).toISOString(), CAPACITY_OUT: out, DRY_RUN: 'false', FAKE_MODE: mode, ...(maxVisitors ? { MAX_VISITORS: maxVisitors } : {}) },
     })
     return { r, result: JSON.parse(readFileSync(join(out, 'browser.json'), 'utf8')) }
   } finally { rmSync(dir, { recursive: true, force: true }) }
@@ -295,4 +328,37 @@ test('browser step: Chromium that never starts is a measurement error and sends 
   assert.equal(r.status, 0)
   assert.equal(result.safetyStop, false)
   assert.match(result.failure, /measurement error/)
+})
+
+for (const v of ['750', '1000']) test(`browser step refuses max_visitors ${v} before any request`, () => {
+  const { r, result } = runBrowser({ maxVisitors: v })
+  assert.equal(r.status, 1)
+  assert.equal(result.loads.length, 0)
+  assert.match(result.failure, /reviewed ceiling/)
+})
+for (const mode of ['stallnav', 'stalleval']) test(`browser step watchdog ends a ${mode === 'stallnav' ? 'navigation' : 'page read'} that never returns, at the hard stop`, () => {
+  // 41 s before the maintenance window (01:45 UTC): room for one load to start, then it stalls.
+  const t0 = Date.now()
+  const { r, result } = runBrowser({ mode, notBefore: Date.parse('2026-12-22T01:30:00Z'), now: Date.parse('2026-12-22T01:44:19Z') })
+  assert.equal(r.status, 1)
+  assert.equal(result.watchdog, true)
+  assert.match(result.failure, /Watchdog/)
+  assert.ok(Date.now() - t0 < 60_000)
+})
+
+// Once the reviewed workflow is in place, it must wire the ceiling and the outside watchdog into every traffic step.
+test('the capacity workflow passes the ceiling and runs each traffic step under the outside watchdog', (t) => {
+  const wf = readFileSync(resolve('.github/workflows/capacity.yml'), 'utf8')
+  if (!/max_visitors:/.test(wf)) { t.skip('workflow change not applied yet (scripts default to 500)'); return }
+  assert.match(wf, /max_visitors:[\s\S]*?default: '500'/)
+  const steps = wf.split(/\n {6}- /)
+  const step = (name) => steps.find((x) => x.includes(name)) ?? ''
+  assert.match(step('Check the requested ceiling'), /stagesUpTo\(process\.env\.MAX_VISITORS\)/)
+  assert.ok(wf.indexOf('Check the requested ceiling') < wf.indexOf('Browser page loads'))
+  for (const name of ['Browser page loads', 'Guarded stages']) {
+    assert.match(step(name), /MAX_VISITORS: \$\{\{ inputs\.max_visitors \}\}/, name)
+    assert.match(step(name), /secs=\$\(node [^)]*seconds-left\.mjs[^)]*\) \|\| \{[^}]*exit 1; \}/, name)
+    assert.match(step(name), /timeout -s KILL "\$secs" node /, name)
+  }
+  assert.match(wf, /permissions:\n {2}contents: read\n/)
 })

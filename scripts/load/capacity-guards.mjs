@@ -58,6 +58,18 @@ export function touchesMaintenance(from, to) {
   }
   return false
 }
+/**
+ * The moment every request must have ended: the traffic deadline, or the next start of the maintenance window if that
+ * comes first. Watchdogs kill k6 and the browser here, whatever the code they guard is doing.
+ */
+export function hardStopAt(notBefore, now = Date.now()) {
+  const deadline = trafficDeadline(notBefore)
+  const day = 24 * 3600_000
+  let next = Math.floor(now / day) * day + MAINTENANCE_UTC[0] * 60_000
+  if (next <= now && now < Math.floor(now / day) * day + MAINTENANCE_UTC[1] * 60_000) return now // inside it: stop now
+  if (next <= now) next += day
+  return Math.min(deadline, next)
+}
 /** Throws TrafficDeadline unless something sending traffic for at most needMs, started now, ends in time. */
 export function assertTrafficFits(notBefore, needMs, now = Date.now()) {
   const deadline = trafficDeadline(notBefore)
@@ -155,17 +167,20 @@ export function generatorStage(samples) {
   return out
 }
 
-/** The stage's latency, throughput and error figures from k6's summary (milliseconds, Mbit/s). */
+/**
+ * The stage's latency, throughput and error figures from k6's summary, as k6 measured them: nothing is rounded, so a
+ * 5xx rate of 0.004 stays 0.004 (milliseconds, Mbit/s, rates as fractions). Error counts come with the rates.
+ */
 export function stageFigures(summary) {
   const m = summary?.metrics ?? {}
-  const g = (k, f) => (typeof m[k]?.[f] === 'number' ? Math.round(m[k][f] * 100) / 100 : null)
-  const mbit = (k) => (typeof m[k]?.rate === 'number' ? Math.round(m[k].rate * 8 / 1e4) / 100 : null)
+  const g = (k, f) => (typeof m[k]?.[f] === 'number' ? m[k][f] : null)
+  const mbit = (k) => (typeof m[k]?.rate === 'number' ? m[k].rate * 8 / 1e6 : null)
   return {
     requests: g('http_reqs', 'count'), requestsPerSecond: g('http_reqs', 'rate'),
     pageP95Ms: g('page_duration', 'p(95)'), pageMedMs: g('page_duration', 'med'),
     apiP95Ms: g('api_duration', 'p(95)'), apiMedMs: g('api_duration', 'med'),
-    http5xxRate: g('http_5xx', 'value') ?? g('http_5xx', 'rate'),
-    failedRate: g('http_req_failed', 'value') ?? g('http_req_failed', 'rate'),
+    http5xxRate: g('http_5xx', 'value') ?? g('http_5xx', 'rate'), http5xxCount: g('http_5xx', 'passes'),
+    failedRate: g('http_req_failed', 'value') ?? g('http_req_failed', 'rate'), failedCount: g('http_req_failed', 'passes'),
     connectP99Ms: g('http_req_connecting', 'p(99)'),
     receivedMbitPerSec: mbit('data_received'), sentMbitPerSec: mbit('data_sent'),
   }

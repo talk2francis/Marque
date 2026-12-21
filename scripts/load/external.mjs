@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, readFile, writeFile, open } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { validateWindow, checkHealth, collectResponses, completedStage, measuredHoldCompleted, stagesUpTo, assertTrafficFits, trafficDeadline, readGenerator, generatorStage, stageFigures, STAGE_DEADLINE_MS, STAGE_BUDGET_MS, STAGE_GAP_MS, STAGE_POLL_MS, KILL_GRACE_MS, HEALTH_BUDGET_MS } from './capacity-guards.mjs'
+import { validateWindow, checkHealth, collectResponses, completedStage, measuredHoldCompleted, stagesUpTo, assertTrafficFits, trafficDeadline, hardStopAt, readGenerator, generatorStage, stageFigures, STAGE_DEADLINE_MS, STAGE_BUDGET_MS, STAGE_GAP_MS, STAGE_POLL_MS, KILL_GRACE_MS, HEALTH_BUDGET_MS } from './capacity-guards.mjs'
 
 const out = process.env.CAPACITY_OUT ?? 'capacity-results'
 const release = process.env.EXPECTED_RELEASE
@@ -44,6 +44,16 @@ if (dryRun) {
   }
   let child
   const terminate = () => { if (child && child.exitCode === null) child.kill('SIGINT') }
+  // The run's own watchdog: at the hard stop (the traffic deadline, or the maintenance window if sooner) k6 is killed
+  // and the run ends, whatever the loop below is waiting on. The workflow's `timeout -s KILL` is a second, outside one.
+  let stopAt = 0
+  try { stopAt = hardStopAt(notBefore) } catch { stopAt = Date.now() }
+  const watchdog = setTimeout(() => {
+    if (child && child.exitCode === null) child.kill('SIGKILL')
+    manifest.failure = 'Hard stop reached (traffic deadline or maintenance window); k6 killed'
+    manifest.endedAt = new Date().toISOString()
+    save().catch(() => undefined).finally(() => process.exit(1))
+  }, Math.max(0, stopAt - Date.now()))
   process.on('SIGTERM', terminate)
   process.on('SIGINT', terminate)
   try {
@@ -52,7 +62,8 @@ if (dryRun) {
       validateWindow(release, notBefore)
       await health()
       // The whole stage, its deadline, one poll and the kill grace, must end before the traffic deadline.
-      const deadline = assertTrafficFits(notBefore, STAGE_BUDGET_MS)
+      assertTrafficFits(notBefore, STAGE_BUDGET_MS)
+      const deadline = hardStopAt(notBefore)
       const stageStart = Date.now()
       const stage = { vus, startedAt: new Date(stageStart).toISOString(), counts: {}, completedHold: false, generatorSamples: [] }
       manifest.stages.push(stage)
@@ -129,6 +140,7 @@ if (dryRun) {
     process.exitCode = 1
     console.error(error.message)
   } finally {
+    clearTimeout(watchdog)
     terminate()
     manifest.endedAt = new Date().toISOString()
     await save()

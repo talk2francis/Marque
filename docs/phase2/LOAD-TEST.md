@@ -17,17 +17,24 @@ request that adds it is merged after review. Revised 21 Dec after the orchestrat
   run it starts gets the default of 500. Running 750 needs two further reviewed changes: the ceiling raised to 750 in
   a pull request Francis merges, and a relay change (a founder paste) that accepts `max_visitors` up to its own
   ceiling of 750. 1,000 needs the same again, and only after a 750 stage has passed with every safety check.
-- **An absolute traffic deadline.** The relay refuses a `not_before` from 01:50 to 05:30 Lagos and relies on load
-  ending by `not_before` + 33 minutes (a 30-minute start window, then one stage). The runner now enforces that
-  directly: no health check (8 s), browser page load (40 s) or k6 stage (180 s deadline, one 5 s poll, 10 s kill
-  grace) starts unless it ends by that deadline and outside 02:45 to 05:30 Lagos, and a k6 stage still running at the
-  deadline is killed. The second check holds even if the relay's start window were ever changed. A late start simply
-  runs fewer stages. The tests pin the clock and cover the boundaries: the last moment a stage may start, one
-  millisecond after it, a start at the end of the 30-minute window, a start hours late, the latest `not_before` the
-  relay accepts (01:49:59 Lagos, so the deadline is 02:22:59), and starts that would reach 02:45 or 05:30. The job
-  timeout (30 minutes, 25 before) is a second bound only. The earlier draft's 55-minute envelope is withdrawn.
-- **Recorded at every stage.** Into the run's manifest: requests and requests a second, page and API median and p95,
-  5xx and failed-request rates, every status code, TCP connect p99 (the runner's distance), data received and sent
+- **An absolute traffic deadline, with watchdogs.** The relay refuses a `not_before` from 01:50 to 05:30 Lagos and
+  relies on load ending by `not_before` + 33 minutes (a 30-minute start window, then one stage). The runner enforces
+  that directly: no health check (8 s), browser page load (40 s) or k6 stage (180 s deadline, one 5 s poll, 10 s kill
+  grace) starts unless it ends by that deadline and outside 02:45 to 05:30 Lagos. Two watchdogs then hold the hard
+  stop (the deadline, or the maintenance window if sooner) whatever a step is waiting on, a stalled navigation or page
+  read included: inside each script a timer kills k6 or closes the browser and exits; outside Node, the workflow runs
+  each traffic step under `timeout -s KILL` for the seconds left (`seconds-left.mjs`), and Chromium ends with its
+  process (checked with a real Chromium: killing Node during a page read that never returns leaves no browser
+  running). The tests pin the clock and cover the boundaries: the last moment a stage may start and one millisecond
+  after it, a start at the end of the 30-minute window, a start hours late, the latest `not_before` the relay accepts
+  (01:49:59 Lagos, so the deadline is 02:22:59), starts that would reach 02:45 or 05:30, a late run that does the one
+  stage that fits, and a navigation and a page read that never return (the watchdog ends both at the hard stop). The
+  job timeout (30 minutes, 25 before) is a third bound only.
+- **The ceiling is checked before any traffic.** The workflow's first step checks `max_visitors` against the reviewed
+  ceiling before anything is installed, and the browser step and the stages each check it again before their first
+  request, so a run asking for more than review approved sends nothing at all.
+- **Recorded at every stage.** Into the run's manifest, exactly as k6 measured them (nothing rounded): requests and
+  requests a second, page and API median and p95, 5xx and failed-request rates with their counts, every status code, TCP connect p99 (the runner's distance), data received and sent
   (Mbit/s); and the generator's own CPU (average and peak), lowest memory available, peak load and network throughput,
   read from `/proc` every 5 seconds. If the generator averaged 90% CPU or more, or ran under 256 MB of memory, no
   higher stage starts, because it would measure the generator. On the server, the maintainer's monitor reads every

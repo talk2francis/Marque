@@ -16,7 +16,7 @@
 // data included), a navigation that throws (timeout, connection reset, anything), or a health or release change.
 // Only a Chromium that will not start (no request sent) is a measurement error that lets the stages run.
 import { mkdir, writeFile } from 'node:fs/promises'
-import { validateWindow, checkHealth, assertTrafficFits, TrafficDeadline, HEALTH_BUDGET_MS } from './capacity-guards.mjs'
+import { validateWindow, checkHealth, assertTrafficFits, hardStopAt, stagesUpTo, TrafficDeadline, HEALTH_BUDGET_MS } from './capacity-guards.mjs'
 
 const BASE = 'https://marque.trade'
 const out = process.env.CAPACITY_OUT ?? 'capacity-browser'
@@ -71,6 +71,12 @@ async function main() {
   await mkdir(out, { recursive: true })
   const result = { plan, release, notBefore, dryRun, loads: [], startedAt: new Date().toISOString() }
   const save = () => writeFile(`${out}/browser.json`, JSON.stringify(result, null, 2) + '\n')
+  // The requested ceiling is checked here too, before any request: a run asking for more than review approved sends
+  // nothing at all, browser loads included.
+  try { result.maxVisitors = stagesUpTo(process.env.MAX_VISITORS).at(-1) } catch (error) {
+    result.failure = error.message; result.safetyStop = false; result.endedAt = new Date().toISOString(); await save()
+    console.error(error.message); process.exitCode = 1; return
+  }
   if (dryRun) { result.note = 'No HTTP requests made.'; await save(); console.log(plan); return }
   const health = async () => {
     assertTrafficFits(notBefore, HEALTH_BUDGET_MS)
@@ -99,6 +105,19 @@ async function main() {
   }
   const stepEnds = Date.now() + STEP_MS
   let stopped = null // the first safety stop; every load after it refuses to start
+  // The step's own watchdog, independent of any load's progress: at the hard stop (traffic deadline or maintenance
+  // window) or the step cap, whichever is first, the browser is closed (ending every navigation and page read in
+  // flight) and, if closing stalls, the process exits, which ends Chromium through its control pipe. The workflow's
+  // `timeout -s KILL` is a second watchdog outside Node.
+  let watchdogFired = false
+  const watchdog = setTimeout(() => {
+    watchdogFired = true
+    result.watchdog = true
+    result.failure = 'Watchdog: hard stop or step cap reached with a load in flight; browser closed'
+    result.endedAt = new Date().toISOString()
+    const exit = setTimeout(() => process.exit(1), 3000); exit.unref()
+    browser.close().catch(() => undefined).finally(() => save().catch(() => undefined).finally(() => process.exit(1)))
+  }, Math.max(0, Math.min(hardStopAt(notBefore), stepEnds) - Date.now()))
   const stop = (reason) => {
     if (!stopped) { stopped = new SafetyStop(reason); browser.close().catch(() => undefined) }
     return stopped
@@ -169,9 +188,12 @@ async function main() {
     console.error(reason.message)
     if (result.safetyStop) process.exitCode = 1
   } finally {
-    result.endedAt = new Date().toISOString()
-    await browser.close().catch(() => undefined)
-    await save()
+    clearTimeout(watchdog)
+    if (!watchdogFired) {
+      result.endedAt = new Date().toISOString()
+      await browser.close().catch(() => undefined)
+      await save()
+    }
   }
 }
 
