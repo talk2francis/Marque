@@ -19,6 +19,14 @@ on:
         description: Validate setup without any production traffic
         default: true
         type: boolean
+      max_visitors:
+        # 21 Dec 2026. The relay rebuilds every dispatch with exactly the four inputs above, so a dispatch through it
+        # always gets this default. Above 500 needs two separate reviewed changes: APPROVED_MAX_VISITORS in
+        # scripts/load/capacity-guards.mjs (a pull request Francis merges) and the relay's own ceiling (a founder paste).
+        description: Highest stage (500 unless review raised the ceiling)
+        default: '500'
+        type: choice
+        options: ['500', '750', '1000']
 permissions:
   contents: read
 concurrency:
@@ -27,9 +35,18 @@ concurrency:
 jobs:
   capacity:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 30 minutes (25 before 21 Dec 2026): setup, the browser step and up to seven stages. A second bound only: no
+    # request is sent after not_before + 33 minutes or inside 02:45 to 05:30 Lagos, checked before every health
+    # check, page load and stage in scripts/load/capacity-guards.mjs (assertTrafficFits), and k6 is killed at that
+    # deadline.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - name: Check the requested ceiling before anything else (no request)
+        env:
+          MAX_VISITORS: ${{ inputs.max_visitors }}
+        run: |
+          node -e "import('./scripts/load/capacity-guards.mjs').then((g) => console.log('Stages: ' + g.stagesUpTo(process.env.MAX_VISITORS).join(', ')))"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -46,17 +63,41 @@ jobs:
         run: |
           k6 version
           k6 inspect scripts/load/read-mix.js
+      - name: Install Playwright for the browser page loads (outside the workspace, no lifecycle scripts)
+        run: |
+          mkdir -p "$RUNNER_TEMP/browser" && cp scripts/load/browser-pages.mjs scripts/load/capacity-guards.mjs scripts/load/seconds-left.mjs "$RUNNER_TEMP/browser/"
+          cd "$RUNNER_TEMP/browser" && npm init -y >/dev/null && npm pkg set type=module >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Browser page loads (a separate measurement, before the stages; a safety stop fails the job)
+        env:
+          EXPECTED_RELEASE: ${{ inputs.expected_release }}
+          NOT_BEFORE: ${{ inputs.not_before }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          MAX_VISITORS: ${{ inputs.max_visitors }}
+          CAPACITY_OUT: ${{ github.workspace }}/capacity-browser
+        # A watchdog outside Node: the step is killed at the hard stop (traffic deadline or maintenance window) or
+        # after 330 s, whichever is first; Chromium ends with it.
+        run: |
+          secs=$(node "$RUNNER_TEMP/browser/seconds-left.mjs" 330) || { echo 'No time left before the hard stop; no browser load sent'; exit 1; }
+          timeout -s KILL "$secs" node "$RUNNER_TEMP/browser/browser-pages.mjs"
       - name: Guarded stages
         env:
           EXPECTED_RELEASE: ${{ inputs.expected_release }}
           NOT_BEFORE: ${{ inputs.not_before }}
           DRY_RUN: ${{ inputs.dry_run }}
-        run: node scripts/load/external.mjs
+          MAX_VISITORS: ${{ inputs.max_visitors }}
+        # The same outside watchdog for the stages: killed with k6 at the hard stop at the latest.
+        run: |
+          secs=$(node scripts/load/seconds-left.mjs 1800) || { echo 'No time left before the hard stop; no stage sent'; exit 1; }
+          timeout -s KILL "$secs" node scripts/load/external.mjs
       - name: Retain every attempted stage, including failures
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: capacity-results
-          path: capacity-results/
+          path: |
+            capacity-results/
+            capacity-browser/
           if-no-files-found: warn
           retention-days: 30
