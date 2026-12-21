@@ -150,30 +150,35 @@ export function gradeHf2(gt: Hf2GroundTruth, raw: unknown): FieldDiff[] {
     HF2.LIQUIDATION_HEALTH.value as number, 'HF', 'Liquidation health',
   ))
 
-  // As in MCS-HF-1: the named market must be one of this account's, and its threshold is what makes the health right.
+  // The market the question asks for is the largest supplied market that counts on the liquidation line, and the
+  // threshold and liquidation price are always graded on that market. Unlike MCS-HF-1, naming another of the account's
+  // markets (a small or borrow-only one) is a failed field and never changes what the other two fields are checked
+  // against, so an answer cannot skip the threshold or price check by pointing at a market where they are trivial.
   const claimedSymbol = str(r['primaryCollateralSymbol'])
-  const market = gt.markets.find((m) => m.underlyingSymbol.toLowerCase() === (claimedSymbol ?? '').toLowerCase())
-  const expectedMarket = gt.markets.find((m) => m.underlyingSymbol === gt.primaryCollateral)
+  const expectedMarket = gt.primaryCollateral === null ? undefined : gt.markets.find((m) => m.underlyingSymbol === gt.primaryCollateral)
 
-  diffs.push(diffAssert(
-    'primaryCollateralSymbol',
-    claimedSymbol !== undefined && market !== undefined,
-    gt.primaryCollateral ?? '(none)',
-    claimedSymbol ?? '(not provided)',
-    claimedSymbol === undefined
-      ? 'No collateral market was named, so the liquidation threshold cannot be checked.'
-      : `${claimedSymbol} is not a market this account has entered.`,
-  ))
+  if (expectedMarket) {
+    const named = claimedSymbol === undefined ? undefined : gt.markets.find((m) => m.underlyingSymbol.toLowerCase() === claimedSymbol.toLowerCase())
+    diffs.push(diffAssert(
+      'primaryCollateralSymbol',
+      named !== undefined && named.underlyingSymbol === expectedMarket.underlyingSymbol,
+      expectedMarket.underlyingSymbol,
+      claimedSymbol ?? '(not provided)',
+      claimedSymbol === undefined
+        ? 'No collateral market was named.'
+        : named === undefined
+          ? `${claimedSymbol} is not a market this account has entered.`
+          : `${named.underlyingSymbol} is not this account's largest collateral market on the liquidation line; that is ${expectedMarket.underlyingSymbol}.`,
+    ))
 
-  const ltExpected = market?.liquidationThreshold ?? expectedMarket?.liquidationThreshold
-  if (ltExpected !== undefined) {
     diffs.push(diffAbsolute(
-      HF2.LIQUIDATION_THRESHOLD.id, ltExpected, num(r['primaryLiquidationThreshold']),
+      HF2.LIQUIDATION_THRESHOLD.id, expectedMarket.liquidationThreshold, num(r['primaryLiquidationThreshold']),
       HF2.LIQUIDATION_THRESHOLD.value as number, 'fraction', 'Liquidation threshold',
     ))
   }
 
-  const liqExpected = market ? market.liquidationPriceAtThresholdUsd : expectedMarket?.liquidationPriceAtThresholdUsd
+  // Null only when Marque cannot work the price out for that market (for example, the asset is also borrowed).
+  const liqExpected = expectedMarket?.liquidationPriceAtThresholdUsd
   if (liqExpected !== null && liqExpected !== undefined) {
     diffs.push(diffRelative(
       HF2.LIQUIDATION_PRICE_PCT.id, liqExpected, num(r['primaryLiquidationPriceAtThresholdUsd']),

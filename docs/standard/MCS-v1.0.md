@@ -227,9 +227,9 @@ conformance outcome and belongs in the public record.
 | Check | Bound | What is asserted |
 |---|---|---|
 | `liquidationHealthFactor` | ±0.005 HF | Reported liquidation health must match ours to three decimal places: the sum of each market's supplied USD times this account's liquidation threshold, divided by its debt including VAI. |
-| `liquidationThreshold` | ±0.001 fraction | The named market's liquidation threshold for this account must match the Comptroller. |
+| `liquidationThreshold` | ±0.001 fraction | The answer must name the account's largest collateral market on the liquidation line (the largest supplied market with a threshold above zero), and that market's liquidation threshold for this account must match the Comptroller. The threshold is always checked on that market, whichever market the answer names. |
 | `repayToTargetLiquidationHealth` | ±0.005 HF | The repay amount must, when applied, bring liquidation health to the target within this tolerance, with VAI counted as debt. |
-| `liquidationPriceAtThreshold` | ±1 % | The named market's liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance. |
+| `liquidationPriceAtThreshold` | ±1 % | The largest collateral market's liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance, whichever market the answer names. |
 
 **Why these bounds**
 

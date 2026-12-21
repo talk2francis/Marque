@@ -357,7 +357,7 @@
         },
         {
           "id": "liquidationThreshold",
-          "description": "The named market's liquidation threshold for this account must match the Comptroller.",
+          "description": "The answer must name the account's largest collateral market on the liquidation line (the largest supplied market with a threshold above zero), and that market's liquidation threshold for this account must match the Comptroller. The threshold is always checked on that market, whichever market the answer names.",
           "bound": 0.001,
           "unit": "fraction",
           "rationale": "Read from getEffectiveLtvFactor(account, vToken, 1), which returns an e-mode pool's value when the account is in one. Using the collateral factor instead is the error this test exists to catch."
@@ -371,7 +371,7 @@
         },
         {
           "id": "liquidationPriceAtThreshold",
-          "description": "The named market's liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance.",
+          "description": "The largest collateral market's liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance, whichever market the answer names.",
           "bound": 1,
           "unit": "%",
           "rationale": "A closed-form function of collateral, debt including VAI and liquidation thresholds. One percent admits oracle rounding, not method error."

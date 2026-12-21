@@ -28,6 +28,18 @@ describe('current comparisons use the original category math', () => {
     const rows = compareRecheck(hf, [check('hf', 'differs')], { kind: 'health_factor', healthFactor: 2, weightedCollateralUsd: 200, totalBorrowedUsd: 100, liquidation: {} }, '1000000', '1000010')
     expect(rows[0]!.stillHolds).toBeNull(); expect(rows[0]!.atAnswer.agreed).toBe(false)
   })
+  it('rechecks an answer on the line its original check used, every field on that one line', () => {
+    // Line 2.0 matches the answer now; the borrow limit is 1.5. An original check on the borrow limit stays there.
+    const fresh = { kind: 'health_factor' as const, healthFactor: 1.5, weightedCollateralUsd: 150, totalBorrowedUsd: 100, liquidation: { BNB: 110 }, line: { weightedUsd: 200, debtUsd: 100, health: 2, prices: { BNB: 100 } } }
+    const kept = compareRecheck(hf, [{ ...check('hf'), detail: 'Venus Comptroller, tolerance 0.005' }, check('repay'), check('liq')], fresh, '1000000', '1000010')
+    expect(kept.map(r => r.stillHolds)).toEqual([false, false, false])
+    expect(kept[0]!.label).toBe('Health factor on the borrow limit')
+    expect(kept.every(r => /borrow limit/.test(r.detail))).toBe(true)
+    // No original hf check: the shared rule picks the nearer line, the liquidation line here, for all three fields.
+    const picked = compareRecheck(hf, [check('repay'), check('liq')], fresh, '1000000', '1000010')
+    expect(picked.map(r => r.stillHolds)).toEqual([true, true, true])
+    expect(picked.every(r => /liquidation line/.test(r.detail))).toBe(true)
+  })
   it('uses the same NFT and reports tick, range and price distance without substituting a missing position', () => {
     const lens: Lens = { kind: 'rebalancing', owner: hf.kind === 'health_factor' ? hf.account : null, positions: [{ id: '7', pair: 'BNB/USDT', feeTier: 2500, tickSpacing: 50, current: 100, range: [50, 150], inRange: true, proposed: null, amount0: null, amount1: null, slippageBps: null, note: null, closed: false }], meta, error: null }
     const rows = compareRecheck(lens, [check('tick'), check('inrange-7')], { kind: 'rebalancing', positions: [{ id: '7', current: 2600, lower: 50, upper: 150, inRange: false }] }, '1000000', '1000010')

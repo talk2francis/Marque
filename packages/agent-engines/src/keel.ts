@@ -107,25 +107,44 @@ export const keelEngine: Engine = {
       // Venus liquidates on liquidation thresholds (account-specific, e-mode aware), with VAI as debt. Those figures are
       // given only when the reader's sum matched the comptroller's own getAccountLiquidity at this block.
       const liq = d.liquidation && d.liquidation.agrees ? d.liquidation : null
-      // VAI alone is debt too: an account with no borrowed market but VAI minted has a liquidation health.
+      // VAI alone is debt too: an account with no borrowed market but VAI minted has a liquidation health. "No debt" is
+      // said only when it is known: the Comptroller confirmed the liquidation line with nothing owed, or every entered
+      // market was read with nothing borrowed and the VAI debt was read as zero (or no market is entered at all, when
+      // Venus cannot hold VAI against the account). VAI that exists or cannot be read, with the line unconfirmed, is
+      // reported as unconfirmed, never as no debt.
       if (d.healthFactor === null && (liq === null || liq.health === null)) {
+        const noDebt = (liq !== null && liq.health === null)
+          || (d.unreadMarkets === 0 && (d.vaiDebtUsd === 0 || (!d.hasPosition && d.markets.length === 0)))
+        if (noDebt) {
+          return {
+            healthFactor: null,
+            liquidationHealthFactor: null,
+            note: 'this account carries no debt, so it has no health factor',
+            blockNumber: r.blockNumber.toString(),
+          }
+        }
+        const why = d.unreadMarkets > 0 ? `${d.unreadMarkets} entered market(s) could not be read`
+          : d.vaiDebtUsd === null ? 'its VAI debt could not be read'
+            : `it owes ${d.vaiDebtUsd.toFixed(2)} USD of VAI and Venus's liquidation line could not be confirmed against the Comptroller's getAccountLiquidity`
         return {
           healthFactor: null,
-          note: 'this account carries no debt, so it has no health factor',
+          liquidationHealthFactor: null,
+          liquidationConfirmed: false,
+          note: `this account's debt could not be confirmed at this block (${why}), so no health factor is stated`,
           blockNumber: r.blockNumber.toString(),
         }
       }
 
       // The market that actually decides the liquidation price: the largest
       // supplied position that counts as collateral at all.
-      const primary = [...d.markets]
-        .filter((m) => m.suppliedUsd > 0 && m.collateralFactor > 0)
+      // When the liquidation line is confirmed, the market MCS-HF-2 asks for: the largest supplied market whose
+      // liquidation threshold is above zero. Otherwise the largest with a collateral factor above zero, as before. The
+      // two differ only when the largest supply has a threshold but no collateral factor. A collateral factor above zero
+      // implies a threshold above zero.
+      const largest = (counts: (m: (typeof d.markets)[number]) => boolean) => [...d.markets]
+        .filter((m) => m.suppliedUsd > 0 && counts(m))
         .sort((a, b) => b.suppliedUsd - a.suppliedUsd)[0]
-      // When no supplied market has a collateral factor, the largest one that counts on the liquidation line is named
-      // instead (only then: otherwise the MCS-HF-1 fields are exactly as before). Both tests grade the named market.
-      const named = primary ?? (liq ? [...d.markets]
-        .filter((m) => m.suppliedUsd > 0 && (m.liquidationThreshold ?? 0) > 0)
-        .sort((a, b) => b.suppliedUsd - a.suppliedUsd)[0] : undefined)
+      const named = liq ? largest((m) => (m.liquidationThreshold ?? 0) > 0) : largest((m) => m.collateralFactor > 0)
 
       return {
         // The MCS-HF-1 fields keep their published meaning (the collateral-factor ratio); see healthFactorBasis. The MCS-HF-2
@@ -138,6 +157,10 @@ export const keelEngine: Engine = {
           d.weightedCollateralUsd.value, d.totalBorrowedUsd.value, goal,
         ),
         healthFactorBasis: 'liquidationHealthFactor, primaryLiquidationThreshold, primaryLiquidationPriceAtThresholdUsd and repayUsdToReachTargetLiquidationHealth are on Venus\'s liquidation thresholds with VAI as debt (MCS-HF-2), given only when the sum matched the Comptroller. healthFactor, primaryCollateralFactor, primaryLiquidationPriceUsd and repayUsdToReachTarget use collateral factors (the borrow limit), as MCS-HF-1 graded.',
+        // False when the reader's sum did not match getAccountLiquidity (or a threshold or the VAI debt could not be read):
+        // the MCS-HF-2 fields are then null, and healthFactor is the borrow limit only, never liquidation health.
+        liquidationConfirmed: liq !== null,
+        ...(liq === null ? { liquidationNote: 'Venus\'s liquidation line could not be confirmed against the Comptroller at this block, so no liquidation health is stated; healthFactor is the borrow-limit ratio only.' } : {}),
         liquidationHealthFactor: liq && liq.health !== null ? Number(liq.health.toFixed(3)) : null,
         primaryLiquidationThreshold: liq ? named?.liquidationThreshold ?? null : null,
         primaryLiquidationPriceAtThresholdUsd: liq ? named?.liquidationPriceAtThresholdUsd ?? null : null,

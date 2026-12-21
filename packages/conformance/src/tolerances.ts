@@ -257,7 +257,7 @@ export const HF2 = tol({
   },
   LIQUIDATION_THRESHOLD: {
     id: 'liquidationThreshold',
-    description: 'The named market\'s liquidation threshold for this account must match the Comptroller.',
+    description: 'The answer must name the account\'s largest collateral market on the liquidation line (the largest supplied market with a threshold above zero), and that market\'s liquidation threshold for this account must match the Comptroller. The threshold is always checked on that market, whichever market the answer names.',
     value: 0.001,
     unit: 'fraction',
     rationale:
@@ -275,7 +275,7 @@ export const HF2 = tol({
   LIQUIDATION_PRICE_PCT: {
     id: 'liquidationPriceAtThreshold',
     description:
-      'The named market\'s liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance.',
+      'The largest collateral market\'s liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance, whichever market the answer names.',
     value: 1,
     unit: '%',
     rationale:

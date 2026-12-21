@@ -25,27 +25,43 @@ const f = (v: number | null | undefined, dp = 3) => (v === null || v === undefin
 const ADDR = /0x[0-9a-fA-F]{40}/
 
 /**
- * Health-factor checks on the line the answer states (MCS-HF-2, 21 Dec 2026). An answer that names Venus's liquidation
- * line (MCS-HF-2 fields) is compared with it, and only when Marque's sum agreed with the Comptroller's
- * getAccountLiquidity at that block; otherwise the check is unavailable. A plain health factor whose basis the answer
- * does not name is a match on either line Venus defines: the liquidation line (when confirmed) or the borrow-limit ratio
- * on collateral factors, which MCS-HF-1 graded. It differs only when it matches neither, and the detail names the line.
+ * Health-factor checks on one line per answer (MCS-HF-2, 21 Dec 2026). Every field of an answer (health, repay and
+ * liquidation price) is compared on the same line, chosen once by `pickHfBasis`:
+ * - an answer that names Venus's liquidation line (MCS-HF-2 fields) is compared with it, and only when Marque's sum agreed
+ *   with the Comptroller's getAccountLiquidity at that block; otherwise every check is unavailable;
+ * - a plain health factor whose basis the answer does not name is compared on whichever of Venus's two lines its health
+ *   factor is nearer to (the liquidation line on a tie), the liquidation line only when confirmed.
+ * A match on the borrow limit is labelled as such and is never shown as liquidation health. These checks feed the daily
+ * check call and the Job Room, not Warrants: a Warrant needs a stored MCS-HF-2 pass (tests/mcs-hf-2.ts).
  */
-export interface HfLine { basis: 'liquidation' | 'borrow-limit'; name: string; weighted: number; debt: number; health: number | null; liqPrice: (symbol: string) => number | null }
+export interface HfLine { basis: 'liquidation' | 'borrow-limit'; name: string; label: string; weighted: number; debt: number; health: number | null; liqPrice: (symbol: string) => number | null }
 
-export function hfLines(d: VenusAccount, stated: 'liquidation' | 'unstated'): { lines: HfLine[]; unconfirmed: boolean } {
+/**
+ * The one line an answer is compared on. `liquidation` is undefined when Venus's liquidation line is not confirmed at the
+ * block. Null when nothing can be compared (an answer on the liquidation line while that line is unconfirmed).
+ * Shared with the live recheck (apps/web/lib/recheck-compare.ts) so both choose the same way.
+ */
+export function pickHfBasis(stated: 'liquidation' | 'unstated', statedHf: number | null, liquidation: { health: number | null } | undefined, limitHealth: number | null): 'liquidation' | 'borrow-limit' | null {
+  if (stated === 'liquidation') return liquidation ? 'liquidation' : null
+  if (!liquidation) return 'borrow-limit'
+  if (statedHf === null || liquidation.health === null && limitHealth === null) return 'liquidation'
+  if (liquidation.health === null) return 'borrow-limit'
+  if (limitHealth === null) return 'liquidation'
+  return Math.abs(limitHealth - statedHf) < Math.abs(liquidation.health - statedHf) ? 'borrow-limit' : 'liquidation'
+}
+
+export function hfLines(d: VenusAccount): { liquidation: HfLine | undefined; limit: HfLine } {
   const l = d.liquidation && d.liquidation.agrees ? d.liquidation : null
-  const sym = (s: string) => d.markets.find((x) => x.underlyingSymbol === s)
-  const liq: HfLine | null = l ? {
-    basis: 'liquidation', name: 'liquidation line (thresholds, VAI as debt)', weighted: l.weightedUsd, debt: l.debtUsd,
+  const sym = (s: string) => d.markets.find((x) => x.underlyingSymbol.toUpperCase() === s.toUpperCase())
+  const liquidation: HfLine | undefined = l ? {
+    basis: 'liquidation', name: 'liquidation line (thresholds, VAI as debt)', label: 'Liquidation health', weighted: l.weightedUsd, debt: l.debtUsd,
     health: l.health, liqPrice: (s) => sym(s)?.liquidationPriceAtThresholdUsd ?? null,
-  } : null
+  } : undefined
   const limit: HfLine = {
-    basis: 'borrow-limit', name: 'borrow limit (collateral factors)', weighted: d.weightedCollateralUsd.value, debt: d.totalBorrowedUsd.value,
+    basis: 'borrow-limit', name: 'borrow limit (collateral factors)', label: 'Health factor on the borrow limit', weighted: d.weightedCollateralUsd.value, debt: d.totalBorrowedUsd.value,
     health: d.healthFactor === null ? null : d.healthFactor.value, liqPrice: (s) => sym(s)?.liquidationPriceUsd ?? null,
   }
-  const lines = stated === 'liquidation' ? (liq ? [liq] : []) : liq ? [liq, limit] : [limit]
-  return { lines, unconfirmed: liq === null }
+  return { liquidation, limit }
 }
 
 export async function hfChecks(l: HfAnswer, task: string | null, block: bigint | null): Promise<LensCheck[]> {
@@ -57,52 +73,46 @@ export async function hfChecks(l: HfAnswer, task: string | null, block: bigint |
   return hfChecksOn(l, read.data)
 }
 
-/** Pure: the checks of one answer against one Venus reading. */
+/** Pure: the checks of one answer against one Venus reading, every field on the one line `pickHfBasis` chose. */
 export function hfChecksOn(l: HfAnswer, d: VenusAccount): LensCheck[] {
   if (l.healthFactor === null) return []
   const stated = l.healthBasis ?? 'unstated'
-  const { lines, unconfirmed } = hfLines(d, stated)
-  const out: LensCheck[] = []
-  const label = stated === 'liquidation' ? 'Liquidation health' : 'Health factor'
-  if (!lines.length) {
-    out.push({ key: 'hf', label, state: 'unavailable', agent: f(l.healthFactor), marque: null, how: 'chain', detail: 'Venus\'s liquidation line could not be confirmed against the Comptroller\'s getAccountLiquidity at that block.' })
-    return out
+  const { liquidation, limit } = hfLines(d)
+  const basis = pickHfBasis(stated, l.healthFactor, liquidation, limit.health)
+  if (basis === null) {
+    return [{ key: 'hf', label: 'Liquidation health', state: 'unavailable', agent: f(l.healthFactor), marque: null, how: 'chain', detail: 'Venus\'s liquidation line could not be confirmed against the Comptroller\'s getAccountLiquidity at that block, so no field of this answer is compared.' }]
   }
-  const stated_hf = l.healthFactor
+  const line = basis === 'liquidation' ? liquidation! : limit
+  const note = stated === 'unstated'
+    ? (liquidation ? '; the answer did not name its basis and is compared on the line its health factor is nearer to' : '; the liquidation line could not be confirmed at that block, so the answer is compared on the borrow limit')
+    : ''
+  const out: LensCheck[] = []
   const hfTol = HF2.LIQUIDATION_HEALTH.value!
-  const valued = lines.filter((x) => x.health !== null)
-  const hit = valued.find((x) => Math.abs(x.health! - stated_hf) <= hfTol)
-  const shown = hit ?? valued[0]
-  const note = unconfirmed && stated === 'unstated' ? '; the liquidation line could not be confirmed at that block' : ''
-  const both = valued.map((x) => x.name + ' ' + (f(x.health) ?? '')).join(', ')
+  const statedHf = l.healthFactor
   out.push({
-    key: 'hf', label, state: !shown ? 'unavailable' : hit ? 'match' : 'differs', agent: f(stated_hf), marque: shown ? f(shown.health) : null, how: 'chain',
-    detail: hit ? 'Venus Comptroller, ' + hit.name + ', tolerance ' + hfTol + note
-      : 'Venus Comptroller, tolerance ' + hfTol + ': ' + (both || 'no debt') + note,
+    key: 'hf', label: line.label, state: line.health === null ? 'unavailable' : Math.abs(line.health - statedHf) <= hfTol ? 'match' : 'differs',
+    agent: f(statedHf), marque: line.health === null ? null : f(line.health), how: 'chain',
+    detail: line.health === null ? 'Venus Comptroller, ' + line.name + ': the account carries no debt on this line' + note : 'Venus Comptroller, ' + line.name + ', tolerance ' + hfTol + note,
   })
   const target = l.target
   if (target && l.repayUsd !== null) {
     const repay = l.repayUsd
-    const after = lines.map((x) => ({ x, after: healthFactorOf(x.weighted, Math.max(x.debt - repay, 0)) }))
+    const after = healthFactorOf(line.weighted, Math.max(line.debt - repay, 0))
     // Repay nothing is the right answer when the account already sits at or above the target.
-    const already = repay === 0 ? lines.find((x) => x.health !== null && x.health >= target) : undefined
-    const reached = after.find((a) => a.after !== null && Math.abs(a.after - target) <= HF2.REPAY_AMOUNT.value!)
-    const first = after.find((a) => a.after !== null)
-    const used = already ? null : reached ?? first
+    const already = repay === 0 && line.health !== null && line.health >= target
+    const reached = after !== null && Math.abs(after - target) <= HF2.REPAY_AMOUNT.value!
     out.push({
-      key: 'repay', label: 'Repay to reach ' + target, state: already || reached ? 'match' : first ? 'differs' : 'unavailable',
-      agent: '$' + f(repay, 2), marque: already ? 'nothing, ' + f(already.health) + ' is above it' : used ? f(used.after) + ' after it' : null, how: 'chain',
-      detail: 'The agent’s repay applied to the account Marque read, on the ' + (already ?? used?.x ?? lines[0]!).name + ', compared with the target',
+      key: 'repay', label: 'Repay to reach ' + target, state: already || reached ? 'match' : after !== null ? 'differs' : 'unavailable',
+      agent: '$' + f(repay, 2), marque: already ? 'nothing, ' + f(line.health) + ' is above it' : after !== null ? f(after) + ' after it' : null, how: 'chain',
+      detail: 'The agent\u2019s repay applied to the account Marque read, on the ' + line.name + ', compared with the target',
     })
   }
   const symbol = l.collateralSymbol
   const statedPrice = l.liquidationPriceUsd
   if (statedPrice !== null && symbol) {
-    const prices = lines.map((x) => ({ x, p: x.liqPrice(symbol) })).filter((a): a is { x: HfLine; p: number } => !!a.p)
+    const p = line.liqPrice(symbol)
     const pct = HF2.LIQUIDATION_PRICE_PCT.value!
-    const hitP = prices.find((a) => Math.abs(a.p - statedPrice) / a.p * 100 <= pct)
-    const showP = hitP ?? prices[0]
-    if (showP) out.push({ key: 'liq', label: symbol + ' liquidation price', state: hitP ? 'match' : 'differs', agent: '$' + f(statedPrice, 2), marque: '$' + f(showP.p, 2), how: 'chain', detail: showP.x.name + ', tolerance ' + pct + '%' })
+    if (p) out.push({ key: 'liq', label: symbol + ' liquidation price', state: Math.abs(p - statedPrice) / p * 100 <= pct ? 'match' : 'differs', agent: '$' + f(statedPrice, 2), marque: '$' + f(p, 2), how: 'chain', detail: line.name + ', tolerance ' + pct + '%' })
   }
   return out
 }

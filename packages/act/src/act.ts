@@ -106,7 +106,7 @@ export type Plan =
     stale: { reason: string; agentSays: string; nowNeeds: string } | null
     capped: string | null
   }
-  | { ok: false; code: 'not_actionable' | 'not_allowed' | 'no_position' | 'already_met' | 'no_balance' | 'sim_failed' | 'worse' | 'not_owner' | 'read_failed'; reason: string }
+  | { ok: false; code: 'not_actionable' | 'not_allowed' | 'no_position' | 'already_met' | 'no_balance' | 'sim_failed' | 'worse' | 'not_owner' | 'read_failed' | 'basis_unconfirmed'; reason: string }
 
 const fmt = (n: number, dp = 2) => (n !== 0 && Math.abs(n) < 10 ** -dp ? n.toLocaleString('en-US', { maximumSignificantDigits: 4 }) : n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }))
 const STALE_BLOCKS = 4000n // about 30 minutes of BSC blocks
@@ -142,13 +142,19 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
 
   let m: AllowedMarket | undefined
   if (intent.action === 'repay') {
+    // An answer whose target is liquidation health is never planned on the borrow limit instead: the two lines give
+    // different amounts, and a plan that reached the borrow-limit target could leave liquidation health short of it.
+    if (intent.agentBasis === 'liquidation' && view.basis !== 'liquidation') {
+      return { ok: false, code: 'basis_unconfirmed', reason: 'The agent\'s repay is aimed at liquidation health, and Venus\'s liquidation line could not be confirmed against the Comptroller at the current block. Nothing was built; try again in a minute.' }
+    }
     if (!a.hasPosition || debt <= 0) return { ok: false, code: 'no_position', reason: 'This wallet has no Venus borrow to repay.' }
     const borrowedHere = a.markets.filter((x) => x.borrowedUsd > 0).sort((x, y) => y.borrowedUsd - x.borrowedUsd)
+    if (!borrowedHere.length) return { ok: false, code: 'not_allowed', reason: 'The only debt here is VAI, which Marque does not build a repayment for. Nothing was built.' }
     const wanted = intent.market ? borrowedHere.find((x) => x.underlyingSymbol.toUpperCase() === intent.market!.toUpperCase()) : undefined
     const pick = wanted ?? borrowedHere[0]
     m = pick ? markets.find((x) => x.vToken.toLowerCase() === pick.vToken.toLowerCase()) : undefined
     if (!m) return { ok: false, code: 'not_allowed', reason: `The borrowed market ${pick?.symbol ?? ''} is not one Marque can build for (Venus Core Pool ERC-20 markets only; vBNB is excluded).` }
-    if (hf !== null && hf >= intent.targetHf) return { ok: false, code: 'already_met', reason: `The health factor is already ${hf.toFixed(3)}, at or above the ${intent.targetHf} target. Nothing to repay.` }
+    if (hf !== null && hf >= intent.targetHf) return { ok: false, code: 'already_met', reason: `${view.basis === 'liquidation' ? 'Liquidation health' : 'The health factor on the borrow limit (the liquidation line could not be confirmed)'} is already ${hf.toFixed(3)}, at or above the ${intent.targetHf} target. Nothing to repay.` }
   } else {
     m = markets.find((x) => x.symbol.toUpperCase() === intent.asset.toUpperCase())
     if (!m) return { ok: false, code: 'not_allowed', reason: `${intent.asset} is not a Venus Core Pool market Marque can build for.` }

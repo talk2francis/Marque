@@ -13,5 +13,5 @@ export { hfGroundTruth, hfPrompt, gradeHf, type HfPolicy, type HfGroundTruth } f
 export { hf2GroundTruth, hf2GroundTruthFrom, hf2Unavailable, hf2Prompt, gradeHf2, type Hf2Policy, type Hf2GroundTruth } from './tests/mcs-hf-2.js'
 export { gridGroundTruth, gridPrompt, gradeGrid, type GridPolicy, type GridGroundTruth } from './tests/mcs-grid-1.js'
 export { yieldGroundTruth, yieldPrompt, gradeYield, type YieldPolicy, type YieldGroundTruth } from './tests/mcs-yield-1.js'
-export { checksFor, hfChecks, hfChecksOn, hfLines, rebChecks, gridChecks, yieldChecks, type CheckState, type LensCheck, type CheckableAnswer } from './lens-checks.js'
+export { checksFor, hfChecks, hfChecksOn, hfLines, pickHfBasis, rebChecks, gridChecks, yieldChecks, type CheckState, type LensCheck, type CheckableAnswer } from './lens-checks.js'
 export { checkVerdict, isReadOnlyTool, observeCheckCase, CHECK_TEST, type CheckVerdict } from './check.js'

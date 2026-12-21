@@ -8,7 +8,7 @@ import { stableHash } from './hash.js'
 import { caseCommitment } from './warrant-contract.js'
 import { MCS_CODE_ANCHOR } from './code-anchor.js'
 import { correctAnswer, wrongAnswer } from './stubs.js'
-import { hfChecksOn } from './lens-checks.js'
+import { hfChecksOn, pickHfBasis } from './lens-checks.js'
 import { ALL_TOLERANCES, HF, HF2, MCS_TOLERANCE_REVISION, MCS_VERSION } from './tolerances.js'
 import { CASES } from './cases.js'
 import type { ConformanceOutcome, TestCase } from './types.js'
@@ -119,6 +119,18 @@ describe('MCS-HF-2 grading', () => {
     expect(failed(e, { ...base, primaryLiquidationThreshold: 0.8 })).toEqual(['liquidationThreshold'])
     expect(failed(e, { ...base, liquidationHealthFactor: 1.7 })).toEqual(['liquidationHealthFactor'])
   })
+  it('grades the threshold and price on the largest collateral market, whichever market the answer names', () => {
+    const base = correctAnswer('MCS-HF-2', gt) as Record<string, unknown>
+    // USDT is one of the account's markets but carries no supply: naming it fails the field and changes nothing else.
+    const usdt = { ...base, primaryCollateralSymbol: 'USDT', primaryLiquidationThreshold: 0.85, primaryLiquidationPriceAtThresholdUsd: 1 }
+    expect(failed(gt, usdt)).toEqual(['primaryCollateralSymbol', 'liquidationPriceAtThreshold'])
+    expect(gradeHf2(gt, usdt).find((d) => d.field === 'primaryCollateralSymbol')!.detail).toMatch(/not this account's largest collateral market.*BNB/)
+    // The price check is never skipped by naming a market where Marque has no price to compare.
+    const noPrice = { ...base, primaryCollateralSymbol: 'USDT', primaryLiquidationPriceAtThresholdUsd: undefined }
+    expect(gradeHf2(gt, noPrice).map((d) => d.field)).toContain('liquidationPriceAtThreshold')
+    expect(failed(gt, { ...base, primaryCollateralSymbol: 'CAKE' })).toEqual(['primaryCollateralSymbol'])
+    expect(failed(gt, { ...base, primaryCollateralSymbol: 'bnb' })).toEqual([])
+  })
   it('the prompt names the liquidation line, VAI and the target', () => {
     const tc: TestCase = { id: 'synthetic', testId: 'MCS-HF-2', category: 'health_factor', chainId: 56, blockNumber: 100n, subject: { address: gt.address }, policy: { targetHealthFactor: 2.5, statement: 'synthetic' }, prompt: '' }
     const p = hf2Prompt(tc as TestCase<{ targetHealthFactor: number; statement: string }>, gt)
@@ -155,13 +167,35 @@ describe('answer checks on the stated line (lens-checks)', () => {
     const c = hfChecksOn({ ...base, healthBasis: 'liquidation', healthFactor: 1.7, repayUsd: 320, liquidationPriceUsd: 294.12 }, account({ agrees: false }))
     expect(c).toEqual([expect.objectContaining({ key: 'hf', state: 'unavailable' })])
   })
-  it('a plain health factor matches either line Venus defines and differs only when it matches neither', () => {
+  it('a plain health factor is compared on the line it is nearer to, and every field on that same line', () => {
     const onLimit = hfChecksOn({ ...base, healthFactor: 1.778, repayUsd: 260, liquidationPriceUsd: 281.25 }, a)
     expect(onLimit.map((x) => [x.key, x.state])).toEqual([['hf', 'match'], ['repay', 'match'], ['liq', 'match']])
-    expect(onLimit[0]!.detail).toMatch(/borrow limit/)
+    expect(onLimit.every((x) => /borrow limit/.test(x.detail ?? ''))).toBe(true)
+    // A borrow-limit match is labelled as such, never as liquidation health.
+    expect(onLimit[0]!.label).toBe('Health factor on the borrow limit')
     const onLine = hfChecksOn({ ...base, healthFactor: 1.7, repayUsd: 320, liquidationPriceUsd: 294.12 }, a)
     expect(onLine.map((x) => x.state)).toEqual(['match', 'match', 'match'])
-    expect(onLine[0]!.detail).toMatch(/liquidation line/)
+    expect(onLine.every((x) => /liquidation line/.test(x.detail ?? ''))).toBe(true)
+    expect(onLine[0]!.label).toBe('Liquidation health')
     expect(hfChecksOn({ ...base, healthFactor: 1.5, repayUsd: null, liquidationPriceUsd: null }, a)[0]!.state).toBe('differs')
+  })
+  it('never mixes lines inside one answer: a borrow-limit health with a liquidation-line repay and price differs', () => {
+    const mixed = hfChecksOn({ ...base, healthFactor: 1.778, repayUsd: 320, liquidationPriceUsd: 294.12 }, a)
+    expect(mixed.map((x) => [x.key, x.state])).toEqual([['hf', 'match'], ['repay', 'differs'], ['liq', 'differs']])
+    const mixed2 = hfChecksOn({ ...base, healthFactor: 1.7, repayUsd: 260, liquidationPriceUsd: 281.25 }, a)
+    expect(mixed2.map((x) => [x.key, x.state])).toEqual([['hf', 'match'], ['repay', 'differs'], ['liq', 'differs']])
+  })
+  it('a plain health factor is compared on the borrow limit, named as such, when the liquidation line is unconfirmed', () => {
+    const c = hfChecksOn({ ...base, healthFactor: 1.778, repayUsd: 260, liquidationPriceUsd: 281.25 }, account({ agrees: false }))
+    expect(c.map((x) => x.state)).toEqual(['match', 'match', 'match'])
+    expect(c[0]!.label).toBe('Health factor on the borrow limit')
+    expect(c[0]!.detail).toMatch(/could not be confirmed.*borrow limit/)
+  })
+  it('chooses the basis the same way as the live recheck', () => {
+    expect(pickHfBasis('liquidation', 1.7, undefined, 1.778)).toBeNull()
+    expect(pickHfBasis('liquidation', 1.7, { health: 1.7 }, 1.778)).toBe('liquidation')
+    expect(pickHfBasis('unstated', 1.77, { health: 1.7 }, 1.778)).toBe('borrow-limit')
+    expect(pickHfBasis('unstated', 1.73, { health: 1.7 }, 1.778)).toBe('liquidation')
+    expect(pickHfBasis('unstated', 1.7, undefined, 1.778)).toBe('borrow-limit')
   })
 })

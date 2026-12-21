@@ -1,5 +1,5 @@
 import type { Lens } from '@marque/commerce'
-import { HF2, YIELD, REB, type LensCheck } from '@marque/conformance'
+import { HF2, YIELD, REB, pickHfBasis, type LensCheck } from '@marque/conformance'
 import { distanceToBounds, exactRepayToReachTargetHf, healthFactorOf } from '@marque/positions'
 import type { RecheckField } from './recheck-schema'
 
@@ -44,18 +44,21 @@ export function compareRecheck(lens: Lens, checks: LensCheck[], fresh: FreshRead
     return Math.min(Math.abs(d.pctToLower), Math.abs(d.pctToUpper))
   }
   if (lens.kind === 'health_factor' && fresh.kind === lens.kind) {
-    // The line the answer is compared on: Venus's liquidation line when the answer named it (unavailable when it is not
-    // confirmed now), otherwise the nearer of the two lines Venus defines to the answer's own health factor.
-    const limit = { name: 'borrow limit (collateral factors)', weighted: fresh.weightedCollateralUsd, debt: fresh.totalBorrowedUsd, health: fresh.healthFactor, prices: fresh.liquidation }
-    const liq = fresh.line ? { name: 'liquidation line (thresholds, VAI as debt)', weighted: fresh.line.weightedUsd, debt: fresh.line.debtUsd, health: fresh.line.health, prices: fresh.line.prices } : null
+    // One line for every field of the answer. The line the original check used (its detail names the liquidation line,
+    // or it is on the borrow limit), so a recheck never moves an answer from one line to the other; otherwise the rule the original checks use
+    // (pickHfBasis, lens-checks.ts): the liquidation line when the answer named it (nothing compared when it is not
+    // confirmed now), else the nearer of the two lines Venus defines to the answer's own health factor.
+    const limit = { name: 'borrow limit (collateral factors)', label: 'Health factor on the borrow limit', weighted: fresh.weightedCollateralUsd, debt: fresh.totalBorrowedUsd, health: fresh.healthFactor, prices: fresh.liquidation }
+    const liq = fresh.line ? { name: 'liquidation line (thresholds, VAI as debt)', label: 'Liquidation health', weighted: fresh.line.weightedUsd, debt: fresh.line.debtUsd, health: fresh.line.health, prices: fresh.line.prices } : null
     const stated = lens.healthFactor
-    const line = (lens.healthBasis ?? 'unstated') === 'liquidation' ? liq
-      : !liq || stated === null ? liq ?? limit
-        : liq.health === null ? limit : limit.health === null ? liq
-          : Math.abs(limit.health - stated) < Math.abs(liq.health - stated) ? limit : liq
+    // Every check written before 21 Dec 2026 compared on the borrow limit and does not name a line.
+    const original = checks.find(c => c.key === 'hf')
+    const kept = !original ? null : /liquidation line/.test(original.detail ?? '') ? 'liquidation' as const : 'borrow-limit' as const
+    const basis = lens.healthBasis === 'liquidation' ? 'liquidation' : kept ?? pickHfBasis('unstated', stated, liq ?? undefined, limit.health)
+    const line = basis === 'liquidation' ? liq : limit
     const on = line ? ` Compared on the ${line.name}.` : ' Venus\'s liquidation line could not be confirmed now, so nothing is compared.'
     const tol = HF2.LIQUIDATION_HEALTH.value!
-    if (stated !== null) put('hf', lens.healthBasis === 'liquidation' ? 'Liquidation health' : 'Health factor', null, stated, line?.health ?? null, line ? near(stated, line.health, tol) : null, 'Same Venus reader and health-factor tolerance (' + tol + ').' + on)
+    if (stated !== null) put('hf', basis === 'liquidation' ? 'Liquidation health' : limit.label, null, stated, line?.health ?? null, line ? near(stated, line.health, tol) : null, 'Same Venus reader and health-factor tolerance (' + tol + ').' + on)
     if (lens.target !== null && lens.target > 0 && lens.repayUsd !== null) {
       const target = lens.target, given = lens.repayUsd
       const repay = line ? exactRepayToReachTargetHf(line.weighted, line.debt, target) : null

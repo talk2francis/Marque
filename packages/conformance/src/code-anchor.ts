@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0x34ed9d81848f21738655f2486046bb46cb1496785a5ed13f85c087b1b8552350",
+  "sha256": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -47,11 +47,11 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/index.ts",
-      "sha256": "0x7558d3ea874c78b974f841735639ffb57c75917e097b1d1f09295494b511fe0a"
+      "sha256": "0xbda6a1ffdb29b81aa7a9577d4965b1cc44cf8197370f96d0782d4736565ce882"
     },
     {
       "path": "packages/conformance/src/lens-checks.ts",
-      "sha256": "0x1cdb6668f7b67a6d9cfbe63c780437b12500ea3c711a6dd72b3bd69e696115c4"
+      "sha256": "0xb396725337ebd7584a6ff5c6588a94b3d8ec67fbe927e7cc0023d05fb3634e3f"
     },
     {
       "path": "packages/conformance/src/portable.ts",
@@ -75,7 +75,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/tests/mcs-hf-2.ts",
-      "sha256": "0x495be25a3745df8d8f0b110faa814a195db7e3e0fccde56c5248cf8f5ea9ec7b"
+      "sha256": "0xbd33157a66400aa3a106193a6f735c74101337858f9f086f883401f3998cdc36"
     },
     {
       "path": "packages/conformance/src/tests/mcs-reb-1.ts",
@@ -91,7 +91,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/tolerances.ts",
-      "sha256": "0x4efcd890acf7a3cf312682e1a754eeb3fd3a39b63d2daa18d483e220d56e8442"
+      "sha256": "0xb9bdfff085fcd7603309630251a334c736fbc4367706311879a1ac7dfa235ee6"
     },
     {
       "path": "packages/conformance/src/types.ts",
