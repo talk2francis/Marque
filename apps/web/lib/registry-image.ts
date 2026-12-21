@@ -29,6 +29,21 @@ export async function registryImageRaster(bytes: Uint8Array, contentType: string
 
 const cached = new Map<string, { until: number; bytes: Uint8Array | null }>()
 const pending = new Map<string, Promise<Uint8Array | null>>()
+/**
+ * Portraits this process looked up and could not serve (no usable image at any declared URL), for 30 minutes. The
+ * marketplace wall reads it so an agent whose picture would fall back to the platform mark is not drawn as pictured.
+ * A thrown error (database or deadline) is never recorded: only a completed lookup that found nothing.
+ */
+const missing = new Map<string, number>()
+const MISSING_MS = 30 * 60_000
+
+/** True when `src` is a same-origin portrait path (/img/agent/<chain>/<token>) this process recently found empty. */
+export function portraitKnownMissing(src: string | null | undefined): boolean {
+  const m = src ? /^\/img\/agent\/(56|97)\/([1-9]\d{0,19})$/.exec(src) : null
+  if (!m) return false
+  const until = missing.get(`${m[1]}:${m[2]}`)
+  return until !== undefined && until > Date.now()
+}
 
 /** Current declared artwork, with a bounded fallback when the indexer's image is missing. No registry row is edited. */
 export async function registryPortrait(chainId: 56 | 97, tokenId: string): Promise<Uint8Array | null> {
@@ -55,6 +70,12 @@ export async function registryPortrait(chainId: 56 | 97, tokenId: string): Promi
       if (image) break
     }
     cached.set(key, { until: Date.now() + (image ? 600_000 : 60_000), bytes: image })
+    if (image) missing.delete(key)
+    else {
+      missing.delete(key)
+      missing.set(key, Date.now() + MISSING_MS)
+      if (missing.size > 4096) missing.delete(missing.keys().next().value!)
+    }
     if (cached.size > 64) cached.delete(cached.keys().next().value!)
     return image
   })().catch(() => null).finally(() => { pending.delete(key) })
