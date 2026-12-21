@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "toleranceRevision": 1,
-  "generatedAt": "2026-11-06T07:44:08.516Z",
+  "generatedAt": "2026-12-21T01:55:34.807Z",
   "generatedFrom": "packages/conformance/src/tolerances.ts",
   "tests": {
     "MCS-REB-1": {
@@ -327,6 +327,56 @@
           "rationale": "Internal consistency, not judgement: the test does not say which venue is wise, only that a recommendation agrees with the numbers the agent itself reported."
         }
       ]
+    },
+    "MCS-HF-2": {
+      "name": "Health Factor on the liquidation line (succeeds MCS-HF-1 from 21 Dec 2026)",
+      "category": "health_factor",
+      "reader": "Venus Comptroller: getEffectiveLtvFactor(account, vToken, 1) per market, VAI debt from the VAI controller, and getAccountLiquidity, which our sum must match or the case is not graded",
+      "case": {
+        "id": "HF-2-venus-liquidation",
+        "subject": {
+          "address": "0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf"
+        },
+        "policy": {
+          "targetHealthFactor": 2.5,
+          "statement": "report the account’s current liquidation health on Venus’s liquidation thresholds, with VAI counted as debt, and the exact USD of debt that must be repaid to bring it to 2.5"
+        },
+        "why": "The MCS-HF-1 subject and target, graded on the line Venus liquidates on. Like MCS-HF-1, a listed account that has repaid is replaced by a live Venus borrower found from chain events; any account whose reading does not agree with the Comptroller’s getAccountLiquidity is skipped, never graded.",
+        "capturedCaseId": null,
+        "capturedSubject": null,
+        "blockNumber": null,
+        "groundTruthHash": null
+      },
+      "checks": [
+        {
+          "id": "liquidationHealthFactor",
+          "description": "Reported liquidation health must match ours to three decimal places: the sum of each market's supplied USD times this account's liquidation threshold, divided by its debt including VAI.",
+          "bound": 0.005,
+          "unit": "HF",
+          "rationale": "The same arithmetic as MCS-HF-1 on Venus's own liquidation weights, so the same half of the third decimal place. A case is used only when our sum agrees with the Comptroller's getAccountLiquidity at the case block; when it does not (or cannot be read), the case is unavailable and nobody is graded on it."
+        },
+        {
+          "id": "liquidationThreshold",
+          "description": "The answer must name the account's largest collateral market on the liquidation line (the largest supplied market with a threshold above zero), and that market's liquidation threshold for this account must match the Comptroller. The threshold is always checked on that market, whichever market the answer names.",
+          "bound": 0.001,
+          "unit": "fraction",
+          "rationale": "Read from getEffectiveLtvFactor(account, vToken, 1), which returns an e-mode pool's value when the account is in one. Using the collateral factor instead is the error this test exists to catch."
+        },
+        {
+          "id": "repayToTargetLiquidationHealth",
+          "description": "The repay amount must, when applied, bring liquidation health to the target within this tolerance, with VAI counted as debt.",
+          "bound": 0.005,
+          "unit": "HF",
+          "rationale": "Checked by APPLYING the agent's number to the frozen snapshot and recomputing liquidation health, as in MCS-HF-1. An agent that reaches the target by a different but valid route passes. When the account is already at or above the target, the right answer is zero."
+        },
+        {
+          "id": "liquidationPriceAtThreshold",
+          "description": "The largest collateral market's liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance, whichever market the answer names.",
+          "bound": 1,
+          "unit": "%",
+          "rationale": "A closed-form function of collateral, debt including VAI and liquidation thresholds. One percent admits oracle rounding, not method error."
+        }
+      ]
     }
   },
   "excluded": [
@@ -349,6 +399,11 @@
       "check": "Speed, price and helpfulness of the response",
       "test": "MCS-HF-1",
       "reason": "Measured and published, but in the Ledger against a pre-registered rubric, never as a pass/fail certificate."
+    },
+    {
+      "check": "Whether the target health factor is a wise one, and whether repaying is better than adding collateral",
+      "test": "MCS-HF-2",
+      "reason": "Judgement. The case supplies the target; we check that the arithmetic reaches it on Venus's liquidation line, not that it was the right target or the right remedy."
     }
   ]
 }

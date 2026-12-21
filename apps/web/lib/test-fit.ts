@@ -7,6 +7,7 @@
 const FITS: Record<string, RegExp> = {
   'MCS-REB-1': /pancake|\bv3\b|range|tick|concentrated|\blp\b|liquidity position/i,
   'MCS-HF-1': /venus|health.?factor|liquidat/i,
+  'MCS-HF-2': /venus|health.?factor|liquidat/i,
   'MCS-GRID-1': /\bgrid\b/i,
   'MCS-YIELD-1': /yield|\bapr\b|\bapy\b|venus|lend|supply rate|interest/i,
   'MCS-RYIELD-1': /yield|\bapr\b|\bapy\b|realised|realized/i,

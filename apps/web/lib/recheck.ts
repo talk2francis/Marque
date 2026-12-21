@@ -58,7 +58,12 @@ async function build(chainId: ChainId, jobId: string) {
     if (!account) return empty('The original answer and task do not identify an account.')
     const r = await venusReader(account as `0x${string}`, { client: c, blockNumber: head })
     if (!r.ok) throw new Error('chain_unavailable')
-    fresh = { kind: lens.kind, healthFactor: r.data.healthFactor?.value ?? null, weightedCollateralUsd: r.data.weightedCollateralUsd.value, totalBorrowedUsd: r.data.totalBorrowedUsd.value, liquidation: Object.fromEntries(r.data.markets.map(m => [m.underlyingSymbol.toUpperCase(), m.liquidationPriceUsd])) }
+    const l = r.data.liquidation && r.data.liquidation.agrees ? r.data.liquidation : null
+    fresh = {
+      kind: lens.kind, healthFactor: r.data.healthFactor?.value ?? null, weightedCollateralUsd: r.data.weightedCollateralUsd.value, totalBorrowedUsd: r.data.totalBorrowedUsd.value, liquidation: Object.fromEntries(r.data.markets.map(m => [m.underlyingSymbol.toUpperCase(), m.liquidationPriceUsd])),
+      // Venus's liquidation line (MCS-HF-2), only when the reader's sum matched getAccountLiquidity at this block.
+      line: l ? { weightedUsd: l.weightedUsd, debtUsd: l.debtUsd, health: l.health, prices: Object.fromEntries(r.data.markets.map(m => [m.underlyingSymbol.toUpperCase(), m.liquidationPriceAtThresholdUsd])) } : null,
+    }
   } else if (lens.kind === 'rebalancing') {
     if (!lens.owner || !ADDRESS.test(lens.owner)) return empty('The original answer does not identify the position owner.')
     const id = lens.positions.length === 1 ? lens.positions[0]?.id : null

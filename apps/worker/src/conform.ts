@@ -23,9 +23,16 @@ const CYCLE_MS = Number(process.env.CONFORM_CYCLE_MS ?? 24 * 60 * 60_000)
 /** Reference agents are re-tested more often than third parties (P2-00 step 7). */
 const REFERENCE_CYCLE_MS = Number(process.env.CONFORM_REFERENCE_CYCLE_MS ?? 12 * 60 * 60_000)
 const PUBLIC_URL = process.env.MARQUE_PUBLIC_URL ?? 'https://marque.trade'
+/**
+ * The test each category is held to now. Health factor moved to MCS-HF-2 (Venus's liquidation line) on 21 Dec 2026;
+ * stored MCS-HF-1 results stay as recorded, under their own test id, and are never re-labelled or renewed as HF-2.
+ */
 const TEST_FOR_CATEGORY: Readonly<Record<string, TestId | undefined>> = {
-  rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1', health_factor: 'MCS-HF-1',
+  rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1', health_factor: 'MCS-HF-2',
 }
+
+/** Tests a successor replaced: a pass under one is never renewed (renewal asks the same question again). */
+const RETIRED_TESTS: ReadonlySet<string> = new Set(['MCS-HF-1'])
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 let stopping = false
@@ -171,6 +178,8 @@ async function renewSweep(): Promise<void> {
   for (const r of due) {
     const agentId = String(r['agent_id']), testId = String(r['test_id']) as TestId
     if (fp.has(agentId) || optOut.has(agentId) || !r['endpoint']) continue
+    // A retired test is not asked again; its successor is a different question, run only through the builder flow.
+    if (RETIRED_TESTS.has(testId)) { log('renew_skip', { agentId, test: testId, reason: 'retired test: MCS-HF-2 succeeds it from 21 Dec 2026' }); continue }
     const adapter = adapterFor(String(r['kind'] ?? 'a2a'), agentId, agentId, String(r['endpoint']))
     const spec = CASES.find((c) => c.testId === testId)
     if (!adapter || !spec) continue

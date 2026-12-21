@@ -13,7 +13,7 @@ import { CASES, capturePublishedCase, runConformance, a2aAdapter, mcpAdapter, ex
 
 type PublicAgent = { agentId: string; tokenId: string; name: string; category: string | null; isReference: boolean }
 const TEST: Record<string, TestId | undefined> = {
-  rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1', health_factor: 'MCS-HF-1',
+  rebalancing: 'MCS-REB-1', grid: 'MCS-GRID-1', yield: 'MCS-YIELD-1', health_factor: 'MCS-HF-2',
 }
 const wanted = process.argv.find((arg) => arg.startsWith('--tokens='))?.slice(9).split(',').filter(Boolean) ?? null
 const origin = process.env.MARQUE_PUBLIC_URL ?? 'https://marque.trade'

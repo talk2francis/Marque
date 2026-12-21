@@ -53,7 +53,7 @@ export default async function FixReport({ params }: { params: Promise<{ chainId:
   const name = String(a['name'] ?? `Agent #${tokenId}`)
   // Launch kit facts come from the same projection as the agent page: the live terms and its own test.
   const sf = latest?.['ok'] ? await storefrontByToken(tokenId, chainId as 56 | 97).catch(() => null) : null
-  const TEST: Record<string, string> = { yield: 'MCS-YIELD-1', grid: 'MCS-GRID-1', rebalancing: 'MCS-REB-1', health_factor: 'MCS-HF-1' }
+  const TEST: Record<string, string> = { yield: 'MCS-YIELD-1', grid: 'MCS-GRID-1', rebalancing: 'MCS-REB-1', health_factor: 'MCS-HF-2' }
   const own = sf?.category ? sf.tests.find((t) => t.testId === TEST[sf.category!]) : undefined
   const warrant = own?.pass && own.ranAt && Date.now() - Date.parse(own.ranAt) <= 72 * 3_600_000 ? own.testId : null
   const profile = `/agents/${chainId}/${tokenId}`

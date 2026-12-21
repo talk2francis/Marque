@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 import { MeasureRule, ProvenanceChip } from '@marque/ui'
 import { watched, WATCH_EVENT } from '../../lib/local-watch'
+import { loanHealth } from '../../lib/loan-health'
 import { Button, Skeleton } from '../_components/ui'
 import { GuardLine } from '../_components/charters/GuardLine'
 import { KindLines } from '../_components/charters/KindLines'
@@ -13,7 +14,8 @@ const Finite = z.number().finite()
 const Position = z.object({ tokenId: z.string(), pair: z.string(), inRange: z.boolean(), priceLower: Finite, priceUpper: Finite, priceCurrent: Finite, priceUnit: z.string(), pctToLower: Finite, pctToUpper: Finite })
 const Snapshot = z.object({
   address: z.string().regex(/^0x[0-9a-fA-F]{40}$/), chainId: z.literal(56), blockNumber: z.string().regex(/^\d+$/), readAt: z.string().datetime(),
-  venus: z.object({ ok: z.boolean(), hasPosition: z.boolean(), healthFactor: Finite.nullable(), totalBorrowedUsd: Finite }),
+  venus: z.object({ ok: z.boolean(), hasPosition: z.boolean(), healthFactor: Finite.nullable(), totalBorrowedUsd: Finite,
+    liquidation: z.object({ health: Finite.nullable(), agrees: z.boolean() }).nullable().optional() }),
   pancakeV3: z.object({ ok: z.boolean(), positions: z.array(Position).max(100) }),
 })
 const short = (s: string) => `${s.slice(0, 6)}…${s.slice(-4)}`
@@ -30,7 +32,10 @@ function PositionRead({ address, line, own }: { address: string; line: number | 
     },
   })
   const s = q.data
-  const hf = s?.venus.ok ? s.venus.healthFactor : null
+  // Venus's liquidation line when confirmed (MCS-HF-2), else the borrow-limit ratio, named as such.
+  const health = s?.venus.ok ? loanHealth(s.venus) : null
+  const hf = health?.health ?? null
+  const onLine = health?.basis === 'liquidation'
   return <section className={styles.account} aria-label={`${own ? 'Wallet' : 'Watched'} positions ${address}`}>
     <div className={styles.head}>
       <h3>{own ? 'This wallet' : 'Watched address'} <span title={address}>{short(address)}</span></h3>
@@ -41,9 +46,9 @@ function PositionRead({ address, line, own }: { address: string; line: number | 
       {q.isPending ? <Skeleton h={70} /> : q.isError ? <p role="status">Positions could not be read. <Button size="sm" onClick={() => void q.refetch()}>Read again</Button></p> : s ? <>
         <p className={styles.read}><ProvenanceChip provenance="ONCHAIN" /> Block {s.blockNumber} · <time dateTime={s.readAt}>{s.readAt.replace('T', ' ').slice(0, 19)} UTC</time></p>
         {!s.venus.ok ? <p>Venus could not be read. No health factor is assumed.</p> : s.venus.hasPosition && hf !== null ? <article className={styles.position}>
-          <h4>Venus health factor <strong>{hf.toFixed(3)}</strong></h4>
-          <p>{hf < 1 ? 'Below the liquidation line.' : 'Above the liquidation line.'}{line !== null ? ` Your alert line: ${line}.` : ''}</p>
-          <MeasureRule value={hf} lower={0} upper={Math.max(3, hf)} threshold={line ?? 1} thresholdLabel={line !== null ? `Your line ${line}` : 'Liquidation 1'} valueLabel={hf.toFixed(3)} state={hf < 1 ? 'breach' : line !== null && hf < line ? 'watch' : 'holds'} label={`Venus health factor ${hf}, liquidation line 1${line !== null ? `, your alert line ${line}` : ''}`} animate={false} />
+          <h4>{onLine ? 'Venus health factor' : 'Venus borrow limit ratio'} <strong>{hf.toFixed(3)}</strong></h4>
+          <p>{onLine ? (hf < 1 ? 'Below the liquidation line.' : 'Above the liquidation line.') : 'Venus\'s liquidation line could not be confirmed at this block, so this is the ratio on collateral factors, not where Venus liquidates.'}{line !== null ? ` Your alert line: ${line}.` : ''}</p>
+          <MeasureRule value={hf} lower={0} upper={Math.max(3, hf)} threshold={line ?? 1} thresholdLabel={line !== null ? `Your line ${line}` : onLine ? 'Liquidation 1' : 'Borrow limit 1'} valueLabel={hf.toFixed(3)} state={onLine && hf < 1 ? 'breach' : line !== null && hf < line ? 'watch' : 'holds'} label={`${onLine ? 'Venus health factor' : 'Venus borrow limit ratio'} ${hf}, ${onLine ? 'liquidation line' : 'borrow limit'} 1${line !== null ? `, your alert line ${line}` : ''}`} animate={false} />
           <a className="btn btn--sm" href={`/tender?category=health_factor&account=${address}`}>Ask agents about this</a>
           <GuardLine owner={address} />
 

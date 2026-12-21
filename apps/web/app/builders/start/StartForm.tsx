@@ -7,7 +7,7 @@ import styles from '../forge.module.css'
 
 /** Door 3 (SPEC-BUILDERS 6): a deterministic starter for one category, with no working strategy in it. */
 const CATS = [
-  { v: 'health_factor', label: 'Health factor', test: 'MCS-HF-1', hint: 'Venus health factor, liquidation price and the repay that reaches a target.' },
+  { v: 'health_factor', label: 'Health factor', test: 'MCS-HF-2', hint: 'Venus liquidation health, liquidation price and the repay that reaches a target.' },
   { v: 'yield', label: 'Yield', test: 'MCS-YIELD-1', hint: 'Where an amount earns most, net of switching cost, and whether to move.' },
   { v: 'grid', label: 'Grid trading', test: 'MCS-GRID-1', hint: 'Grid levels inside a range, with allocation, stop and fee drag.' },
   { v: 'rebalancing', label: 'Rebalancing', test: 'MCS-REB-1', hint: 'A PancakeSwap V3 position re-centred on valid ticks.' },

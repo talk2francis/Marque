@@ -27,6 +27,7 @@ const TEST_META: Record<TestId, { name: string; category: string; reader: string
   'MCS-YIELD-1': { name: 'Yield Optimisation', category: 'yield', reader: 'Venus Core markets' },
   'MCS-HF-1': { name: 'Health Factor', category: 'health_factor', reader: 'Venus Comptroller' },
   'MCS-RYIELD-1': { name: 'Realised Yield', category: 'yield', reader: 'Venus vToken exchangeRateStored at two archived blocks, with their timestamps' },
+  'MCS-HF-2': { name: 'Health Factor on the liquidation line (succeeds MCS-HF-1 from 21 Dec 2026)', category: 'health_factor', reader: 'Venus Comptroller: getEffectiveLtvFactor(account, vToken, 1) per market, VAI debt from the VAI controller, and getAccountLiquidity, which our sum must match or the case is not graded' },
 }
 
 /** The published page follows house style (pnpm lint:copy): no em or en dashes. Headings take a colon, prose a semicolon. */

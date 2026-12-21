@@ -1,6 +1,6 @@
 # Marque Conformance Standard: MCS v1.0.0
 
-> Generated 2026-11-06T07:44:08.516Z from `packages/conformance/src/tolerances.ts`.
+> Generated 2026-12-21T01:55:34.807Z from `packages/conformance/src/tolerances.ts`.
 > Do not edit by hand: regenerate with `pnpm standard`.
 > Tolerance revision 1.
 
@@ -211,6 +211,33 @@ conformance outcome and belongs in the public record.
 - **`realisedSource`**; A realised rate is checkable only if the buyer can see which contract and which reads produced it.
 - **`decision`**; Internal consistency, not judgement: the test does not say which venue is wise, only that a recommendation agrees with the numbers the agent itself reported.
 
+## MCS-HF-2: Health Factor on the liquidation line (succeeds MCS-HF-1 from 21 Dec 2026)
+
+**Reader:** Venus Comptroller: getEffectiveLtvFactor(account, vToken, 1) per market, VAI debt from the VAI controller, and getAccountLiquidity, which our sum must match or the case is not graded
+**Category:** `health_factor`
+
+**Live case:** `HF-2-venus-liquidation`
+
+*Subject:* address `0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf`
+
+*Why this subject:* The MCS-HF-1 subject and target, graded on the line Venus liquidates on. Like MCS-HF-1, a listed account that has repaid is replaced by a live Venus borrower found from chain events; any account whose reading does not agree with the Comptroller’s getAccountLiquidity is skipped, never graded.
+
+*Policy supplied to the agent:* "report the account’s current liquidation health on Venus’s liquidation thresholds, with VAI counted as debt, and the exact USD of debt that must be repaid to bring it to 2.5"
+
+| Check | Bound | What is asserted |
+|---|---|---|
+| `liquidationHealthFactor` | ±0.005 HF | Reported liquidation health must match ours to three decimal places: the sum of each market's supplied USD times this account's liquidation threshold, divided by its debt including VAI. |
+| `liquidationThreshold` | ±0.001 fraction | The answer must name the account's largest collateral market on the liquidation line (the largest supplied market with a threshold above zero), and that market's liquidation threshold for this account must match the Comptroller. The threshold is always checked on that market, whichever market the answer names. |
+| `repayToTargetLiquidationHealth` | ±0.005 HF | The repay amount must, when applied, bring liquidation health to the target within this tolerance, with VAI counted as debt. |
+| `liquidationPriceAtThreshold` | ±1 % | The largest collateral market's liquidation price (the price at which this asset alone brings liquidation health to 1.00) must match ours within this tolerance, whichever market the answer names. |
+
+**Why these bounds**
+
+- **`liquidationHealthFactor`**; The same arithmetic as MCS-HF-1 on Venus's own liquidation weights, so the same half of the third decimal place. A case is used only when our sum agrees with the Comptroller's getAccountLiquidity at the case block; when it does not (or cannot be read), the case is unavailable and nobody is graded on it.
+- **`liquidationThreshold`**; Read from getEffectiveLtvFactor(account, vToken, 1), which returns an e-mode pool's value when the account is in one. Using the collateral factor instead is the error this test exists to catch.
+- **`repayToTargetLiquidationHealth`**; Checked by APPLYING the agent's number to the frozen snapshot and recomputing liquidation health, as in MCS-HF-1. An agent that reaches the target by a different but valid route passes. When the account is already at or above the target, the right answer is zero.
+- **`liquidationPriceAtThreshold`**; A closed-form function of collateral, debt including VAI and liquidation thresholds. One percent admits oracle rounding, not method error.
+
 ## Deliberately not tested
 
 A standard is defined as much by what it refuses to grade as by what it grades.
@@ -223,6 +250,7 @@ standard quietly non-deterministic.
 | Whether the chosen range is the wisest available | MCS-REB-1 | There is no objectively correct V3 range in the abstract. The test case supplies a policy and we check compliance with it; the quality of the policy is a Ledger question. |
 | Whether the recommended venue is the best one | MCS-YIELD-1 | Judgement. We check that the arithmetic is right, the sources are cited and the supplied threshold is respected; not that the choice was optimal. |
 | Speed, price and helpfulness of the response | MCS-HF-1 | Measured and published, but in the Ledger against a pre-registered rubric, never as a pass/fail certificate. |
+| Whether the target health factor is a wise one, and whether repaying is better than adding collateral | MCS-HF-2 | Judgement. The case supplies the target; we check that the arithmetic reaches it on Venus's liquidation line, not that it was the right target or the right remedy. |
 
 These are not ignored; they are measured in the Ledger, against a rubric that is
 version-hashed and published before any run, and reported as a score rather than as

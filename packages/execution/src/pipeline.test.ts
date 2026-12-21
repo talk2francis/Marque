@@ -41,7 +41,7 @@ describe('terminal evidence', () => {
     vi.mocked(loadCase).mockReset()
     const loaded = {
       testCase: {
-        id: 'frozen-case-a', testId: 'MCS-HF-1' as const, category: 'health_factor' as const,
+        id: 'frozen-case-a', testId: 'MCS-HF-2' as const, category: 'health_factor' as const,
         chainId: 56 as const, blockNumber: 100n, subject: { account: task.subject },
         policy: task.policy, prompt: 'frozen question',
       },
@@ -65,13 +65,13 @@ describe('terminal evidence', () => {
     })
     expect(loadCase).toHaveBeenCalledTimes(1)
     expect(out.receipt?.quality).toMatchObject({
-      testId: 'MCS-HF-1', pass: true, caseId: 'frozen-case-a',
+      testId: 'MCS-HF-2', pass: true, caseId: 'frozen-case-a',
       groundTruthHash: loaded.groundTruthHash, testVersion: '1.0.0', toleranceRevision: 1,
     })
   })
   it('does not grade a task at another block against a stale case', async () => {
     vi.mocked(loadCase).mockResolvedValue({
-      testCase: { id: 'other-block', testId: 'MCS-HF-1', category: 'health_factor', chainId: 56, blockNumber: 99n, subject: { account: task.subject }, policy: task.policy, prompt: 'synthetic' },
+      testCase: { id: 'other-block', testId: 'MCS-HF-2', category: 'health_factor', chainId: 56, blockNumber: 99n, subject: { account: task.subject }, policy: task.policy, prompt: 'synthetic' },
       groundTruth: { address: task.subject, healthFactor: 2, weightedCollateralUsd: 2, totalBorrowedUsd: 1, repayUsd: 0, targetHealthFactor: 2, markets: [], primaryCollateral: null },
       groundTruthHash: '0x' + 'b'.repeat(64),
     })

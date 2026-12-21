@@ -40,7 +40,11 @@ export interface LensMeta {
   note: string | null
 }
 
-export interface HfLens { kind: 'health_factor'; account: string | null; hasPosition: boolean | null; healthFactor: number | null; target: number | null; repayUsd: number | null; collateralSymbol: string | null; collateralFactor: number | null; liquidationPriceUsd: number | null; markets: Array<{ symbol: string; suppliedUsd: number | null; borrowedUsd: number | null; priceUsd: number | null; liquidationPriceUsd: number | null; threshold: number | null }> }
+/**
+ * `healthBasis` 'liquidation': the answer named its figures as Venus's liquidation line (MCS-HF-2 fields), and `healthFactor`,
+ * `repayUsd` and `liquidationPriceUsd` are those. 'unstated': a plain health factor whose basis the answer did not name.
+ */
+export interface HfLens { kind: 'health_factor'; account: string | null; hasPosition: boolean | null; healthFactor: number | null; healthBasis: 'liquidation' | 'unstated'; liquidationThreshold: number | null; target: number | null; repayUsd: number | null; collateralSymbol: string | null; collateralFactor: number | null; liquidationPriceUsd: number | null; markets: Array<{ symbol: string; suppliedUsd: number | null; borrowedUsd: number | null; priceUsd: number | null; liquidationPriceUsd: number | null; threshold: number | null }> }
 export interface RebPosition { id: string | null; pair: string | null; feeTier: number | null; tickSpacing: number | null; current: number | null; range: [number, number] | null; inRange: boolean | null; proposed: [number, number] | null; amount0: number | null; amount1: number | null; slippageBps: number | null; note: string | null; closed: boolean | null }
 export interface RebLens { kind: 'rebalancing'; owner: string | null; positions: RebPosition[] }
 export interface GridLens {
@@ -93,16 +97,22 @@ function healthFactor(c: J): HfLens {
     liquidationPriceUsd: num(pick(m, ['liquidationPriceUsd', 'liquidationPrice', 'liquidation_price_usd'], 1)),
     threshold: num(pick(m, ['liquidationThreshold', 'collateralFactor', 'liquidation_threshold', 'collateral_factor'], 1)),
   }))
+  // MCS-HF-2 names (21 Dec 2026): figures stated on Venus's liquidation line are preferred over a plain health factor.
+  const liquidationHealth = num(pick(c, ['liquidationHealthFactor', 'liquidation_health_factor']))
+  const onLine = liquidationHealth !== null
   return {
     kind: 'health_factor',
     account: str(pick(c, ['account', 'address', 'borrower', 'subject'])),
     hasPosition: bool(pick(c, ['hasPosition', 'has_position'])),
-    healthFactor: num(pick(c, ['healthFactor', 'health_factor', 'hf'])),
+    healthFactor: onLine ? liquidationHealth : num(pick(c, ['healthFactor', 'health_factor', 'hf'])),
+    healthBasis: onLine ? 'liquidation' : 'unstated',
+    liquidationThreshold: num(pick(c, ['primaryLiquidationThreshold'])),
     target: num(pick(c, ['targetHealthFactor', 'target_health_factor', 'targetHf', 'target'])),
-    repayUsd: num(pick(c, ['repayUsdToReachTarget', 'repayUsd', 'repay_usd', 'repayAmountUsd', 'repay'])),
+    // On the liquidation line the MCS-HF-1 names (collateral-factor basis) are never mixed in.
+    repayUsd: num(pick(c, onLine ? ['repayUsdToReachTargetLiquidationHealth', 'repayUsd', 'repay_usd', 'repayAmountUsd', 'repay'] : ['repayUsdToReachTarget', 'repayUsd', 'repay_usd', 'repayAmountUsd', 'repay'])),
     collateralSymbol: str(pick(c, ['primaryCollateralSymbol', 'collateralSymbol', 'primary_collateral'])),
     collateralFactor: num(pick(c, ['primaryCollateralFactor', 'liquidationThreshold', 'collateralFactor'])),
-    liquidationPriceUsd: num(pick(c, ['primaryLiquidationPriceUsd', 'liquidationPriceUsd', 'liquidation_price_usd', 'liquidationPrice'])),
+    liquidationPriceUsd: num(pick(c, onLine ? ['primaryLiquidationPriceAtThresholdUsd', 'liquidationPriceUsd', 'liquidation_price_usd', 'liquidationPrice'] : ['primaryLiquidationPriceUsd', 'liquidationPriceUsd', 'liquidation_price_usd', 'liquidationPrice'])),
     markets: markets.filter((m) => m.symbol !== '?' || m.suppliedUsd !== null || m.borrowedUsd !== null),
   }
 }
@@ -250,7 +260,7 @@ export function normalizeAnswer(category: string | null, content: unknown): Lens
   )
   const cat = category && ['health_factor', 'rebalancing', 'grid', 'yield', 'security'].includes(category) ? category
     // A health factor answer for an account with no borrowing carries healthFactor: null, so its other fields count too.
-    : has(['healthFactor', 'health_factor']) || 'healthFactor' in c || has(['repayUsdToReachTarget', 'healthFactorExact', 'distanceToLiquidationPct']) ? 'health_factor' : has(['proposedTickLower', 'positions']) ? 'rebalancing'
+    : has(['healthFactor', 'health_factor', 'liquidationHealthFactor']) || 'healthFactor' in c || has(['repayUsdToReachTarget', 'healthFactorExact', 'distanceToLiquidationPct']) ? 'health_factor' : has(['proposedTickLower', 'positions']) ? 'rebalancing'
       : has(['levels']) ? 'grid' : has(['netAprPct', 'aprSources']) || hasSupplyApys ? 'yield' : has(['findings', 'severityCounts']) ? 'security' : null
   switch (cat) {
     case 'health_factor': return { ...healthFactor(c), meta: m, error }

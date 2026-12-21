@@ -401,12 +401,12 @@ export function marketplaceSourceQuery(owners?: readonly string[], chainId: 56 |
       from conf left join cat on cat.agent_id = conf.agent_id
       where cat.category is null or cat.category = 'unclassified'
          or conf.test_id = case cat.category when 'yield' then 'MCS-YIELD-1' when 'grid' then 'MCS-GRID-1'
-              when 'rebalancing' then 'MCS-REB-1' when 'health_factor' then 'MCS-HF-1' end
+              when 'rebalancing' then 'MCS-REB-1' when 'health_factor' then 'MCS-HF-2' end
          -- Realised yield is the yield category's second standard; only agents that declare it are run on it.
          or (cat.category = 'yield' and conf.test_id = 'MCS-RYIELD-1')
       order by conf.agent_id,
                (conf.test_id = case cat.category when 'yield' then 'MCS-YIELD-1' when 'grid' then 'MCS-GRID-1'
-                  when 'rebalancing' then 'MCS-REB-1' when 'health_factor' then 'MCS-HF-1' end
+                  when 'rebalancing' then 'MCS-REB-1' when 'health_factor' then 'MCS-HF-2' end
                 or (cat.category = 'yield' and conf.test_id = 'MCS-RYIELD-1')) desc nulls last,
                conf.ran_at desc
     ),

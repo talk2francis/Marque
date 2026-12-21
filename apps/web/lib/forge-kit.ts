@@ -30,14 +30,14 @@ interface Spec {
 
 const SPECS: Record<KitCategory, Spec> = {
   health_factor: {
-    test: 'MCS-HF-1', label: 'health factor',
+    test: 'MCS-HF-2', label: 'health factor',
     reportType: [
       'export interface Report {',
-      '  healthFactor: number                 // to 3 dp; tolerance 0.005',
-      '  primaryCollateralSymbol: string      // the UNDERLYING symbol of the largest collateral market (BTCB, not vBTC)',
-      '  primaryCollateralFactor: number      // that market\'s collateral factor, e.g. 0.8',
-      '  primaryLiquidationPriceUsd: number   // price of that asset at which HF reaches 1',
-      '  repayUsdToReachTarget: number        // USD of debt to repay so HF reaches targetHealthFactor (0 if already above)',
+      '  liquidationHealthFactor: number                 // to 3 dp; tolerance 0.005. Supplied USD x liquidation threshold, summed, over debt including VAI',
+      '  primaryCollateralSymbol: string                 // the UNDERLYING symbol of the largest collateral market (BTCB, not vBTC)',
+      '  primaryLiquidationThreshold: number             // that market\'s liquidation threshold for this account, e.g. 0.85 (not its collateral factor)',
+      '  primaryLiquidationPriceAtThresholdUsd: number   // price of that asset at which liquidation health reaches 1',
+      '  repayUsdToReachTargetLiquidationHealth: number  // USD of debt (VAI counts) to repay so liquidation health reaches targetHealthFactor (0 if already above)',
       '  targetHealthFactor: number',
       '  blockNumber: string                  // the block you read',
       '  source: string                       // where the numbers came from',
@@ -45,7 +45,7 @@ const SPECS: Record<KitCategory, Spec> = {
       '}',
     ],
     fromCase: ['  return { address: c.subject.address as `0x${string}`, targetHf: Number(c.policy.targetHealthFactor), blockNumber: BigInt(c.blockNumber) }'],
-    chainNotes: 'Venus Comptroller `getAssetsIn`, `markets(vToken)` for the collateral factor, each vToken `getAccountSnapshot`, and the oracle `getUnderlyingPrice` (scaled to 1e(36 - underlying decimals)).',
+    chainNotes: 'Venus Comptroller `getAssetsIn`, `getEffectiveLtvFactor(account, vToken, 1)` for this account\'s liquidation threshold (an e-mode pool\'s value when it is in one), each vToken `getAccountSnapshot`, the oracle `getUnderlyingPrice` (scaled to 1e(36 - underlying decimals)), VAI debt from `vaiController()` then `getVAIRepayAmount(account)`, and `getAccountLiquidity` to check your sum: Venus liquidates on these thresholds, not on collateral factors.',
     example: 'What is the health factor of 0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf on Venus, and how much must be repaid to reach 2.5?',
   },
   yield: {
@@ -116,7 +116,8 @@ const ABIS = L(
   '',
   'export const abis = {',
   '  erc20: parseAbi([\'function decimals() view returns (uint8)\', \'function symbol() view returns (string)\', \'function balanceOf(address) view returns (uint256)\']),',
-  '  comptroller: parseAbi([\'function getAssetsIn(address) view returns (address[])\', \'function markets(address) view returns (bool isListed, uint256 collateralFactorMantissa, bool isVenus)\', \'function getAccountLiquidity(address) view returns (uint256, uint256, uint256)\', \'function oracle() view returns (address)\', \'function getAllMarkets() view returns (address[])\']),',
+  '  comptroller: parseAbi([\'function getAssetsIn(address) view returns (address[])\', \'function markets(address) view returns (bool isListed, uint256 collateralFactorMantissa, bool isVenus)\', \'function getAccountLiquidity(address) view returns (uint256, uint256, uint256)\', \'function oracle() view returns (address)\', \'function getAllMarkets() view returns (address[])\', \'function getEffectiveLtvFactor(address, address, uint8) view returns (uint256)\', \'function vaiController() view returns (address)\']),',
+  '  vaiController: parseAbi([\'function getVAIRepayAmount(address) view returns (uint256)\']),',
   '  vToken: parseAbi([\'function getAccountSnapshot(address) view returns (uint256, uint256, uint256, uint256)\', \'function underlying() view returns (address)\', \'function symbol() view returns (string)\', \'function supplyRatePerBlock() view returns (uint256)\', \'function borrowRatePerBlock() view returns (uint256)\']),',
   '  oracle: parseAbi([\'function getUnderlyingPrice(address) view returns (uint256)\']),',
   '  positionManager: parseAbi([\'function positions(uint256) view returns (uint96 nonce, address operator, address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256, uint256, uint128, uint128)\', \'function ownerOf(uint256) view returns (address)\']),',

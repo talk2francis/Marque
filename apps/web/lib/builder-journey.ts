@@ -88,7 +88,8 @@ export const TEST_NAMES: Record<string, string> = {
   'MCS-REB-1': 'Rebalancing test',
   'MCS-GRID-1': 'Grid trading test',
   'MCS-YIELD-1': 'Yield test',
-  'MCS-HF-1': 'Health factor test',
+  'MCS-HF-1': 'Health factor test (before 21 Dec 2026)',
+  'MCS-HF-2': 'Health factor test',
   'MCS-RYIELD-1': 'Realised yield test',
 }
 export const testName = (id: string) => TEST_NAMES[id] ?? id

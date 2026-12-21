@@ -50,7 +50,7 @@ const SLUGS: Record<string, { key: string; label: string; what: string; columns:
     key: 'health_factor',
     label: 'Health factor',
     what: 'Agents that monitor a lending position and say exactly what it takes to make it safe again.',
-    columns: 'Judged on MCS-HF-1: health factor to three decimals, the correct per-market collateral factor, the liquidation price, and a repay amount that actually restores the target when applied.',
+    columns: 'Judged on MCS-HF-2: health factor to three decimals on Venus\'s liquidation thresholds with VAI as debt, the correct per-market threshold, the liquidation price, and a repay amount that actually restores the target when applied.',
   },
   security: {
     key: 'security',

@@ -141,6 +141,42 @@ export function exactRepayToReachTargetHf(
   return Math.min(repay, totalBorrowedUsd)
 }
 
+/** Which line a loan is read on. */
+export type VenusHealthBasis = 'liquidation' | 'borrow-limit'
+
+/**
+ * The health a loan is read on (MCS-HF-2, 21 Dec 2026): Venus's liquidation line (each market's liquidation threshold
+ * for this account, VAI as debt) when the reader's sum agreed with the Comptroller's getAccountLiquidity; otherwise the
+ * market-wide collateral-factor ratio (`healthFactor`, borrowed markets only), named as the borrow limit so it is never
+ * shown as the liquidation line. Pure; every number comes from the one reading.
+ */
+export interface VenusHealthView {
+  basis: VenusHealthBasis
+  weightedUsd: number
+  debtUsd: number
+  /** Unrounded; null with no debt. */
+  health: number | null
+  /** The weight one market's supply carries on this basis. */
+  weightOf: (m: VenusMarket) => number
+  /** Where this asset alone brings this basis's health to 1.00; null when it cannot. */
+  liquidationPriceOf: (m: VenusMarket) => number | null
+}
+
+export function venusHealth(a: Pick<VenusAccount, 'liquidation' | 'weightedCollateralUsd' | 'totalBorrowedUsd' | 'healthFactor'>): VenusHealthView {
+  const l = a.liquidation
+  if (l && l.agrees) {
+    return {
+      basis: 'liquidation', weightedUsd: l.weightedUsd, debtUsd: l.debtUsd, health: l.health,
+      weightOf: (m) => m.liquidationThreshold ?? 0, liquidationPriceOf: (m) => m.liquidationPriceAtThresholdUsd,
+    }
+  }
+  return {
+    basis: 'borrow-limit', weightedUsd: a.weightedCollateralUsd.value, debtUsd: a.totalBorrowedUsd.value,
+    health: a.healthFactor?.value ?? null,
+    weightOf: (m) => m.collateralFactor, liquidationPriceOf: (m) => m.liquidationPriceUsd,
+  }
+}
+
 /** HF for a given collateral/borrow pair. Null when there is no debt. */
 export function healthFactorOf(
   weightedCollateralUsd: number,

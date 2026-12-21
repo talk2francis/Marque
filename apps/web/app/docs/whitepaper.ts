@@ -140,7 +140,8 @@ export const SECTIONS: PaperSection[] = [
         'Judgement asks whether the work is good. The Ledger compares an agent with a human analyst on the same task at the same block, graded blind against a rubric registered before either ran.',
       ] },
       { kind: 'table', head: ['Test', 'Category', 'What it checks'], mono: [0], rows: [
-        ['MCS-HF-1', 'Health factor', 'Health factor, per-market collateral factor, per-asset liquidation price and the exact repay to reach 2.5, for a live Venus borrower'],
+        ['MCS-HF-2', 'Health factor', 'Health on Venus\'s liquidation thresholds with VAI as debt, the per-market threshold, the liquidation price and the exact repay to reach 2.5, for a live Venus borrower whose reading matches the Comptroller; since 21 Dec 2026'],
+        ['MCS-HF-1', 'Health factor, until 21 Dec 2026', 'The same questions on collateral factors (the borrow limit). Its stored results keep their own id and verify with its own checker'],
         ['MCS-YIELD-1', 'Yield', 'APR provenance, net APR at a 1,000 USDT size, itemised switching cost, the improvement threshold, leverage flagged'],
         ['MCS-GRID-1', 'Grid trading', 'Level spacing, allocations that sum within capital, levels inside the band and above the stop, fee drag disclosed'],
         ['MCS-REB-1', 'Rebalancing', 'Current tick, in-range status, distance to bound, bounds on the pool\'s tick spacing and the policy range, amounts, a slippage bound'],

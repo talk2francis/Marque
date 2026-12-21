@@ -11,7 +11,7 @@
  */
 import { eq, sql } from 'drizzle-orm'
 import { db, poolTickObservation, poolWatch, closeDb } from '@marque/db'
-import { readTicks, POSITION_SAMPLES, showsCase, pancakeV3Reader, venusReader, spotReader, yieldReader, netAprAtSize } from '@marque/positions'
+import { readTicks, POSITION_SAMPLES, showsCase, pancakeV3Reader, venusReader, venusHealth, spotReader, yieldReader, netAprAtSize } from '@marque/positions'
 import { publicClient } from '@marque/chain'
 import type { Address } from 'viem'
 
@@ -86,7 +86,8 @@ async function checkSamples(): Promise<void> {
       const best = yields?.ok ? yields.data.venues[0] : undefined
       const breakEvenUsd = best && idleStableUsd > 0 ? netAprAtSize(best, Math.max(idleStableUsd, 1)).breakEvenUsd : null
       const ok = showsCase(s.case, {
-        healthFactor: venus.ok ? venus.data.healthFactor?.value ?? null : null,
+        // The loan case is read on Venus's liquidation line when confirmed (MCS-HF-2), as the positions page shows it.
+        healthFactor: venus.ok ? venusHealth(venus.data).health : null,
         liveRanges: v3.ok ? v3.data.positions.length : 0,
         idleStableUsd, breakEvenUsd, balances,
       })

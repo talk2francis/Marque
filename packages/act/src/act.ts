@@ -1,5 +1,5 @@
 import { decodeFunctionResult, encodeFunctionData, formatUnits, getAddress, parseAbi, parseUnits, type Address, type Hex, type PublicClient } from 'viem'
-import { venusReader, BSC_ADDRESSES, type VenusAccount } from '@marque/positions'
+import { venusReader, venusHealth, BSC_ADDRESSES, type VenusAccount, type VenusHealthBasis } from '@marque/positions'
 
 /**
  * Act on the answer (SPEC-ACT, invariant 34). The agent decides; Marque rebuilds the transaction.
@@ -22,7 +22,7 @@ const oracleAbi = parseAbi(['function getUnderlyingPrice(address) view returns (
 
 /** The decision an answer carries. Nothing here is an address, an amount to send or calldata. */
 export type Intent =
-  | { action: 'repay'; targetHf: number; market: string | null; agentHf: number | null; agentRepayUsd: number | null; account: string | null; atBlock: bigint | null }
+  | { action: 'repay'; targetHf: number; market: string | null; agentHf: number | null; agentRepayUsd: number | null; account: string | null; atBlock: bigint | null; agentBasis?: 'liquidation' | 'unstated' }
   | { action: 'supply'; asset: string; sizeUsd: number | null; atBlock: bigint | null }
 
 interface LensLike { kind: string; meta?: { block?: string | null } | null; [k: string]: unknown }
@@ -50,6 +50,7 @@ export function intentFromLens(lens: LensLike, hints: { taskAsset?: string | nul
       agentHf: typeof lens['healthFactor'] === 'number' ? (lens['healthFactor'] as number) : null,
       agentRepayUsd: typeof lens['repayUsd'] === 'number' ? (lens['repayUsd'] as number) : null,
       account: typeof lens['account'] === 'string' ? (lens['account'] as string) : null, atBlock,
+      agentBasis: lens['healthBasis'] === 'liquidation' ? 'liquidation' : 'unstated',
     }
   }
   if (lens.kind === 'yield') {
@@ -87,7 +88,11 @@ export async function allowedMarkets(client: PublicClient, blockNumber?: bigint)
 }
 
 export interface PlanCall { to: Address; data: Hex; kind: 'approval' | 'repay' | 'supply'; words: string }
-export interface PlanState { block: string; healthFactor: number | null; debtUsd: number; weightedUsd: number; market: { borrowed: number; supplied: number; walletBalance: number } }
+/**
+ * `basis` (21 Dec 2026, MCS-HF-2): 'liquidation' when the health, debt (VAI included) and weights are Venus's liquidation
+ * line confirmed by getAccountLiquidity; 'borrow-limit' for the collateral-factor ratio. Absent on plans built before it.
+ */
+export interface PlanState { block: string; basis?: VenusHealthBasis; healthFactor: number | null; debtUsd: number; weightedUsd: number; market: { borrowed: number; supplied: number; walletBalance: number } }
 export type Plan =
   | {
     ok: true; chainId: 56; user: Address; action: 'repay' | 'supply'
@@ -101,7 +106,7 @@ export type Plan =
     stale: { reason: string; agentSays: string; nowNeeds: string } | null
     capped: string | null
   }
-  | { ok: false; code: 'not_actionable' | 'not_allowed' | 'no_position' | 'already_met' | 'no_balance' | 'sim_failed' | 'worse' | 'not_owner' | 'read_failed'; reason: string }
+  | { ok: false; code: 'not_actionable' | 'not_allowed' | 'no_position' | 'already_met' | 'no_balance' | 'sim_failed' | 'worse' | 'not_owner' | 'read_failed' | 'basis_unconfirmed'; reason: string }
 
 const fmt = (n: number, dp = 2) => (n !== 0 && Math.abs(n) < 10 ** -dp ? n.toLocaleString('en-US', { maximumSignificantDigits: 4 }) : n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp }))
 const STALE_BLOCKS = 4000n // about 30 minutes of BSC blocks
@@ -129,19 +134,27 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
   ])
   if (!acct || !acct.ok) return { ok: false, code: 'read_failed', reason: 'Venus could not be read at the current block. Nothing was built.' }
   const a: VenusAccount = acct.data
-  const debt = a.totalBorrowedUsd.value ?? 0
-  const weighted = a.weightedCollateralUsd.value ?? 0
-  const hf = a.healthFactor?.value ?? null
+  // Venus's liquidation line when confirmed (thresholds, VAI as debt), else the collateral-factor ratio, named as such.
+  const view = venusHealth(a)
+  const debt = view.debtUsd
+  const weighted = view.weightedUsd
+  const hf = view.health
 
   let m: AllowedMarket | undefined
   if (intent.action === 'repay') {
+    // An answer whose target is liquidation health is never planned on the borrow limit instead: the two lines give
+    // different amounts, and a plan that reached the borrow-limit target could leave liquidation health short of it.
+    if (intent.agentBasis === 'liquidation' && view.basis !== 'liquidation') {
+      return { ok: false, code: 'basis_unconfirmed', reason: 'The agent\'s repay is aimed at liquidation health, and Venus\'s liquidation line could not be confirmed against the Comptroller at the current block. Nothing was built; try again in a minute.' }
+    }
     if (!a.hasPosition || debt <= 0) return { ok: false, code: 'no_position', reason: 'This wallet has no Venus borrow to repay.' }
     const borrowedHere = a.markets.filter((x) => x.borrowedUsd > 0).sort((x, y) => y.borrowedUsd - x.borrowedUsd)
+    if (!borrowedHere.length) return { ok: false, code: 'not_allowed', reason: 'The only debt here is VAI, which Marque does not build a repayment for. Nothing was built.' }
     const wanted = intent.market ? borrowedHere.find((x) => x.underlyingSymbol.toUpperCase() === intent.market!.toUpperCase()) : undefined
     const pick = wanted ?? borrowedHere[0]
     m = pick ? markets.find((x) => x.vToken.toLowerCase() === pick.vToken.toLowerCase()) : undefined
     if (!m) return { ok: false, code: 'not_allowed', reason: `The borrowed market ${pick?.symbol ?? ''} is not one Marque can build for (Venus Core Pool ERC-20 markets only; vBNB is excluded).` }
-    if (hf !== null && hf >= intent.targetHf) return { ok: false, code: 'already_met', reason: `The health factor is already ${hf.toFixed(3)}, at or above the ${intent.targetHf} target. Nothing to repay.` }
+    if (hf !== null && hf >= intent.targetHf) return { ok: false, code: 'already_met', reason: `${view.basis === 'liquidation' ? 'Liquidation health' : 'The health factor on the borrow limit (the liquidation line could not be confirmed)'} is already ${hf.toFixed(3)}, at or above the ${intent.targetHf} target. Nothing to repay.` }
   } else {
     m = markets.find((x) => x.symbol.toUpperCase() === intent.asset.toUpperCase())
     if (!m) return { ok: false, code: 'not_allowed', reason: `${intent.asset} is not a Venus Core Pool market Marque can build for.` }
@@ -212,7 +225,7 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
     gas = sim.results.slice(0, calls.length).map((r) => r.gasUsed.toString())
   }
 
-  const cf = inPosition ? inPosition.collateralFactor : 0 // collateral counts only in an entered market
+  const cf = inPosition ? view.weightOf(inPosition) : 0 // collateral counts only in an entered market, at this basis's weight
   const debtAfter = Math.max(0, debt - (borrowedUnits - borrowedAfter) * priceUsd)
   const weightedAfter = weighted + (suppliedAfter - suppliedUnits) * priceUsd * cf
   const hfAfter = debtAfter > 0 ? weightedAfter / debtAfter : null
@@ -223,10 +236,15 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
   let stale: Extract<Plan, { ok: true }>['stale'] = null
   if (intent.action === 'repay') {
     const old = intent.atBlock !== null && head - intent.atBlock > STALE_BLOCKS
-    const moved = intent.agentHf !== null && hf !== null && Math.abs(intent.agentHf - hf) > 0.05
+    // An answer that did not name its basis is compared with the nearer of the two lines Venus defines.
+    const limitHf = a.healthFactor?.value ?? null
+    const agentHf = intent.agentHf
+    const seen = agentHf === null || intent.agentBasis === 'liquidation' || limitHf === null || hf === null ? hf
+      : Math.abs(agentHf - limitHf) < Math.abs(agentHf - hf) ? limitHf : hf
+    const moved = agentHf !== null && seen !== null && Math.abs(agentHf - seen) > 0.05
     if (old || moved) {
       stale = {
-        reason: old ? `The agent answered at block ${intent.atBlock!.toLocaleString('en-US')}, more than 30 minutes ago.` : `The health factor moved from ${intent.agentHf!.toFixed(3)} to ${hf!.toFixed(3)} since the agent answered.`,
+        reason: old ? `The agent answered at block ${intent.atBlock!.toLocaleString('en-US')}, more than 30 minutes ago.` : `The health factor moved from ${intent.agentHf!.toFixed(3)} to ${seen!.toFixed(3)} since the agent answered.`,
         agentSays: intent.agentRepayUsd !== null ? `$${fmt(intent.agentRepayUsd)}` : 'not stated',
         nowNeeds: `${fmt(need, 4)} ${m.symbol} ($${fmt(need * priceUsd)})`,
       }
@@ -237,8 +255,8 @@ export async function plan(opts: { client: PublicClient; user: Address; intent: 
     ok: true, chainId: 56, user, action: intent.action,
     market: { vToken: m.vToken, underlying: m.underlying, symbol: m.symbol, decimals: m.decimals, priceUsd },
     amountRaw: amountRaw.toString(), amount, amountUsd: amount * priceUsd, bounds: { min: 0, max }, calls,
-    before: { block: head.toString(), healthFactor: hf, debtUsd: debt, weightedUsd: weighted, market: { borrowed: borrowedUnits, supplied: suppliedUnits, walletBalance } },
-    predicted: { block: head.toString(), healthFactor: hfAfter, debtUsd: debtAfter, weightedUsd: weightedAfter, market: { borrowed: borrowedAfter, supplied: suppliedAfter, walletBalance: Math.max(0, walletBalance - amount) }, simulated: !short },
+    before: { block: head.toString(), basis: view.basis, healthFactor: hf, debtUsd: debt, weightedUsd: weighted, market: { borrowed: borrowedUnits, supplied: suppliedUnits, walletBalance } },
+    predicted: { block: head.toString(), basis: view.basis, healthFactor: hfAfter, debtUsd: debtAfter, weightedUsd: weightedAfter, market: { borrowed: borrowedAfter, supplied: suppliedAfter, walletBalance: Math.max(0, walletBalance - amount) }, simulated: !short },
     gas, readAt: new Date().toISOString(), viewOnly,
     agent: { atBlock: intent.atBlock?.toString() ?? null, healthFactor: intent.action === 'repay' ? intent.agentHf : null, repayUsd: intent.action === 'repay' ? intent.agentRepayUsd : null, target: intent.action === 'repay' ? intent.targetHf : null },
     stale, capped,
@@ -254,8 +272,9 @@ export async function measure(client: PublicClient, user: Address, vToken: Addre
     client.readContract({ address: vToken, abi: vTokenAbi, functionName: 'underlying', blockNumber }),
   ])
   const bal = await client.readContract({ address: underlying, abi: erc20Abi, functionName: 'balanceOf', args: [user], blockNumber })
+  const view = venusHealth(acct.data)
   return {
-    block: blockNumber.toString(), healthFactor: acct.data.healthFactor?.value ?? null, debtUsd: acct.data.totalBorrowedUsd.value ?? 0, weightedUsd: acct.data.weightedCollateralUsd.value ?? 0,
+    block: blockNumber.toString(), basis: view.basis, healthFactor: view.health, debtUsd: view.debtUsd, weightedUsd: view.weightedUsd,
     market: { borrowed: Number(formatUnits(snap[2], decimals)), supplied: Number(formatUnits((snap[1] * snap[3]) / 10n ** 18n, decimals)), walletBalance: Number(formatUnits(bal, decimals)) },
   }
 }

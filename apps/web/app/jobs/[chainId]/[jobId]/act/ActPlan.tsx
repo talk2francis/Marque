@@ -15,7 +15,7 @@ import styles from './act.module.css'
  * the position at the current block and simulated it. The user signs from the wallet that holds the
  * position; Marque holds no authority. Afterwards the outcome is measured on chain and recorded.
  */
-interface PlanState { block: string; healthFactor: number | null; debtUsd: number; weightedUsd: number; market: { borrowed: number; supplied: number; walletBalance: number } }
+interface PlanState { block: string; basis?: 'liquidation' | 'borrow-limit'; healthFactor: number | null; debtUsd: number; weightedUsd: number; market: { borrowed: number; supplied: number; walletBalance: number } }
 type PlanOk = {
   ok: true; action: 'repay' | 'supply'; user: string
   market: { vToken: string; symbol: string; decimals: number; priceUsd: number }
@@ -31,6 +31,9 @@ const n = (v: number, dp = 2) => (v !== 0 && Math.abs(v) < 10 ** -dp ? v.toLocal
 // Above 100 a health factor carries no information (a dust remainder of interest makes it huge).
 const hf = (v: number | null) => (v === null ? 'no debt' : v > 100 ? 'over 100' : v.toFixed(3))
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+// Which of Venus's two lines a figure is on (MCS-HF-2, 21 Dec 2026). A borrow-limit figure is never called liquidation health.
+const lineOf = (s: PlanState) => (s.basis === 'liquidation' ? 'liquidation health' : s.basis === 'borrow-limit' ? 'health factor on the borrow limit' : 'health factor')
+const short = (s: PlanState) => (s.basis === 'liquidation' ? 'Liquidation health' : s.basis === 'borrow-limit' ? 'Borrow-limit HF' : 'HF')
 
 /**
  * The calls of a view-only plan (4 Nov), for whoever controls the wallet: each target and calldata to copy, and the
@@ -153,13 +156,13 @@ export function ActPlan({ chainId, jobId, agentName }: { chainId: 56 | 97; jobId
         <h2 className={styles.headline}>Done.</h2>
         <p className={styles.result}>
           {p.action === 'repay'
-            ? <>Your health factor is now <b>{hf(done.after.healthFactor)}</b>, read at block {Number(done.after.block).toLocaleString('en-US')}.</>
+            ? <>Your {lineOf(done.after)} is now <b>{hf(done.after.healthFactor)}</b>, read at block {Number(done.after.block).toLocaleString('en-US')}.</>
             : <>Your Venus {p.market.symbol} supply is now <b>{n(done.after.market.supplied, 4)}</b>, read at block {Number(done.after.block).toLocaleString('en-US')}.</>}
         </p>
         <dl className={styles.outcome}>
-          <div><dt>Before</dt><dd>{p.action === 'repay' ? `HF ${hf(p.before.healthFactor)}` : `${n(p.before.market.supplied, 4)} ${p.market.symbol}`} <span>block {Number(p.before.block).toLocaleString('en-US')}</span></dd></div>
-          <div><dt>After</dt><dd>{p.action === 'repay' ? `HF ${hf(done.after.healthFactor)}` : `${n(done.after.market.supplied, 4)} ${p.market.symbol}`} <span>block {Number(done.after.block).toLocaleString('en-US')}</span></dd></div>
-          <div><dt>Predicted</dt><dd>{p.action === 'repay' ? `HF ${hf(p.predicted.healthFactor)}` : `${n(p.predicted.market.supplied, 4)} ${p.market.symbol}`}</dd></div>
+          <div><dt>Before</dt><dd>{p.action === 'repay' ? `${short(p.before)} ${hf(p.before.healthFactor)}` : `${n(p.before.market.supplied, 4)} ${p.market.symbol}`} <span>block {Number(p.before.block).toLocaleString('en-US')}</span></dd></div>
+          <div><dt>After</dt><dd>{p.action === 'repay' ? `${short(done.after)} ${hf(done.after.healthFactor)}` : `${n(done.after.market.supplied, 4)} ${p.market.symbol}`} <span>block {Number(done.after.block).toLocaleString('en-US')}</span></dd></div>
+          <div><dt>Predicted</dt><dd>{p.action === 'repay' ? `${short(p.predicted)} ${hf(p.predicted.healthFactor)}` : `${n(p.predicted.market.supplied, 4)} ${p.market.symbol}`}</dd></div>
           <div><dt>Transactions</dt><dd>{hashes.map((h) => <a key={h} href={explorerTx(56, h)} target="_blank" rel="noreferrer">{h.slice(0, 10)}…<ArrowUpRight aria-hidden="true" /></a>)}</dd></div>
         </dl>
         <p className={styles.fine}>Recorded on {agentName}&apos;s track record as an acted-on outcome. Both reads are from chain.</p>
@@ -177,7 +180,7 @@ export function ActPlan({ chainId, jobId, agentName }: { chainId: 56 | 97; jobId
       <h2 className={styles.headline}>{verb} {n(p.amount, 4)} {p.market.symbol} {p.action === 'repay' ? `of ${view ? "this wallet's" : 'your'} Venus ${p.market.symbol} borrow` : `to Venus`}</h2>
       <p className={styles.result}>
         {p.action === 'repay'
-          ? <>{your} health factor goes from <b>{hf(p.before.healthFactor)}</b> to <b>{hf(p.predicted.healthFactor)}</b>{p.predicted.simulated === false ? ' (worked out, not simulated)' : ''}.</>
+          ? <>{your} {lineOf(p.before)} goes from <b>{hf(p.before.healthFactor)}</b> to <b>{hf(p.predicted.healthFactor)}</b>{p.predicted.simulated === false ? ' (worked out, not simulated)' : ''}{p.before.basis === 'borrow-limit' ? '. Venus\'s liquidation line could not be confirmed at this block, so this is the borrow-limit ratio, not liquidation health' : ''}.</>
           : <>{your} Venus {p.market.symbol} supply goes from <b>{n(p.before.market.supplied, 4)}</b> to <b>{n(p.predicted.market.supplied, 4)}</b>.</>}
       </p>
       {view ? (

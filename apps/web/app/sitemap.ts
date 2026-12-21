@@ -19,6 +19,7 @@ const ROUTES: Array<{ path: string; priority: number; changeFrequency: MetadataR
   { path: '/standard/MCS-REB-1', priority: 0.5, changeFrequency: 'weekly' },
   { path: '/standard/MCS-GRID-1', priority: 0.5, changeFrequency: 'weekly' },
   { path: '/standard/MCS-YIELD-1', priority: 0.5, changeFrequency: 'weekly' },
+  { path: '/standard/MCS-HF-2', priority: 0.5, changeFrequency: 'weekly' },
   { path: '/standard/MCS-HF-1', priority: 0.5, changeFrequency: 'weekly' },
   { path: '/ledger', priority: 0.7, changeFrequency: 'daily' },
   { path: '/ledger/methodology', priority: 0.5, changeFrequency: 'weekly' },

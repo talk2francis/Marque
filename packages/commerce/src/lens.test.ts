@@ -78,3 +78,20 @@ describe('health factor answer with no position', () => {
     expect((l as { hasPosition: boolean | null }).hasPosition).toBe(false)
   })
 })
+
+describe('health factor answers on Venus\'s liquidation line (MCS-HF-2, 21 Dec 2026)', () => {
+  const keel = {
+    healthFactor: 1.778, primaryCollateralSymbol: 'BNB', primaryCollateralFactor: 0.8, primaryLiquidationPriceUsd: 281.25, repayUsdToReachTarget: 100,
+    liquidationHealthFactor: 1.7, primaryLiquidationThreshold: 0.85, primaryLiquidationPriceAtThresholdUsd: 294.12, repayUsdToReachTargetLiquidationHealth: 150, targetHealthFactor: 2,
+  }
+  it('prefers the liquidation fields and never mixes in the borrow-limit ones', () => {
+    const l = normalizeAnswer('health_factor', keel) as Record<string, unknown>
+    expect(l).toMatchObject({ healthBasis: 'liquidation', healthFactor: 1.7, repayUsd: 150, liquidationPriceUsd: 294.12, liquidationThreshold: 0.85 })
+    const partial = normalizeAnswer('health_factor', { ...keel, repayUsdToReachTargetLiquidationHealth: undefined, primaryLiquidationPriceAtThresholdUsd: undefined }) as Record<string, unknown>
+    expect(partial).toMatchObject({ healthBasis: 'liquidation', repayUsd: null, liquidationPriceUsd: null })
+  })
+  it('a plain health factor keeps its basis unstated, and an answer with only the liquidation field is recognised', () => {
+    expect(normalizeAnswer('health_factor', { healthFactor: 1.5, repayUsdToReachTarget: 10 })).toMatchObject({ healthBasis: 'unstated', healthFactor: 1.5, repayUsd: 10 })
+    expect(normalizeAnswer(null, { liquidationHealthFactor: 1.2 })).toMatchObject({ kind: 'health_factor', healthBasis: 'liquidation', healthFactor: 1.2 })
+  })
+})

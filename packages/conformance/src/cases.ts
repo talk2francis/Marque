@@ -66,6 +66,18 @@ export const CASES: readonly CaseSpec[] = [
       'A genuinely at-risk third-party Venus account carrying real debt across multiple collateral markets. Chosen precisely because it is not ours: it proves the reader works on arbitrary input, and AGENTS.md forbids manufacturing our own liquidation risk for a demo.',
   },
   {
+    id: 'HF-2-venus-liquidation',
+    testId: 'MCS-HF-2',
+    subject: { address: '0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf' },
+    policy: {
+      targetHealthFactor: 2.5,
+      statement:
+        'report the account’s current liquidation health on Venus’s liquidation thresholds, with VAI counted as debt, and the exact USD of debt that must be repaid to bring it to 2.5',
+    } satisfies HfPolicy,
+    why:
+      'The MCS-HF-1 subject and target, graded on the line Venus liquidates on. Like MCS-HF-1, a listed account that has repaid is replaced by a live Venus borrower found from chain events; any account whose reading does not agree with the Comptroller’s getAccountLiquidity is skipped, never graded.',
+  },
+  {
     id: 'GRID-1-bnb-usdt',
     testId: 'MCS-GRID-1',
     subject: { address: '0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf', pair: 'BNB/USDT' },

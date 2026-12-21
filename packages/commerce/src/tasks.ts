@@ -113,7 +113,7 @@ export function validateTask(category: string, input: unknown): TaskCheck {
 
 /**
  * A complete, public example per category, for quote probes: no user data, nothing private.
- * The account is the Standard's MCS-HF-1 subject; the position is Marque's own proof-run LP.
+ * The account is the Standard's MCS-HF-1 and MCS-HF-2 subject; the position is Marque's own proof-run LP.
  */
 export const EXAMPLE_ACCOUNT = '0x60AA3AEE06E2345A17E4d4B12c53E046F4F63CAf'
 export const EXAMPLE_TASKS: Record<TaskCategory, Record<string, unknown>> = {

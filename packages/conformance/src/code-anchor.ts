@@ -2,7 +2,7 @@
 export const MCS_CODE_ANCHOR = {
   "version": 1,
   "algorithm": "SHA-256",
-  "sha256": "0x69ef839165ecdb717db9a81fea48147e2d1595fd924a5b6d68c3f03de1937b09",
+  "sha256": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
   "scope": "local MCS implementation and imported workspace source; lockfile pins external dependencies; not deployed-bytecode or issuer attestation",
   "files": [
     {
@@ -23,11 +23,11 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/cases.ts",
-      "sha256": "0xe471d3608884eb6f325b46d6750c3beb187a6c3ebfd5260104c76201941af31a"
+      "sha256": "0x62afb6c012eb3875ff42a6e25dfa86d4999da2841618299002c62243837054ed"
     },
     {
       "path": "packages/conformance/src/check.ts",
-      "sha256": "0x2b0c9f3551dca4322ea5cf0291f26d808320af33a0644f0ef23cf01654c9e8a4"
+      "sha256": "0x14eb8c6d2fdd37a7fbd2d009ae1b4c2182bee83787d0086369d3be5803fea1f9"
     },
     {
       "path": "packages/conformance/src/code-anchor-history.ts",
@@ -39,7 +39,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/harness.ts",
-      "sha256": "0xaf690ea6180cbb27b739f6e5cb4bc9bdf4b812c78777777daff8ad99384e02e1"
+      "sha256": "0x45fea3b603d3d73a36017b63ef98bdf8739456b5260010886f132b640d144afd"
     },
     {
       "path": "packages/conformance/src/hash.ts",
@@ -47,19 +47,19 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/index.ts",
-      "sha256": "0xcb0fcf1e69b7b57ab50adf799fab17b40bbda2867bf5875b80df93d0e8062e45"
+      "sha256": "0xbda6a1ffdb29b81aa7a9577d4965b1cc44cf8197370f96d0782d4736565ce882"
     },
     {
       "path": "packages/conformance/src/lens-checks.ts",
-      "sha256": "0xd93dd3bd8761f99f721bf9328fed4974c1352290e632c830bb09abe5d54fc2ac"
+      "sha256": "0xb396725337ebd7584a6ff5c6588a94b3d8ec67fbe927e7cc0023d05fb3634e3f"
     },
     {
       "path": "packages/conformance/src/portable.ts",
-      "sha256": "0x6df34db447b578ed336c355a554509fc7bdd7606e0eaccfb67e57abc32770fd6"
+      "sha256": "0x08facc846732434d5f30dd959be90262a57ebd53fd77fa8c7c8bf57eb34f5066"
     },
     {
       "path": "packages/conformance/src/stubs.ts",
-      "sha256": "0xb13e13d286f028cf19f4aee9efded5bee8ddae6fcdabcccef4a041959a1c7ac2"
+      "sha256": "0x033fd6a4a4793c1765df744172e40fc5243eef027f11709faf781bc1d9442224"
     },
     {
       "path": "packages/conformance/src/subject-discovery.ts",
@@ -72,6 +72,10 @@ export const MCS_CODE_ANCHOR = {
     {
       "path": "packages/conformance/src/tests/mcs-hf-1.ts",
       "sha256": "0xc669021112ef0f0c3b6278f97b040e62b0b0c08e1ebf76d48e44dcfb3e371263"
+    },
+    {
+      "path": "packages/conformance/src/tests/mcs-hf-2.ts",
+      "sha256": "0xbd33157a66400aa3a106193a6f735c74101337858f9f086f883401f3998cdc36"
     },
     {
       "path": "packages/conformance/src/tests/mcs-reb-1.ts",
@@ -87,7 +91,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/conformance/src/tolerances.ts",
-      "sha256": "0x574a97cda9a5152d347fba079c9b968f20f159a0a80b1a020f874d8f413cf282"
+      "sha256": "0xb9bdfff085fcd7603309630251a334c736fbc4367706311879a1ac7dfa235ee6"
     },
     {
       "path": "packages/conformance/src/types.ts",
@@ -135,7 +139,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/positions/src/index.ts",
-      "sha256": "0xafbf8bbe43295271e8743f3668661ef150a8a70d9d46327ceb5c864b6054b2be"
+      "sha256": "0xb40782080b9783fa9b46c0a595596ca49e104e8fdb34dd8849969b7d06c37ca2"
     },
     {
       "path": "packages/positions/src/pancake-v3.ts",
@@ -167,7 +171,7 @@ export const MCS_CODE_ANCHOR = {
     },
     {
       "path": "packages/positions/src/venus.ts",
-      "sha256": "0x18c9e06f261541ba93dbe4a1da9b4c4ad9fe72d8b4d5705a7b4bb8757f067956"
+      "sha256": "0x57b64da8ac7aa624e81461d144ea98cba4b4bd4e35816eb815106984e88f432a"
     },
     {
       "path": "packages/positions/src/yield.ts",
