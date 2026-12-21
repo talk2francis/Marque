@@ -1,27 +1,55 @@
 ## 21 December 2026: proposal, stages of 750 and 1,000 visitors (for review, not run)
 
 Not a result. Nothing above 500 visitors has been run, and no figure in this section is a measurement of capacity.
-The extension is in `scripts/load/external.mjs` and `.github/workflows/capacity.yml` and takes effect only when the
-pull request that adds it is merged after review.
+The change is in `scripts/load/`, `.github/workflows/capacity.yml` and this file, and takes effect only when the pull
+request that adds it is merged after review. Revised 21 Dec after the orchestrator's review.
 
-- **Same test, two more stages.** Stages 25, 50, 100, 250, 500, then 750 and 1,000, same `read-mix.js`, thresholds
-  (page p95 under 1,500 ms, API p95 under 1,500 ms, 5xx under 0.5%, no restart) and stop rules (first failed stage,
-  any 429, a health or release change, the 180-second stage deadline). The first five stages stay directly comparable
-  with every earlier run. A stage starts only if the stage before it passed.
+- **Same test, same thresholds, same stop rules.** `read-mix.js` is unchanged (SHA-256 7cc2ed4d…0e09). A stage meets
+  the target when page p95 is under 800 ms, API p95 under 1,500 ms, 5xx under 0.5% and no PM2 process restarted, over
+  a fully measured 90-second hold. A stage stops at once (k6 aborts) when page p95 passes 2 s or 5xx passes 0.5%, and
+  the runner stops on any 429, any HTTP error, a health or release change or the 180-second stage deadline. The run
+  ends at the first stage that fails; a stage starts only if the stage before it passed. The first five stages stay
+  directly comparable with every earlier run.
+- **500 stays the default and the ceiling.** The workflow gains a `max_visitors` input (500, 750 or 1,000; default
+  500). The runner refuses, before any request, a value above `APPROVED_MAX_VISITORS` in `capacity-guards.mjs`, which
+  this change leaves at 500. The relay that starts runs rebuilds every dispatch with exactly four inputs and refuses
+  any other (tested on a copy of the installed relay: `max_visitors` of 500, 750 or 1,000 are all refused), so every
+  run it starts gets the default of 500. Running 750 needs two further reviewed changes: the ceiling raised to 750 in
+  a pull request Francis merges, and a relay change (a founder paste) that accepts `max_visitors` up to its own
+  ceiling of 750. 1,000 needs the same again, and only after a 750 stage has passed with every safety check.
+- **An absolute traffic deadline.** The relay refuses a `not_before` from 01:50 to 05:30 Lagos and relies on load
+  ending by `not_before` + 33 minutes (a 30-minute start window, then one stage). The runner now enforces that
+  directly: no health check (8 s), browser page load (40 s) or k6 stage (180 s deadline, one 5 s poll, 10 s kill
+  grace) starts unless it ends by that deadline and outside 02:45 to 05:30 Lagos, and a k6 stage still running at the
+  deadline is killed. The second check holds even if the relay's start window were ever changed. A late start simply
+  runs fewer stages. The tests pin the clock and cover the boundaries: the last moment a stage may start, one
+  millisecond after it, a start at the end of the 30-minute window, a start hours late, the latest `not_before` the
+  relay accepts (01:49:59 Lagos, so the deadline is 02:22:59), and starts that would reach 02:45 or 05:30. The job
+  timeout (30 minutes, 25 before) is a second bound only. The earlier draft's 55-minute envelope is withdrawn.
+- **Recorded at every stage.** Into the run's manifest: requests and requests a second, page and API median and p95,
+  5xx and failed-request rates, every status code, TCP connect p99 (the runner's distance), data received and sent
+  (Mbit/s); and the generator's own CPU (average and peak), lowest memory available, peak load and network throughput,
+  read from `/proc` every 5 seconds. If the generator averaged 90% CPU or more, or ran under 256 MB of memory, no
+  higher stage starts, because it would measure the generator. On the server, the maintainer's monitor reads every
+  30 seconds through the run: PM2 restarts and CPU per process, memory available, the longest running statement,
+  deadlocks and edge upstream errors, and cancels the run on a restart, memory under 1 GiB, a deadlock, a statement
+  over 60 s, 20 or more edge errors in one reading, or two readings lost in a row. Real runs are started only while
+  that monitor is running.
 - **Unchanged lane.** The relay's budgets and dispatch rules (2 real runs a day, 6 a week, 60 minutes after the last,
-  15 minutes between dispatches, `not_before` refused from 01:50 to 05:30 Lagos) are not changed.
-- **Timing envelope.** Seven stages take about 15.5 minutes (each 20 s ramp, 90 s hold, 5 s down, 20 s between),
-  plus the browser step (5 minutes at most) and setup. A run may start up to 30 minutes after `not_before`, so a new
-  guard, `validateEnvelope`, lets a stage begin only if its deadline plus the pause after it ends within 55 minutes
-  of `not_before`. The latest `not_before` the relay accepts is 01:49 Lagos, so no load can reach 02:45 however late
-  GitHub starts the job. The job timeout moves from 25 to 30 minutes as a second bound.
+  15 minutes between dispatches, `not_before` refused from 01:50 to 05:30 Lagos) are not changed. The workflow keeps
+  `contents: read` and no secrets.
 - **Browser page loads, separately.** k6 fetches no images, scripts or fonts, and `read-mix.js` never requests
   `/register` or `/positions`. Before the stages, `scripts/load/browser-pages.mjs` loads `/register`, `/positions` and
-  `/quest` in headless Chromium: three cold and one warm load at 1440 x 900 and one cold at 390 x 844 per page, then
-  four cold `/register` loads at once (22 recorded loads, 5 minutes at most). It records time to first byte, DOM
-  ready, load, largest contentful paint, bytes by kind, pictures that did not load and console errors. These are page
-  loads by one browser, never visitors, and never part of a capacity figure. Only a non-200 page, a 5xx or a health or
-  release change stops the run; a measurement error is recorded and the stages still run.
+  `/quest` in headless Chromium. Per page at 1440 x 900: three cold loads, one priming load and one warm reload in the
+  same context; at 390 x 844: one cold load. Then four cold `/register` loads at once. That is 22 page loads
+  attempted; the three priming loads are not recorded, so 19 are recorded when all complete. Each load is capped at
+  30 s and the step at 5 minutes. It records time to first byte, DOM ready, load, largest contentful paint, bytes by
+  kind, pictures that did not load and console errors. These are page loads by one browser: never visitors, never
+  concurrent visitors, and never part of or compared with a k6 capacity figure. Production health and release are
+  checked before the step and before each page. The step stops at once, closes the browser so loads in flight end
+  too, and fails the job so no k6 stage starts, on a document that is not 200, any response 429 or 5xx (pictures,
+  scripts and data included), a navigation that throws (a timeout, a reset connection, anything) or a health or
+  release change. Only a Chromium that never started, or a time bound reached before a load, lets the stages run.
 - **Headroom read first.** The read-only `diag network` check (handover #23) ran on 21 Dec 09:28 UTC: virtio
   network card, one receive and one send queue, link speed not reported by the driver (the provider sets the port
   limit), fq_codel and cubic, slow start after idle off, no receive or send errors or drops since boot. At 500
@@ -29,7 +57,7 @@ pull request that adds it is merged after review.
   need about twice that, which may be above the port's limit; that is a planning figure, not a measurement. A stage
   that fails while the server's CPU and database stay idle points at the network or the generator, and is reported as
   a failure all the same.
-- **Distance.** GitHub picks the runner. Every run records TCP connect times, so each result says whether it came
+- **Distance.** GitHub picks the runner. Every stage records TCP connect p99, so each result says whether it came
   from a near or a far runner; a pass from a far runner remains the evidence that a pass does not depend on distance.
 - **Publication.** Only a stage that completed its 90-second hold and met every threshold is published, as visitors
   of the read mix (simulated readers, not people, and never transactions or money moved). Nothing is extrapolated
