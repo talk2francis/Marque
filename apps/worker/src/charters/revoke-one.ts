@@ -18,8 +18,11 @@ import { assertTestnetChain } from './signing-scope.js'
  *   (and the stored session's) before anything is sent; the revoke names that derived public key, not the stored
  *   session object, so it works for an ambiguous grant (held, failed or granting) whose session was never stored;
  * - success is KeyStore's isValidKey(agent, keyId) reading false, never the relay's answer. A key KeyStore already
- *   shows invalid is reported as such (nothing sent), never as a revocation this run made.
- * Chain 97 only. With dryRun it reads and reports, and unlocks nothing.
+ *   shows invalid is reported as such (nothing sent), never as a revocation this run made;
+ * - for an ambiguous grant (held, failed or granting) an invalid reading is not proof: a relay request from that
+ *   attempt may still register the key. Nothing is sent and the row keeps its status (outcome held_unresolved).
+ * Chain 97 only. With dryRun it reads and reports, unlocks nothing and needs no master: it checks the recorded key id
+ * against the recorded public key, and the check against the key derived from the master runs only in a real run.
  */
 const AMBIGUOUS = new Set(['held', 'failed', 'granting'])
 export function derivedKey(master: Hex, kind: CharterKind, charter: string): { publicKey: Hex; keyId: Hex } {
@@ -35,7 +38,8 @@ export interface RevokeOneDeps {
   loadAdmin: (agent: ReferenceAgent) => { key: Hex; address: Address }
   /** A session-only relay client (no watcher wallet). */
   altana: () => Promise<AltanaClient>
-  master: Hex
+  /** Needed for a real run; a dry run is secret-free and never receives it. */
+  master?: Hex
   executors: Readonly<Record<ReferenceAgent, string>>
   log: (event: string, data: Record<string, unknown>) => void
   sleep?: (ms: number) => Promise<void>
@@ -44,6 +48,7 @@ export interface RevokeOneDeps {
 export type RevokeOneResult =
   | { outcome: 'revoked'; tx: string | null; keyId: string }
   | { outcome: 'already_invalid'; keyId: string }
+  | { outcome: 'held_unresolved'; keyId: string }
   | { outcome: 'still_valid'; tx: string | null; keyId: string }
   | { outcome: 'would_revoke'; keyId: string }
   | { outcome: 'refused'; reason: string }
@@ -63,20 +68,39 @@ export async function revokeOne(charter: string, only: ReadonlySet<string> | nul
   if (!kind || AGENT_FOR_KIND[kind] !== row.agent) return refuse('the row\'s kind and agent disagree')
   const agentAddress = d.executors[row.agent]
   if (!agentAddress || row.wallet_address.toLowerCase() !== agentAddress.toLowerCase()) return refuse('the session is not owned by the configured agent executor')
-  // The key this Charter's session must have, derived again here, independently of what the row recorded.
-  const derived = derivedKey(d.master, kind, row.guard)
   const ambiguous = AMBIGUOUS.has(row.status)
   if (row.status !== 'registered' && row.status !== 'revoking' && !ambiguous) return refuse(`the row's status (${row.status}) holds no session key`)
   if (row.key_id === null && !ambiguous) return refuse('the row holds no key id')
-  if (row.key_id !== null && (!/^0x[0-9a-f]{64}$/i.test(row.key_id) || row.key_id.toLowerCase() !== derived.keyId.toLowerCase())) return refuse('the recorded key id is not the key derived for this Charter')
-  if (row.session_public_key !== null && row.session_public_key.toLowerCase() !== derived.publicKey.toLowerCase()) return refuse('the recorded public key is not the key derived for this Charter')
+  if (row.key_id !== null && !/^0x[0-9a-f]{64}$/i.test(row.key_id)) return refuse('the recorded key id is malformed')
   const storedKey = (row.session as { publicKey?: unknown } | null)?.publicKey
-  if (storedKey !== undefined && (typeof storedKey !== 'string' || storedKey.toLowerCase() !== derived.publicKey.toLowerCase())) return refuse('the stored session is not for the key derived for this Charter')
-  const keyId = derived.keyId
+  if (storedKey !== undefined && typeof storedKey !== 'string') return refuse('the stored session has no readable public key')
+  let keyId: Hex
+  let derived: { publicKey: Hex; keyId: Hex } | null = null
+  if (d.master) {
+    // The key this Charter's session must have, derived again here, independently of what the row recorded.
+    derived = derivedKey(d.master, kind, row.guard)
+    if (row.key_id !== null && row.key_id.toLowerCase() !== derived.keyId.toLowerCase()) return refuse('the recorded key id is not the key derived for this Charter')
+    if (row.session_public_key !== null && row.session_public_key.toLowerCase() !== derived.publicKey.toLowerCase()) return refuse('the recorded public key is not the key derived for this Charter')
+    if (typeof storedKey === 'string' && storedKey.toLowerCase() !== derived.publicKey.toLowerCase()) return refuse('the stored session is not for the key derived for this Charter')
+    keyId = derived.keyId
+  } else {
+    if (!d.dryRun) return refuse('a real run needs the master to derive the key')
+    // Secret-free dry run: the recorded key id, consistent with the recorded public key and stored session.
+    if (row.key_id === null) return refuse('dry run: the row records no key id, and the key can be derived only in a real run')
+    if (row.session_public_key !== null && keccak256(row.session_public_key as Hex).toLowerCase() !== row.key_id.toLowerCase()) return refuse('the recorded key id is not the hash of the recorded public key')
+    if (typeof storedKey === 'string' && keccak256(storedKey as Hex).toLowerCase() !== row.key_id.toLowerCase()) return refuse('the stored session is not for the recorded key id')
+    keyId = row.key_id as Hex
+  }
   const valid = () => d.client.readContract({ address: networkOf(97).keyStore, abi: keyStoreAbi, functionName: 'isValidKey', args: [agentAddress as Address, keyId] })
   d.log('revoke_one_scope', { charter: target, kind, agent: row.agent, keyId, status: row.status, ambiguousGrant: ambiguous })
 
   if (!(await valid())) {
+    if (ambiguous) {
+      // Not proof: a relay request from the ambiguous grant may still land. Nothing sent; the row keeps its status.
+      d.log('revoke_one_held_unresolved', { charter: target, keyId, status: row.status })
+      if (!d.dryRun) await db().execute(sql`update charter_watch_key set last_checked_at = now() where chain_id = 97 and lower(guard) = ${target}`)
+      return { outcome: 'held_unresolved', keyId }
+    }
     d.log('revoke_one_already_invalid', { charter: target, keyId })
     if (!d.dryRun) await db().execute(sql`update charter_watch_key set status = 'revoked', key_id = ${keyId}, error = 'early revocation: KeyStore already showed the key invalid, nothing sent', updated_at = now(), last_checked_at = now()
       where chain_id = 97 and lower(guard) = ${target}`)
@@ -84,6 +108,7 @@ export async function revokeOne(charter: string, only: ReadonlySet<string> | nul
   }
   if (d.dryRun) { d.log('revoke_one_would_revoke', { charter: target, keyId }); return { outcome: 'would_revoke', keyId } }
 
+  if (!derived) return refuse('a real run needs the master to derive the key')
   const admin = d.loadAdmin(row.agent)
   if (admin.address.toLowerCase() !== agentAddress.toLowerCase()) return refuse('the unlocked key is not the agent executor')
   const altana = await d.altana()

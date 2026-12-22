@@ -123,10 +123,33 @@ describe('early revocation of exactly one Range session', () => {
     expect(x.reads.every((q) => JSON.stringify((q as { args: unknown[] }).args) === JSON.stringify([BOUND, DERIVED.keyId]))).toBe(true)
   })
 
-  it('ambiguous grant that never registered: already invalid, nothing sent', async () => {
-    m.row = { ...rangeRow(), status: 'held', key_id: null, session_public_key: null, session: null }
+  it.each(['held', 'failed', 'granting'])('ambiguous grant (%s) KeyStore shows invalid: not proof, nothing sent, the row keeps its status', async (status) => {
+    m.row = { ...rangeRow(), status, key_id: null, session_public_key: null, session: null }
+    const x = deps([false])
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'held_unresolved', keyId: DERIVED.keyId })
+    expect(x.loadAdmin).not.toHaveBeenCalled()
+    expect(m.writes.map((w) => w.sql)).toEqual(['update charter_watch_key set last_checked_at = now() where chain_id = 97 and lower(guard) = $1'])
+  })
+
+  it('a registered key KeyStore shows invalid is still reported as already invalid (not ambiguous)', async () => {
     const x = deps([false])
     expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'already_invalid' })
+  })
+
+  it('a dry run needs no master: it checks the recorded key id against the recorded public key, and writes nothing', async () => {
+    const x = deps([true], { dryRun: true, master: undefined })
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'would_revoke', keyId: DERIVED.keyId })
+    expect(x.loadAdmin).not.toHaveBeenCalled()
+    expect(m.writes).toHaveLength(0)
+    m.row = { ...rangeRow(), session_public_key: `0x04${'1'.repeat(128)}` }
+    expect(await revokeOne(RANGE, new Set([RANGE]), deps([true], { dryRun: true, master: undefined }).d)).toMatchObject({ outcome: 'refused', reason: 'the recorded key id is not the hash of the recorded public key' })
+    m.row = { ...rangeRow(), key_id: null, status: 'held' }
+    expect(await revokeOne(RANGE, new Set([RANGE]), deps([true], { dryRun: true, master: undefined }).d)).toMatchObject({ outcome: 'refused' })
+  })
+
+  it('a real run without the master is refused before anything is unlocked', async () => {
+    const x = deps([true], { master: undefined })
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'refused', reason: 'a real run needs the master to derive the key' })
     expect(x.loadAdmin).not.toHaveBeenCalled()
   })
 

@@ -7,7 +7,8 @@
  *   CHARTERS_CHAINS=56,97   CHARTERS_ALTANA_KINDS=loan,grid,range   --dry-run
  *   CHARTERS_ACT_ONLY=none|0xabc…   required: the only Charters whose sessions this pass may grant or revoke
  *   CHARTERS_KEYS_EXPECT=grant      optional: this pass is meant to grant exactly the CHARTERS_ACT_ONLY Charters
- *   --dry-run                       key-free and relay-free preview: the queues read only, nothing unlocked or called
+ *   --dry-run                       secret-free preview: the queues read only; no master, no keystore, no relay, no
+ *                                   write (idle included); CHARTERS_DATABASE_URL must be in its environment
  *
  * Expected-grant mode refuses, from the key-free queue read and before any key, relay call or write, anything but a
  * first grant of exactly the allowlisted Charters on chain 97 (no v1 work, no revocation, no retry of an earlier
@@ -32,7 +33,8 @@ import { KIND_BY_CODE, V2, isCharterChain, type CharterKind, type ReferenceAgent
 import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, previewV2, wantsSession, type AgentAdmin } from './charters/v2/keys.js'
-import { agentsNeeded, anyKeyWork, pendingKeyWork } from './charters/pending.js'
+import { agentsNeeded, anyKeyWork, liveQueues, pendingKeyWork } from './charters/pending.js'
+import { readReconciled } from './charters/reconcile.js'
 import { exitCodeFor, expectGrantRefusal, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
 import { assertTestnetChain, assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
@@ -66,15 +68,23 @@ async function main() {
   const configured = (process.env['BSC_TESTNET_RPC'] ?? '').split(',').map((url) => url.trim()).filter(Boolean)
   const testnet = scopedTestnet ? [...configured, ...RPC[97]] : RPC[97]
   if (scopedTestnet) await assertTestnetEndpoints([...testnet, networkOf(97).publicRpcUrl])
-  process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
-  const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
-  if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
+  // A dry run is secret-free: its database credential comes from its own environment, and it never opens charters.env
+  // (which also holds the session master) and never reads the master or a keystore. A real pass reads the master only
+  // after the key-free read, the expected-grant preflight and the dry-run branch, and only when there is work.
+  if (DRY) {
+    if (!process.env['CHARTERS_DATABASE_URL']?.trim()) throw new Error('--dry-run needs CHARTERS_DATABASE_URL in its environment (charters.env is never opened)')
+    if (process.env['CHARTERS_SESSION_MASTER'] !== undefined) throw new Error('--dry-run refuses a session master in its environment')
+  } else process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
   // Unlocking a keystore is the costly part of a pass (scrypt, by design), and most minutes there is nothing
   // to grant or revoke. Read the pass's own queues first, without any key, and stop here when all are empty. The
   // If the queues cannot be read, stop before unlocking anything. The next scheduled pass can retry.
-  const pending = await pendingKeyWork(CHAINS).catch(() => { throw new Error('Charter key queues could not be read') })
+  // Operator reconciliation records (charters/reconcile.ts): read key-free; each lets one failed grant be tried once more.
+  const reconciled = readReconciled(DIR)
+  if (reconciled.length) log('keys_reconciled', { records: reconciled })
+  const pending = await pendingKeyWork(CHAINS, undefined, liveQueues(reconciled)).catch(() => { throw new Error('Charter key queues could not be read') })
   if (!anyKeyWork(pending)) {
-    try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify({ at: new Date().toISOString(), idle: true, pending }, null, 2)) } catch { /* best effort */ }
+    // A dry run writes nothing, idle included.
+    if (!DRY) try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify({ at: new Date().toISOString(), idle: true, pending }, null, 2)) } catch { /* best effort */ }
     await closeDb()
     finish({}, true)
     // PM2 counts an exit inside its first second as a failed start and stops restarting after max_restarts of them.
@@ -92,7 +102,7 @@ async function main() {
     const refusal = expectGrantRefusal({ chains: CHAINS, only, pending: pending.map((p) => ({ ...p, grants: p.grants.map((g) => {
       const kind = KIND_BY_CODE[g.kind]
       return { ...g, wantsSession: kind !== undefined && wantsSession(kind, g.executors, ALTANA_KINDS, executors) }
-    }) })) })
+    }) })), reconciled })
     if (refusal) {
       log('keys_expect_refused', { reason: refusal })
       await closeDb()
@@ -105,7 +115,7 @@ async function main() {
     // Key-free and relay-free: the same queues, read only. No keystore, no Altana client, no wallet, no write.
     const preview: Record<string, unknown> = { at: new Date().toISOString(), dryRun: true }
     for (const p of pending) {
-      const v2 = V2[p.chainId].fromBlock !== null ? await previewV2({ client: clientFor(p.chainId), chainId: p.chainId, altanaKinds: ALTANA_KINDS, log }) : null
+      const v2 = V2[p.chainId].fromBlock !== null ? await previewV2({ client: clientFor(p.chainId), chainId: p.chainId, altanaKinds: ALTANA_KINDS, log, reconciled }) : null
       preview[p.chainId] = { v1: { granted: 0, revoked: 0, failed: [], wouldGrant: p.v1Grants, wouldRevoke: p.v1Revokes }, v2: v2 && { granted: 0, revoked: 0, failed: [], ...v2 } }
     }
     log('keys_preview', { preview })
@@ -113,6 +123,8 @@ async function main() {
     finish(preview, false)
     return
   }
+  const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
+  if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
   const needed = agentsNeeded(pending)
   if (scopedTestnet) needed.delete('sluicegate')
   const admins = new Map<ReferenceAgent, AgentAdmin>()
@@ -144,7 +156,7 @@ async function main() {
           const wallet = await altanaKeel.createWallet({ signer: signerFromPrivateKey(a.key) })
           if (wallet.address.toLowerCase() !== a.address.toLowerCase()) throw new Error(`Altana wallet for ${agent} is not its executor address`)
         }
-        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: false, log, deferAgents, strict: expect === 'grant' })
+        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: false, log, deferAgents, strict: expect === 'grant', reconciled })
       }
       status[c] = { v1, v2 }
     } catch (e) {

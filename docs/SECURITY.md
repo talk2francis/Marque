@@ -325,3 +325,27 @@ other Charter is refused and the v1 watch never acts. A restart re-reads both st
 (duplicate, delayed receipt, restart, failed send, chain count, scope, future start; mutation-checked) and
 `act-once.integration.test.ts` (real PostgreSQL: one attempt after each closing status; a first attempt closing before
 the second worker's claim completes; fifty concurrent claimers closing at once; the unlocked race shown).
+
+**Secret-free dry runs; an ambiguous grant stays held; one claim per grant (22 Dec 2026, orchestrator item 4).**
+- **Dry runs read no secret and write nothing.** `charters-keys --dry-run` and `charters-revoke --dry-run`:
+  - take their database credential from their own environment and never open `charters.env`, which also holds the master;
+  - refuse a session master in their environment, and never read the master or a keystore;
+  - write nothing, idle passes included (no `keys-status.json`).
+  A real key pass reads the master only after the key-free read, the expected-grant preflight and the dry-run branch, and only when there is work.
+- **An unverified grant is held, in every mode.** A grant that KeyStore does not confirm for the key derived for that Charter is held, not failed. That covers a relay call that threw, a key not shown after the fallback, and a mismatched key. Before granting, KeyStore is read for the derived key; a key already shown is held, never granted again.
+- **A held row leaves `held` only on proof.** That proof is KeyStore showing the key, and the key is then revoked. A reading that shows it invalid is not proof that a pending relay request cannot still register it, so the row stays held and is read again on later passes. `charters-revoke` reports such a case as `held_unresolved` (exit 6), sends nothing and keeps the row's status.
+- **A failed v2 grant is never retried on its own.** It re-enters the grant queue, or the expected-grant preflight, only through a reconciliation record written by `charters-reconcile.ts` (`charters/reconcile.ts`). The record is:
+  - created once, never overwritten (O_EXCL), mode 600, in the Charters folder's `reconciliations/`;
+  - a full snapshot of the row at its exact `updated_at`, to the microsecond;
+  - Altana's confirmation that the earlier request is final;
+  - a KeyStore reading of any recorded key id.
+  The tool is secret-free and changes no database row. The procedure is in `docs/operations/CHARTERS_RANGE_RECONCILIATION.md`.
+- **One claim per grant.** A grant claims its row with one atomic statement (`claimV2Grant`): a new row, or a failed row reconciled at exactly its current `updated_at`, which the claim moves, so a record allows one attempt. Concurrent passes on any host cannot both reach the relay for one Charter, and held, granting and registered rows are never claimed.
+- **v1 is unchanged.** v1 sessions (`sessions.ts`) keep their old retry; every v1 guard has expired.
+- **Tests:**
+  - `charters-keys.test.ts`: reads of `charters.env` and file writes recorded; idle dry run.
+  - `v2/keys-strict.test.ts`;
+  - `charters/revoke-one.test.ts`;
+  - `charters/reconcile.test.ts`;
+  - `v2/grant-claim.integration.test.ts`: real PostgreSQL, 30 concurrent claims on a new row and on a reconciled row; stale, missing and held cases.
+  Mutation-checked: removing the claim condition, the idle dry-run guard or the held rule fails them.
