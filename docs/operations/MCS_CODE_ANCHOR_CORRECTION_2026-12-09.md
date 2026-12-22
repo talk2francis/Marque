@@ -49,7 +49,7 @@ Each production host's record covers a fixed period, and the lookup never speaks
 | Host | Period (UTC) | Evidence |
 |---|---|---|
 | First host | 18 Oct 17:34:33 to 8 Dec 00:26:27 (start of the write pause) | Checkout git reflog from its first entry; PM2 log of the test worker from 16 Nov 07:38 |
-| Replacement host | 8 Dec 01:59:02 (end of the write pause) to 9 Dec 20:24:25 (the checkout moved to 55e32e86) | Production readback of 9 Dec: checkout reflog and PM2 log (test worker started once, 8 Dec 01:43:41, at c8e302ef) |
+| Replacement host | 8 Dec 01:59:02 (end of the write pause) to 22 Dec 09:48:19 (the readback of 22 Dec) | Production readback of 9 Dec: checkout reflog and PM2 log (test worker started once, 8 Dec 01:43:41, at c8e302ef). Extended by the read-only runbook `mcs-history-readback` of 22 Dec (handover main c1345a4): every checkout move since 7 Dec, the deploy history, the test worker's own start events (8 Dec 01:43:53, 11 Dec 16:31:47, 21 Dec 09:27:36) matched by the PM2 log, and the source and anchor of every commit recomputed from git on the server |
 
 Results before, between or after these periods get `NOT_ESTABLISHED` (`outside_documented_evidence_period`). Later
 deploys are not assumed to keep the same checker, even where their source is the same; a period is extended only by
@@ -62,6 +62,19 @@ first host, the worker's last start before the result gives the loaded commit. B
 (where every commit before the correction has the same MCS source), the result is matched only if every checkout state
 carrying its recorded value up to that time had one source. Not provable for past dates: that the production checkout
 had no uncommitted edits to MCS source.
+
+On the replacement host the test worker's start log covers the whole period (from 22 Dec): a result is matched
+against the checkout as it was at the last worker start before it, and before the first start in the period against
+the checkout of the worker already running (8 Dec 01:43:53, c8e302ef, which the checkout kept until 9 Dec 20:24:25).
+The worker runs what it loaded at its start: it was not restarted by the 22 Dec deploy and rollback, so results then
+were graded by a9958ae's checker although the checkout briefly sat on 39265c7. A recorded value that is not the
+loaded checker's is never matched. Each extension changes the code anchor (this table is part of it), so results
+written after a readback stay `NOT_ESTABLISHED` until a later readback is added and released.
+
+## Example (22 Dec readback)
+Result 16523 (MCS-HF-2, Keel, 21 Dec 21:27:41 UTC) recorded 0x4017…3e2b. The worker started at 09:27:36 UTC on 21 Dec
+with the checkout at a9958ae, whose source is 0x4017…3e2b: the verifier reports `HISTORICAL_MATCH` with basis
+`WORKER_START_LOG` (`code-anchor-history.test.ts`).
 
 ## Example
 Result 16314 (MCS-HF-1, 3 Dec) recorded 0xa142…. The worker started at 09:32 UTC on 2 Dec at c1d9078, source 0x078e….

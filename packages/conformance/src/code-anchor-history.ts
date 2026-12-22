@@ -29,6 +29,12 @@ export type ProductionHost = {
   /** First time covered by the worker start log, or null when no log is held. */
   workerLogFrom: string | null
   workerStarts: readonly string[]
+  /**
+   * When the start log shows the worker running at `from` started before it, that start. The checkout had not moved
+   * between that start and `from` (evidence names the reflog), so until the first start in workerStarts the worker ran
+   * states[0], and results then are matched against that state alone, not every checkout state reached by then.
+   */
+  workerAtFrom?: string
   states: readonly CheckerState[]
 }
 
@@ -554,10 +560,14 @@ export const MCS_CHECKER_HISTORY: readonly ProductionHost[] = [
   {
     "id": "production-2",
     "from": "2026-12-08T01:59:02Z",
-    "until": "2026-12-09T20:24:25Z",
-    "evidence": "Production readback of 9 Dec (paste 35): checkout reflog (c8e302ef from 7 Dec 07:50:08 UTC until it moved to 55e32e86 at 9 Dec 20:24:25 UTC) and PM2 log (marque-conform started once, 8 Dec 01:43:41 UTC, before the write pause ended). Stabilization check of 9 Dec 08:48:59 UTC: 0 restarts. The period ends at the checkout move; later periods are added only from a later readback.",
-    "workerLogFrom": null,
-    "workerStarts": [],
+    "until": "2026-12-22T09:48:19Z",
+    "evidence": "Production readback of 9 Dec (paste 35): checkout reflog (c8e302ef from 7 Dec 07:50:08 UTC until it moved to 55e32e86 at 9 Dec 20:24:25 UTC) and PM2 log (marque-conform started once, 8 Dec 01:43:41 UTC, before the write pause ended). Stabilization check of 9 Dec 08:48:59 UTC: 0 restarts. Extended by the readback of 22 Dec 09:48:19 UTC (handover runbook mcs-history-readback, run 20261222T094818Z, from handover main c1345a4): checkout reflog of every move from 7 Dec 07:50:08 UTC (19 entries, working tree equal to HEAD at the readback); web-history (15 switches); the worker's own start events in marque-conform-out.log, which covers 8 Dec 01:43:53 UTC to the readback (starts 8 Dec 01:43:53, 11 Dec 16:31:47, 21 Dec 09:27:36 UTC), matched by the PM2 daemon log (server time CET) and PM2's current start (21 Dec 09:27:32 UTC, 2 restarts); source and anchor of every commit recomputed from git on the server. The worker has no lazy imports in the MCS scope, so it runs the code present when it started. The period ends at the readback; later results wait for a later readback.",
+    "workerLogFrom": "2026-12-08T01:59:02Z",
+    "workerAtFrom": "2026-12-08T01:43:53.448Z",
+    "workerStarts": [
+      "2026-12-11T16:31:47.689Z",
+      "2026-12-21T09:27:36.385Z"
+    ],
     "states": [
       {
         "from": "2026-12-08T01:59:02Z",
@@ -566,6 +576,142 @@ export const MCS_CHECKER_HISTORY: readonly ProductionHost[] = [
         ],
         "source": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
         "anchor": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f"
+      },
+      {
+        "from": "2026-12-09T20:24:25Z",
+        "commits": [
+          "55e32e86fe0659e396328681dae8bfb90700810b"
+        ],
+        "source": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
+        "anchor": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f"
+      },
+      {
+        "from": "2026-12-10T07:22:18Z",
+        "commits": [
+          "c8e302ef0a650fdd8c094914df1503553d0a9590"
+        ],
+        "source": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
+        "anchor": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f"
+      },
+      {
+        "from": "2026-12-10T07:23:54Z",
+        "commits": [
+          "55e32e86fe0659e396328681dae8bfb90700810b"
+        ],
+        "source": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
+        "anchor": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f"
+      },
+      {
+        "from": "2026-12-10T18:11:24Z",
+        "commits": [
+          "b81051bf34408da6d0b89dd416063ef8ccecbc0b"
+        ],
+        "source": "0x078e4957f97e2f6c20c44f77f479c6602733231673519547a061f2074a070503",
+        "anchor": "0xa142a1a4d6e2395c3032b8e683d731b5f021f5b5568ec55d383d005be56dde3f"
+      },
+      {
+        "from": "2026-12-11T15:46:54Z",
+        "commits": [
+          "00b5769bfdb854234d0a377f9383412449b488d0"
+        ],
+        "source": "0x783966264232e1d679201c6de7b11135c345c77f5b4c7c65076ed837f2228a59",
+        "anchor": "0x783966264232e1d679201c6de7b11135c345c77f5b4c7c65076ed837f2228a59"
+      },
+      {
+        "from": "2026-12-12T18:40:24Z",
+        "commits": [
+          "d8d5bc59c027b54c6c954796f4cb65841268a77e"
+        ],
+        "source": "0x783966264232e1d679201c6de7b11135c345c77f5b4c7c65076ed837f2228a59",
+        "anchor": "0x783966264232e1d679201c6de7b11135c345c77f5b4c7c65076ed837f2228a59"
+      },
+      {
+        "from": "2026-12-18T16:57:44Z",
+        "commits": [
+          "eb29e8a823cd6ae0956e63a49c62997fd72d765b"
+        ],
+        "source": "0xe91c24fbd9e0f24512396f5ab4d8347f3892e1a2c83655464063f7bd58e64985",
+        "anchor": "0xe91c24fbd9e0f24512396f5ab4d8347f3892e1a2c83655464063f7bd58e64985"
+      },
+      {
+        "from": "2026-12-20T22:32:49Z",
+        "commits": [
+          "4790f1c6d4005b3c962a86191769d62acac0407b"
+        ],
+        "source": "0xe91c24fbd9e0f24512396f5ab4d8347f3892e1a2c83655464063f7bd58e64985",
+        "anchor": "0xe91c24fbd9e0f24512396f5ab4d8347f3892e1a2c83655464063f7bd58e64985"
+      },
+      {
+        "from": "2026-12-20T23:09:07Z",
+        "commits": [
+          "f97965e5b3491183a1a015e7d32cafac47daf29b"
+        ],
+        "source": "0xc92da74cd8ed9959a1590b7e943c3aa657be54c9ace0e29059b7d650f6e9ad3f",
+        "anchor": "0xc92da74cd8ed9959a1590b7e943c3aa657be54c9ace0e29059b7d650f6e9ad3f"
+      },
+      {
+        "from": "2026-12-21T00:08:37Z",
+        "commits": [
+          "9b461cdc22e08e2d5769e89f957e962715631623"
+        ],
+        "source": "0x69ef839165ecdb717db9a81fea48147e2d1595fd924a5b6d68c3f03de1937b09",
+        "anchor": "0x69ef839165ecdb717db9a81fea48147e2d1595fd924a5b6d68c3f03de1937b09"
+      },
+      {
+        "from": "2026-12-21T08:10:20Z",
+        "commits": [
+          "4648634cd9d9d7aef0cf3d54dab9614a0a5b3306"
+        ],
+        "source": "0x69ef839165ecdb717db9a81fea48147e2d1595fd924a5b6d68c3f03de1937b09",
+        "anchor": "0x69ef839165ecdb717db9a81fea48147e2d1595fd924a5b6d68c3f03de1937b09"
+      },
+      {
+        "from": "2026-12-21T09:15:45Z",
+        "commits": [
+          "a9958aed323a81f772ca5f28e63825749926da19"
+        ],
+        "source": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
+        "anchor": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b"
+      },
+      {
+        "from": "2026-12-21T10:51:22Z",
+        "commits": [
+          "1a1c7318d12e5aef5b37f12b55663f5ce0911fe0"
+        ],
+        "source": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
+        "anchor": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b"
+      },
+      {
+        "from": "2026-12-21T11:21:31Z",
+        "commits": [
+          "d1f047662958f9c3ecaac49f2961d8b34a25271a"
+        ],
+        "source": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
+        "anchor": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b"
+      },
+      {
+        "from": "2026-12-21T11:39:36Z",
+        "commits": [
+          "2fe79fd429aa5bc24efe5a88e716823129fe87ab"
+        ],
+        "source": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
+        "anchor": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b"
+      },
+      {
+        "from": "2026-12-22T07:24:50Z",
+        "commits": [
+          "39265c7a7666baffedd79d7a968b8afbfd0cd0a7"
+        ],
+        "source": "0x854cfd75ec49a87ff4e7a7a7475252ab718c81629a8c00162087a5a7e50f33cd",
+        "anchor": "0x854cfd75ec49a87ff4e7a7a7475252ab718c81629a8c00162087a5a7e50f33cd"
+      },
+      {
+        "from": "2026-12-22T07:42:03Z",
+        "commits": [
+          "2fe79fd429aa5bc24efe5a88e716823129fe87ab"
+        ],
+        "source": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b",
+        "anchor": "0x40177512731a641891990398d43aac58aa2f619725781bde8dd6cd23a3243e2b"
       }
     ]
   }
@@ -597,6 +743,10 @@ export function historicalChecker(recordedAnchor: string, ranAt: string, selecti
     // The worker that wrote this result started at `start` and loaded the checkout as it was then.
     const loaded = stateAt(Date.parse(start))
     candidates = loaded ? [loaded] : []
+    basis = 'WORKER_START_LOG'
+  } else if (host.workerLogFrom !== null && at >= Date.parse(host.workerLogFrom) && host.workerAtFrom !== undefined) {
+    // The log covers this time with no start yet: the worker running at `from` wrote it, with states[0] loaded.
+    candidates = [host.states[0]!]
     basis = 'WORKER_START_LOG'
   } else {
     // No start log: any state carrying the recorded anchor that the checkout had reached by then could be loaded.
