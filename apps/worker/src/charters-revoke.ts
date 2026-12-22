@@ -1,0 +1,61 @@
+/**
+ * charters-revoke: revoke ONE v2 Charter's agent session early, on chain 97, and verify it on KeyStore. One run, then
+ * exit. It does not end the Charter, does not act, and does not touch any other key (charters/revoke-one.ts).
+ *
+ *   CHARTERS_ACT_ONLY=<the Charter>  required, and must name exactly the Charter given below
+ *   node --import tsx src/charters-revoke.ts --charter 0x7D18…Ed57 [--dry-run]
+ *
+ * Exit: 0 revoked by this run and verified on KeyStore; 3 KeyStore already showed the key invalid (nothing sent);
+ * 5 a dry run that found a valid key it would revoke; 2 sent but KeyStore still shows the key; 4 refused before
+ * anything was unlocked; 1 any other error.
+ */
+import { readFileSync } from 'node:fs'
+import { createPublicClient, fallback, type Address, type Hex, type PublicClient } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
+import { bscTestnet } from 'viem/chains'
+import { closeDb } from '@marque/db'
+import { loadKeystore } from '@marque/commerce'
+import type { ReferenceAgent } from '@marque/charters'
+import { requireActAllowlist } from './charters/act-allowlist.js'
+import { altanaFor, networkOf } from './charters/sessions.js'
+import { revokeOne } from './charters/revoke-one.js'
+import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
+
+const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
+const DRY = process.argv.includes('--dry-run')
+const arg = (name: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : undefined }
+const KEYSTORE: Record<ReferenceAgent, string> = { keel: 'keel-watcher', lattice: 'lattice-executor', bound: 'bound-executor', sluicegate: 'sluicegate-executor' }
+const RPC97 = ['https://bsc-testnet-rpc.publicnode.com', 'https://data-seed-prebsc-1-s1.bnbchain.org:8545', 'https://data-seed-prebsc-2-s1.bnbchain.org:8545']
+const log = (event: string, data: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), worker: 'charters-revoke', event, ...data }))
+const readEnv = (name: string) => { try { return readFileSync(`${DIR}/charters.env`, 'utf8').match(new RegExp(`^${name}=(.+)$`, 'm'))?.[1]?.trim() } catch { return undefined } }
+
+async function main() {
+  const charter = arg('--charter') ?? ''
+  if ((process.env['CHARTERS_CHAINS'] ?? '97') !== '97') throw new Error('charters-revoke runs on chain 97 only')
+  const only = requireActAllowlist('charters-revoke revokes a session')
+  const floor = signingFloor(97)
+  const executors = signingExecutors(floor)
+  const configured = (process.env['BSC_TESTNET_RPC'] ?? '').split(',').map((u) => u.trim()).filter(Boolean)
+  const urls = [...configured, ...RPC97]
+  await assertTestnetEndpoints([...urls, networkOf(97).publicRpcUrl])
+  const client = createPublicClient({ chain: bscTestnet, transport: fallback(urls.map((u) => testnetReceiptTransport(u))) }) as PublicClient
+  process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
+  const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
+  if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
+  let loaded = 0
+  const r = await revokeOne(charter, only, {
+    client, master, executors, log, dryRun: DRY,
+    loadAdmin: (agent) => {
+      if (++loaded > 1) throw new Error('only one admin key may be unlocked')
+      const key = loadKeystore(`${DIR}/${KEYSTORE[agent]}`)
+      log('revoke_one_loaded', { agent })
+      return { key, address: privateKeyToAccount(key).address as Address }
+    },
+    altana: () => altanaFor([97], { address: executors.keel as Address, master }),
+  })
+  await closeDb()
+  log('revoke_one_outcome', { ...r, dryRun: DRY })
+  process.exitCode = { revoked: 0, still_valid: 2, already_invalid: 3, refused: 4, would_revoke: 5 }[r.outcome]
+}
+
+main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1) })
