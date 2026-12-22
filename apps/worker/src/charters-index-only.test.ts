@@ -61,7 +61,7 @@ describe('--index-only is key-free catch-up', () => {
   })
 
   it('refuses mainnet, an acting kind, an allowlisted Charter, keys in the worker, or a master in its environment', async () => {
-    for (const bad of [{ CHARTERS_CHAINS: '56,97' }, { CHARTERS_V2_KINDS: 'range' }, { CHARTERS_ACT_ONLY: '0x7d1817bd605cfd4c51a943d2fe8e72c38600ed57' }, { CHARTERS_KEYS_IN_WORKER: '1' }, { CHARTERS_ALTANA: '1' }, { CHARTERS_SESSION_MASTER: `0x${'6'.repeat(64)}` }]) {
+    for (const bad of <Array<Record<string, string>>>[{ CHARTERS_CHAINS: '56,97' }, { CHARTERS_V2_KINDS: 'range' }, { CHARTERS_ACT_ONLY: '0x7d1817bd605cfd4c51a943d2fe8e72c38600ed57' }, { CHARTERS_KEYS_IN_WORKER: '1' }, { CHARTERS_ALTANA: '1' }, { CHARTERS_SESSION_MASTER: `0x${'6'.repeat(64)}` }]) {
       m.calls = []
       const lines = await start({ ...INDEX_ONLY_PINS, ...bad })
       expect(lines.some((l) => l['event'] === 'error' && String(l['message']).startsWith('--index-only refused'))).toBe(true)
