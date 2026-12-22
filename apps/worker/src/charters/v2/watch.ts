@@ -11,7 +11,7 @@ import type { AltanaClient } from '../sessions.js'
 import { LATE_LANDING_WINDOW_MS, STALE_ERROR, droppedTx, lateLanding } from '../settle.js'
 import { assertTestnetChain, checkTestnetCharter, signingExecutors, signingFloor } from '../signing-scope.js'
 import { actAllowlist, allowsCharter } from '../act-allowlist.js'
-import { actOnce, actOnceChainRefusal, attemptInsert } from '../act-once.js'
+import { actOnce, actOnceChainRefusal, attemptInsert, claimAttempt } from '../act-once.js'
 
 /**
  * Watching and acting for v2 charters (AGENTS.md C1, C10). The chain decides: a charter is only ever asked. Every
@@ -242,15 +242,16 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
       const once = actOnce()
       if (once) {
         if (choice.supersede) { ctx.log('v2_act_once_no_supersede', { chainId: ctx.chainId, charter, kind }); continue }
-        const refusal = await actOnceChainRefusal(ctx.client, once, charter)
+        const refusal = await actOnceChainRefusal(ctx.client, once, charter, ctx.chainId, kind)
         if (refusal) { ctx.log('v2_act_once_refused', { chainId: ctx.chainId, charter, kind, reason: refusal }); continue }
       }
       if (choice.supersede && openRow) await close(openRow.id, 'superseded', { error: 'the agent had not landed within the grace window; the backup acts' })
       let id: string
       try {
-        const [row] = rowsOf<{ id: string }>(await db().execute(attemptInsert({ chainId: ctx.chainId, charter, path: choice.path, sender: from, leaseSeconds: LEASE_MS / 1000, once })))
-        if (!row) { ctx.log('v2_act_once_spent', { chainId: ctx.chainId, charter, kind }); continue }
-        id = row.id
+        const attempt = { chainId: ctx.chainId, charter, path: choice.path, sender: from, leaseSeconds: LEASE_MS / 1000 }
+        const claimed = once ? await claimAttempt({ ...attempt, once }) : rowsOf<{ id: string }>(await db().execute(attemptInsert({ ...attempt, once: null })))[0]?.id ?? null
+        if (!claimed) { ctx.log('v2_act_once_spent', { chainId: ctx.chainId, charter, kind }); continue }
+        id = claimed
       } catch { continue } // another worker holds the open attempt
       try {
         const ref = await send(ctx, kind, charter, choice.path, k?.session, id)

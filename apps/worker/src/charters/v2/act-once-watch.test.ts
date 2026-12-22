@@ -2,19 +2,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import type { SQL } from 'drizzle-orm'
 import { WOULD_ACT, type CharterKind } from '@marque/charters'
-import { parseActOnce } from '../act-once'
+import { actOnceChainRefusal, actOnceKindRefusal, assertActOnceScope, parseActOnce } from '../act-once'
 
 // Offline: the database is an in-memory charter_attempt table that survives a module reload (a process restart), and
 // the chain is a stub whose Charter action count the test sets. The SQL guard itself is tested against PostgreSQL in
 // act-once.integration.test.ts; here the stub applies the same rule (no attempt since <since>) to the insert.
 const RANGE = '0x7d1817bd605cfd4c51a943d2fe8e72c38600ed57' // the E5 Range Keeper (chain 97)
 const OTHER = '0xf21cd1f495df89dd37e77315e1a29a5d9cc122a8'
-const SINCE = '2026-12-23T10:00:00Z'
+const SINCE = '2026-12-20T10:00:00Z'
 const dialect = new PgDialect()
 type Attempt = { id: string; address: string; status: string; prepared_at: number; path: string }
 const db = vi.hoisted(() => ({ attempts: [] as Attempt[], armed: [] as string[], n: 0 }))
+const fakeDb = vi.hoisted(() => ({ obj: null as unknown }))
 vi.mock('@marque/db', () => ({
-  chartersDb: () => ({
+  chartersDb: () => fakeDb.obj,
+}))
+fakeDb.obj = {
+    transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(fakeDb.obj),
     execute: async (q: SQL) => {
       const { sql: raw, params } = dialect.sqlToQuery(q)
       const text = raw.replace(/\s+/g, ' ').trim()
@@ -42,8 +46,7 @@ vi.mock('@marque/db', () => ({
       }
       return { rows: [] }
     },
-  }),
-}))
+}
 vi.mock('./keys.js', async (original) => ({ ...(await original<typeof import('./keys.js')>()), sessionForV2: () => ({ stub: true }) }))
 vi.mock('../signing-scope.js', async (original) => ({
   ...(await original<typeof import('../signing-scope.js')>()),
@@ -53,6 +56,7 @@ vi.mock('../signing-scope.js', async (original) => ({
 const wouldAct = [...WOULD_ACT.range][0]!
 let clock = Date.parse(SINCE) + 60_000
 let chainActions = 0n
+let sendFails = false
 async function pass(addresses: string[], opts: { restart?: boolean } = {}) {
   if (opts.restart) vi.resetModules() // module state (cadence, degraded, samples) is lost; the table and chain are not
   const { watchOnceV2 } = await import('./watch')
@@ -61,7 +65,7 @@ async function pass(addresses: string[], opts: { restart?: boolean } = {}) {
   vi.setSystemTime(clock)
   db.armed = addresses
   const logs: string[] = []
-  const altana = { execute: vi.fn(async () => ({ callsId: 'x' })) }
+  const altana = { execute: vi.fn(async () => { if (sendFails) throw new Error('relay refused'); return { callsId: 'x' } }) }
   const sendTransaction = vi.fn(async () => `0x${'c'.repeat(64)}`)
   const client = {
     getBlockNumber: vi.fn(async () => 1n),
@@ -81,7 +85,7 @@ async function pass(addresses: string[], opts: { restart?: boolean } = {}) {
 const close = (status: string) => { for (const a of db.attempts) if (['prepared', 'sent', 'pending'].includes(a.status)) a.status = status }
 
 describe('CHARTERS_ACT_ONCE: one action, persistently', () => {
-  beforeEach(() => { db.attempts = []; db.n = 0; chainActions = 0n; process.env['CHARTERS_ACT_ONLY'] = RANGE; process.env['CHARTERS_ACT_ONCE'] = `${RANGE}@0@${SINCE}` })
+  beforeEach(() => { db.attempts = []; db.n = 0; chainActions = 0n; sendFails = false; process.env['CHARTERS_ACT_ONLY'] = RANGE; process.env['CHARTERS_ACT_ONCE'] = `${RANGE}@0@${SINCE}` })
   afterEach(() => { delete process.env['CHARTERS_ACT_ONLY']; delete process.env['CHARTERS_ACT_ONCE']; vi.useRealTimers() })
 
   it('duplicate: the first pass sends once; later passes never send again, whatever happened to the first attempt', async () => {
@@ -130,6 +134,41 @@ describe('CHARTERS_ACT_ONCE: one action, persistently', () => {
     expect((await pass([RANGE])).sends).toBe(1)
     close('failed')
     expect((await pass([RANGE])).sends).toBe(1)
+  })
+
+  it('failed send: the relay refused, the attempt closed as failed, and no later pass tries again', async () => {
+    sendFails = true
+    const first = await pass([RANGE])
+    expect(first.logs).toContain('v2_act_send_failed')
+    expect(db.attempts.map((a) => a.status)).toEqual(['failed'])
+    sendFails = false
+    expect((await pass([RANGE])).sends).toBe(0)
+    expect((await pass([RANGE], { restart: true })).sends).toBe(0)
+  })
+
+  it('scope: chain 97 and the Range Keeper kind only, CHARTERS_ACT_ONLY exactly that Charter, V2 kinds exactly range', () => {
+    const once = parseActOnce(`${RANGE}@0@${SINCE}`)
+    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set(['range']) })).not.toThrow()
+    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [56, 97], v2Kinds: new Set(['range']) })).toThrow(/chain 97/)
+    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set(['range', 'grid']) })).toThrow(/V2_KINDS=range/)
+    expect(() => assertActOnceScope(once, new Set([RANGE, OTHER]), { chains: [97], v2Kinds: new Set(['range']) })).toThrow(/exactly the same Charter/)
+  })
+
+  it('reads the Charter: a Range Keeper on chain 97 only, before the worker starts and before every attempt', async () => {
+    const once = parseActOnce(`${RANGE}@0@${SINCE}`)!
+    const chain = (id: number, kind: number) => ({ getChainId: async () => id, readContract: async ({ functionName }: { functionName: string }) => (functionName === 'kind' ? kind : functionName === 'KIND_RANGE_KEEPER' ? 4 : 0n) })
+    expect(await actOnceKindRefusal(chain(97, 4) as never, once)).toBeNull()
+    expect(await actOnceKindRefusal(chain(97, 3) as never, once)).toMatch(/not a Range Keeper/)
+    expect(await actOnceKindRefusal(chain(56, 4) as never, once)).toMatch(/chain 97/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 56, 'range')).toMatch(/chain 97/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'grid')).toMatch(/Range Keeper/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'range')).toBeNull()
+  })
+
+  it('refuses a budget that starts in the future', () => {
+    expect(() => parseActOnce(`${RANGE}@0@2099-01-01T00:00:00Z`)).toThrow(/future/)
+    expect(() => parseActOnce(`${RANGE}@0@2026-12-23T10:00:00Z`, Date.parse('2026-12-22T12:00:00Z'))).toThrow(/future/)
+    expect(parseActOnce(`${RANGE}@0@2026-12-22T10:00:00Z`, Date.parse('2026-12-22T12:00:00Z'))).not.toBeNull()
   })
 
   it('parses only the exact form', () => {

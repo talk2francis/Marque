@@ -312,12 +312,16 @@ a valid key, 2 sent but still valid, 4 refused. Test: `charters/revoke-one.test.
 **One-action containment (22 Dec 2026).** A time window (grant, allow 30 minutes, revoke) does not bound a Charter to
 one action: a second pass, a backup superseding a slow agent, a late receipt or a restart can each act again inside it.
 `CHARTERS_ACT_ONCE=<Charter>@<actions before>@<since>` (`charters/act-once.ts`) allows at most one attempt on that
-Charter, ever, through two persistent stops: the attempt INSERT itself refuses when any attempt on that Charter was
-prepared since `<since>`, in any status (failed, dropped, superseded and never-sent attempts count, since any may have
-been broadcast), with the open-attempt unique index refusing a concurrent second insert; and before every attempt the
-Charter's own `actions()` counter must still equal `<actions before>`, so an action that landed late, by any sender,
-ends the budget even if the row was lost. Under it a backup never supersedes, any other Charter is refused, the v1
-watch never acts, and `CHARTERS_ACT_ONLY` must name exactly the same Charter. A restart re-reads both stops. Tests:
-`v2/act-once-watch.test.ts` (duplicate, delayed receipt, restart, chain count, other Charter, unchanged without it;
-mutation-checked) and `act-once.integration.test.ts` (real PostgreSQL: one row after each closing status, one row
-from twenty concurrent inserts on separate connections).
+Charter, ever, through two persistent stops. First, the claim: one transaction that takes a per-Charter advisory lock
+and inserts the attempt only if no attempt on that Charter was prepared since `<since>`, in any status (failed,
+dropped, superseded and never-sent attempts count, since any may have been broadcast). The lock matters: a check inside
+a lone INSERT uses a snapshot taken when that statement began, so a first attempt that is inserted, committed and
+closed while a second worker's INSERT runs is invisible to it, and the open-attempt index no longer stops it (the
+integration test reproduces this). Second, before every attempt the Charter's own `actions()` counter must still equal
+`<actions before>`, so an action that landed late, by any sender, ends the budget even if the row was lost. A budget
+starting in the future is refused. It runs on chain 97 only, with `CHARTERS_V2_KINDS=range`, on a Charter that reads as
+a Range Keeper on chain, and `CHARTERS_ACT_ONLY` naming exactly that Charter; under it a backup never supersedes, any
+other Charter is refused and the v1 watch never acts. A restart re-reads both stops. Tests: `v2/act-once-watch.test.ts`
+(duplicate, delayed receipt, restart, failed send, chain count, scope, future start; mutation-checked) and
+`act-once.integration.test.ts` (real PostgreSQL: one attempt after each closing status; a first attempt closing before
+the second worker's claim completes; fifty concurrent claimers closing at once; the unlocked race shown).

@@ -37,7 +37,7 @@ import { indexOnce } from './charters/indexer.js'
 import { actAllowlist, requireActAllowlist } from './charters/act-allowlist.js'
 import { indexOnlyRefusals } from './charters/index-only.js'
 import { readSessionMaster } from './charters/master.js'
-import { actOnce, assertActOnceScope } from './charters/act-once.js'
+import { actOnce, actOnceKindRefusal, assertActOnceScope } from './charters/act-once.js'
 import { altanaFor, networkOf, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
 import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
@@ -114,7 +114,8 @@ async function main() {
   const canAct = ALTANA_ON || BACKUP_ON || (V2_ON && V2_KINDS.has('yield'))
   const only = canAct ? requireActAllowlist('this worker has an acting path on') : actAllowlist()
   const once = actOnce()
-  assertActOnceScope(once, only)
+  assertActOnceScope(once, only, { chains: CHAINS, v2Kinds: V2_KINDS })
+  if (once) { const refusal = await actOnceKindRefusal(client(97), once); if (refusal) throw new Error(`CHARTERS_ACT_ONCE refused: ${refusal}`) }
   mkdirSync(DIR, { recursive: true })
   // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master. An
   // index-only worker never opens that file: its refusals above require the URL in its own environment.
