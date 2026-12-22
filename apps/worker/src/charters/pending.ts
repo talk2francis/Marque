@@ -1,23 +1,25 @@
 import { AGENT_FOR_KIND, KIND_BY_CODE, V2, type CharterChainId, type ReferenceAgent } from '@marque/charters'
 import { sessionGrantQueue, sessionRevokeQueue } from './sessions.js'
-import { v2GrantQueue, v2RevokeQueue } from './v2/keys.js'
+import { v2GrantQueue, v2RevokeQueue, type Reconciled } from './v2/keys.js'
 
 export interface PendingKeyWork {
   chainId: CharterChainId; v1Grants: number; v1Revokes: number; v2Grants: number; v2Revokes: number
   /** The agents whose admin key this work needs: the watcher (Keel) for any v1 work, each v2 row's kind agent. */
   agents: ReferenceAgent[]
   /** The v2 grant queue's rows: which Charter, its kind and named executors, and its key row's status (null: never tried). */
-  grants: Array<{ address: string; kind: number; executors: string[]; keyStatus: string | null }>
+  grants: Array<{ address: string; kind: number; executors: string[]; keyStatus: string | null; keyUpdatedAt: string | null }>
 }
 
 /** The four queues a key pass would work through on one chain. Exported with injectable readers for the tests. */
 export interface KeyQueues {
   v1Grants(chainId: CharterChainId): Promise<unknown[]>
   v1Revokes(chainId: CharterChainId): Promise<unknown[]>
-  v2Grants(chainId: CharterChainId): Promise<Array<{ kind: number; address?: string; executors?: string[]; key_status?: string | null }>>
+  v2Grants(chainId: CharterChainId): Promise<Array<{ kind: number; address?: string; executors?: string[]; key_status?: string | null; key_updated_at?: string | null }>>
   v2Revokes(chainId: CharterChainId): Promise<Array<{ agent: ReferenceAgent }>>
 }
-const LIVE: KeyQueues = { v1Grants: sessionGrantQueue, v1Revokes: sessionRevokeQueue, v2Grants: v2GrantQueue, v2Revokes: v2RevokeQueue }
+/** The live queues; failed grants re-enter the v2 grant queue only through an operator reconciliation record. */
+export const liveQueues = (reconciled: Reconciled = []): KeyQueues => ({ v1Grants: sessionGrantQueue, v1Revokes: sessionRevokeQueue, v2Grants: (c) => v2GrantQueue(c, reconciled), v2Revokes: v2RevokeQueue })
+const LIVE: KeyQueues = liveQueues()
 
 /**
  * What a key pass would find to do, read without any key (S11 stays intact: admin keys are still loaded only by the
@@ -41,7 +43,7 @@ export async function pendingKeyWork(chains: readonly CharterChainId[], hasV2: (
     for (const g of g2) { const kind = KIND_BY_CODE[g.kind]; if (kind) agents.add(AGENT_FOR_KIND[kind]) }
     for (const r of r2) agents.add(r.agent)
     out.push({ chainId, v1Grants: g1.length, v1Revokes: r1.length, v2Grants: g2.length, v2Revokes: r2.length, agents: [...agents].sort(),
-      grants: g2.map((g) => ({ address: (g.address ?? '').toLowerCase(), kind: g.kind, executors: g.executors ?? [], keyStatus: g.key_status ?? null })) })
+      grants: g2.map((g) => ({ address: (g.address ?? '').toLowerCase(), kind: g.kind, executors: g.executors ?? [], keyStatus: g.key_status ?? null, keyUpdatedAt: g.key_updated_at ?? null })) })
   }
   return out
 }

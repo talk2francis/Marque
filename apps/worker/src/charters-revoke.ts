@@ -6,6 +6,7 @@
  *   node --import tsx src/charters-revoke.ts --charter 0x7D18…Ed57 [--dry-run]
  *
  * Exit: 0 revoked by this run and verified on KeyStore; 3 KeyStore already showed the key invalid (nothing sent);
+ * 6 an ambiguous grant whose key KeyStore shows invalid now: not proof, nothing sent, the row keeps its status;
  * 5 a dry run that found a valid key it would revoke; 2 sent but KeyStore still shows the key; 4 refused before
  * anything was unlocked; 1 any other error.
  */
@@ -39,9 +40,16 @@ async function main() {
   const urls = [...configured, ...RPC97]
   await assertTestnetEndpoints([...urls, networkOf(97).publicRpcUrl])
   const client = createPublicClient({ chain: bscTestnet, transport: fallback(urls.map((u) => testnetReceiptTransport(u))) }) as PublicClient
-  process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
-  const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
-  if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
+  // A dry run is secret-free: database credential from its own environment, charters.env never opened, no master.
+  let master: Hex | undefined
+  if (DRY) {
+    if (!process.env['CHARTERS_DATABASE_URL']?.trim()) throw new Error('--dry-run needs CHARTERS_DATABASE_URL in its environment (charters.env is never opened)')
+    if (process.env['CHARTERS_SESSION_MASTER'] !== undefined) throw new Error('--dry-run refuses a session master in its environment')
+  } else {
+    process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
+    master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
+    if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
+  }
   let loaded = 0
   const r = await revokeOne(charter, only, {
     client, master, executors, log, dryRun: DRY,
@@ -51,11 +59,11 @@ async function main() {
       log('revoke_one_loaded', { agent })
       return { key, address: privateKeyToAccount(key).address as Address }
     },
-    altana: () => altanaFor([97], { address: executors.keel as Address, master }),
+    altana: () => { if (!master) throw new Error('no relay client in a dry run'); return altanaFor([97], { address: executors.keel as Address, master }) },
   })
   await closeDb()
   log('revoke_one_outcome', { ...r, dryRun: DRY })
-  process.exitCode = { revoked: 0, still_valid: 2, already_invalid: 3, refused: 4, would_revoke: 5 }[r.outcome]
+  process.exitCode = { revoked: 0, still_valid: 2, already_invalid: 3, refused: 4, would_revoke: 5, held_unresolved: 6 }[r.outcome]
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1) })

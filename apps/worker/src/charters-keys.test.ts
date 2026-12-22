@@ -9,8 +9,17 @@ const addr = (dir: keyof typeof KEYS) => privateKeyToAccount(KEYS[dir]).address
 const m = vi.hoisted(() => ({
   pending: [] as unknown[], v2Result: {} as Record<string, unknown>, loaded: [] as string[], wallets: [] as string[],
   altanaKeelKey: [] as Array<string | undefined>, sessionsOnce: 0, keysOnceV2: [] as Array<Record<string, unknown>>,
-  previews: 0, wants: true, chainChecks: 0,
+  previews: 0, wants: true, chainChecks: 0, fileReads: [] as string[], fileWrites: [] as string[],
 }))
+// Every read of charters.env (which also holds the master) and every file write is recorded.
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>()
+  return {
+    ...fs,
+    readFileSync: ((path: Parameters<typeof fs.readFileSync>[0], ...rest: unknown[]) => { m.fileReads.push(String(path).split('/').pop()!); return (fs.readFileSync as (...a: unknown[]) => unknown)(path, ...rest) }) as typeof fs.readFileSync,
+    writeFileSync: ((path: Parameters<typeof fs.writeFileSync>[0]) => { m.fileWrites.push(String(path).split('/').pop()!) }) as typeof fs.writeFileSync,
+  }
+})
 vi.mock('@marque/db', () => ({ closeDb: vi.fn(async () => undefined) }))
 vi.mock('@marque/commerce', () => ({ loadKeystore: (path: string) => { const dir = path.split('/').pop() as keyof typeof KEYS; m.loaded.push(dir); return KEYS[dir] } }))
 vi.mock('@altananetwork/sdk', () => ({ signerFromPrivateKey: (key: string) => ({ key }) }))
@@ -42,20 +51,22 @@ async function pass(env: Record<string, string> = {}, argv: string[] = []) {
   vi.resetModules()
   delete process.env['CHARTERS_KEYS_EXPECT']
   Object.assign(process.env, { CHARTERS_CHAINS: '97', CHARTERS_ACT_ONLY: RANGE, CHARTERS_SESSION_MASTER: `0x${'6'.repeat(64)}`, CHARTERS_DIR: '/nonexistent', CHARTERS_DATABASE_URL: 'postgres://fixture', ...env })
+  for (const [k, v] of Object.entries(env)) if (v === '') delete process.env[k] // '' means: not in the environment
   const argvBefore = process.argv
   process.argv = [...argvBefore.slice(0, 2), ...argv]
   const lines: Array<Record<string, unknown>> = []
   const spy = vi.spyOn(console, 'log').mockImplementation((s: string) => { lines.push(JSON.parse(s)) })
   const exit = vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { lines.push({ event: 'process_exit', code: c }); return undefined as never }) as never)
+  const err = vi.spyOn(console, 'error').mockImplementation((e: unknown) => { lines.push({ event: 'error', message: e instanceof Error ? e.message : String(e) }) })
   await import('./charters-keys')
   await vi.waitFor(() => { if (!lines.some((l) => l['event'] === 'keys_outcome' || l['event'] === 'process_exit')) throw new Error('pass still running') }, { timeout: 5000 })
-  spy.mockRestore(); exit.mockRestore(); process.argv = argvBefore
+  spy.mockRestore(); exit.mockRestore(); err.mockRestore(); process.argv = argvBefore
   const outcome = lines.find((l) => l['event'] === 'keys_outcome')
   return { lines, outcome, exitCode: process.exitCode }
 }
 
 describe('charters-keys unlocks only the admin keys its queued work needs', () => {
-  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0 }); process.exitCode = undefined })
+  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0, fileReads: [], fileWrites: [] }); process.exitCode = undefined })
   afterEach(() => { for (const k of ['CHARTERS_ACT_ONLY', 'CHARTERS_KEYS_EXPECT', 'CHARTERS_SESSION_MASTER', 'CHARTERS_CHAINS', 'CHARTERS_DIR', 'CHARTERS_DATABASE_URL']) delete process.env[k]; process.exitCode = undefined })
 
   it('a Range-only pass loads and registers Bound alone: no Keel, Lattice or Sluicegate keystore, no v1 pass', async () => {
@@ -93,8 +104,10 @@ describe('charters-keys unlocks only the admin keys its queued work needs', () =
   it('a dry run is key-free and relay-free: no keystore, no Altana client, no wallet, no pass; and never reads as a grant', async () => {
     m.pending = work(['bound'])
     m.v2Result = granted([RANGE])
-    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' }, ['--dry-run'])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant', CHARTERS_SESSION_MASTER: '' }, ['--dry-run'])
     expect(m.loaded).toEqual([])
+    expect(m.fileReads).not.toContain('charters.env') // the file that also holds the master is never opened
+    expect(m.fileWrites).toEqual([]) // nothing written, not even keys-status.json
     expect(m.altanaKeelKey).toEqual([])
     expect(m.wallets).toEqual([])
     expect(m.keysOnceV2).toHaveLength(0)
@@ -103,6 +116,32 @@ describe('charters-keys unlocks only the admin keys its queued work needs', () =
     expect(r.lines.find((l) => l['event'] === 'keys_preview')).toBeDefined()
     expect(r.outcome).toMatchObject({ dryRun: true, exit: 3 })
     expect(r.exitCode).toBe(3)
+  })
+
+  it('an idle dry run is secret-free and writes nothing either (no keys-status.json)', async () => {
+    m.pending = work([])
+    const r = await pass({ CHARTERS_SESSION_MASTER: '' }, ['--dry-run'])
+    expect(r.outcome).toMatchObject({ idle: true, dryRun: true })
+    expect(m.fileReads).not.toContain('charters.env')
+    expect(m.fileWrites).toEqual([])
+    expect(m.loaded).toEqual([])
+  })
+
+  it('a dry run refuses a master in its environment, and a missing database credential, before reading anything', async () => {
+    m.pending = work(['bound'])
+    const a = await pass({}, ['--dry-run'])
+    expect(a.lines.find((l) => l['event'] === 'error')?.['message']).toMatch(/refuses a session master/)
+    const b = await pass({ CHARTERS_SESSION_MASTER: '', CHARTERS_DATABASE_URL: '' }, ['--dry-run'])
+    expect(b.lines.find((l) => l['event'] === 'error')?.['message']).toMatch(/needs CHARTERS_DATABASE_URL/)
+    expect(m.previews).toBe(0)
+    expect(m.fileReads).not.toContain('charters.env')
+  })
+
+  it('a real idle pass still records its status, and reads the master only when there is work', async () => {
+    m.pending = work([])
+    await pass({ CHARTERS_SESSION_MASTER: '' })
+    expect(m.fileWrites).toEqual(['keys-status.json'])
+    expect(m.loaded).toEqual([])
   })
 
   it('expected-grant mode: exactly a first Range grant on 97 goes ahead, strict (no fallback, no retry, no revocation)', async () => {

@@ -19,6 +19,7 @@ describe('a v2 key pass asks for exactly one act() session', () => {
     dbx.execute.mockImplementation(async () => {
       dbx.calls += 1
       if (dbx.calls === 1) return { rows: [{ address: charter, kind: loanCode, executors: [], created_tx: `0x${'a'.repeat(64)}`, expires_at: expires }] }
+      if (dbx.calls === 2) return { rows: [{ guard: charter }] } // the atomic claim took the row
       return { rows: [] }
     })
     // The relay must register the session key derived for this charter (a different key is held, never registered).
@@ -27,7 +28,8 @@ describe('a v2 key pass asks for exactly one act() session', () => {
       grantSession: vi.fn(async () => ({ publicKey, transactionHash: `0x${'b'.repeat(64)}`, permissions: {}, expiry: 0 })),
       registerSessionKey: vi.fn(), revokeSession: vi.fn(), execute: vi.fn(), createWallet: vi.fn(),
     }
-    const client = { readContract: vi.fn(async () => true) }
+    // KeyStore: not shown before the grant (a shown key is held, never granted again), shown after it.
+    const client = { readContract: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true) }
     const kind: CharterKind = 'loan'
     const admin = { agent: AGENT_FOR_KIND[kind], key: `0x${'4'.repeat(64)}` as const, address: `0x${'5'.repeat(40)}` as const }
     const out = await keysOnceV2({
