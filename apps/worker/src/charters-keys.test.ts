@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { privateKeyToAccount } from 'viem/accounts'
+
+// Offline: the keystores, relay client, queues and passes are stubs. What is real is charters-keys' own decision of
+// which admin keys to unlock and register, and its outcome line and exit status.
+const RANGE = '0x7d1817bd605cfd4c51a943d2fe8e72c38600ed57' // the E5 Range Keeper (chain 97)
+const KEYS = { 'keel-watcher': `0x${'1'.repeat(64)}`, 'lattice-executor': `0x${'2'.repeat(64)}`, 'bound-executor': `0x${'3'.repeat(64)}`, 'sluicegate-executor': `0x${'4'.repeat(64)}` } as const
+const addr = (dir: keyof typeof KEYS) => privateKeyToAccount(KEYS[dir]).address
+const m = vi.hoisted(() => ({
+  pending: [] as unknown[], v2Result: {} as Record<string, unknown>, loaded: [] as string[], wallets: [] as string[],
+  altanaKeelKey: [] as Array<string | undefined>, sessionsOnce: 0, keysOnceV2: [] as Array<Record<string, unknown>>,
+  previews: 0, wants: true, chainChecks: 0,
+}))
+vi.mock('@marque/db', () => ({ closeDb: vi.fn(async () => undefined) }))
+vi.mock('@marque/commerce', () => ({ loadKeystore: (path: string) => { const dir = path.split('/').pop() as keyof typeof KEYS; m.loaded.push(dir); return KEYS[dir] } }))
+vi.mock('@altananetwork/sdk', () => ({ signerFromPrivateKey: (key: string) => ({ key }) }))
+vi.mock('./charters/signing-scope.js', () => ({
+  signingFloor: () => '1', signingExecutors: () => ({ keel: addr('keel-watcher'), lattice: addr('lattice-executor'), bound: addr('bound-executor'), sluicegate: addr('sluicegate-executor') }),
+  assertTestnetEndpoints: vi.fn(async () => undefined), testnetReceiptTransport: () => (() => ({})) as never,
+  assertTestnetChain: vi.fn(async () => { m.chainChecks += 1 }),
+}))
+vi.mock('./charters/sessions.js', () => ({
+  networkOf: () => ({ publicRpcUrl: 'https://example.invalid' }),
+  altanaFor: vi.fn(async (_c: unknown, keel: { key?: string }) => {
+    m.altanaKeelKey.push(keel.key)
+    return { createWallet: vi.fn(async ({ signer }: { signer: { key: `0x${string}` } }) => { const a = privateKeyToAccount(signer.key).address; m.wallets.push(a); return { address: a } }) }
+  }),
+  sessionsOnce: vi.fn(async () => { m.sessionsOnce += 1; return { granted: 0, revoked: 0, failed: [], grantedCharters: [] } }),
+  sessionGrantQueue: vi.fn(), sessionRevokeQueue: vi.fn(),
+}))
+vi.mock('./charters/v2/keys.js', () => ({
+  v2GrantQueue: vi.fn(), v2RevokeQueue: vi.fn(), wantsSession: () => m.wants,
+  previewV2: vi.fn(async () => { m.previews += 1; return { wouldGrant: [RANGE], wouldRecordNoSession: [], refused: [], wouldRevoke: [] } }),
+  keysOnceV2: vi.fn(async (x: Record<string, unknown>) => { m.keysOnceV2.push(x); return m.v2Result }) }))
+vi.mock('./charters/pending.js', async (original) => ({ ...(await original<typeof import('./charters/pending.js')>()), pendingKeyWork: vi.fn(async () => m.pending) }))
+
+const work = (agents: string[], v1 = 0, grants = agents.map(() => ({ address: RANGE, kind: 4, executors: [], keyStatus: null as string | null }))) =>
+  [{ chainId: 97, v1Grants: v1, v1Revokes: 0, v2Grants: grants.length, v2Revokes: 0, agents, grants }]
+const granted = (charters: string[]) => ({ granted: charters.length, revoked: 0, skipped: 0, deferred: 0, failed: [], grantedCharters: charters })
+
+async function pass(env: Record<string, string> = {}, argv: string[] = []) {
+  vi.resetModules()
+  delete process.env['CHARTERS_KEYS_EXPECT']
+  Object.assign(process.env, { CHARTERS_CHAINS: '97', CHARTERS_ACT_ONLY: RANGE, CHARTERS_SESSION_MASTER: `0x${'6'.repeat(64)}`, CHARTERS_DIR: '/nonexistent', CHARTERS_DATABASE_URL: 'postgres://fixture', ...env })
+  const argvBefore = process.argv
+  process.argv = [...argvBefore.slice(0, 2), ...argv]
+  const lines: Array<Record<string, unknown>> = []
+  const spy = vi.spyOn(console, 'log').mockImplementation((s: string) => { lines.push(JSON.parse(s)) })
+  const exit = vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { lines.push({ event: 'process_exit', code: c }); return undefined as never }) as never)
+  await import('./charters-keys')
+  await vi.waitFor(() => { if (!lines.some((l) => l['event'] === 'keys_outcome' || l['event'] === 'process_exit')) throw new Error('pass still running') }, { timeout: 5000 })
+  spy.mockRestore(); exit.mockRestore(); process.argv = argvBefore
+  const outcome = lines.find((l) => l['event'] === 'keys_outcome')
+  return { lines, outcome, exitCode: process.exitCode }
+}
+
+describe('charters-keys unlocks only the admin keys its queued work needs', () => {
+  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0 }); process.exitCode = undefined })
+  afterEach(() => { for (const k of ['CHARTERS_ACT_ONLY', 'CHARTERS_KEYS_EXPECT', 'CHARTERS_SESSION_MASTER', 'CHARTERS_CHAINS', 'CHARTERS_DIR', 'CHARTERS_DATABASE_URL']) delete process.env[k]; process.exitCode = undefined })
+
+  it('a Range-only pass loads and registers Bound alone: no Keel, Lattice or Sluicegate keystore, no v1 pass', async () => {
+    m.pending = work(['bound'])
+    m.v2Result = granted([RANGE])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(m.loaded).toEqual(['bound-executor'])
+    expect(m.altanaKeelKey).toEqual([undefined]) // session-only client: the watcher wallet is never created
+    expect(m.wallets).toEqual([addr('bound-executor')])
+    expect(m.sessionsOnce).toBe(0)
+    const admins = m.keysOnceV2[0]!['admins'] as Map<string, unknown>
+    expect([...admins.keys()]).toEqual(['bound'])
+    expect([...(m.keysOnceV2[0]!['deferAgents'] as Set<string>)].sort()).toEqual(['keel', 'lattice', 'sluicegate'])
+    expect(r.lines.find((l) => l['event'] === 'keys_loaded')).toMatchObject({ agents: ['bound'] })
+    expect(r.outcome).toMatchObject({ ok: true, idle: false, granted: 1, grantedCharters: [RANGE], exit: 0 })
+    expect(r.exitCode).toBeUndefined()
+  })
+
+  it('an idle pass unlocks nothing, still writes one outcome line, and with expect=grant exits 3', async () => {
+    m.pending = work([])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(m.loaded).toEqual([])
+    expect(m.altanaKeelKey).toEqual([])
+    expect(r.outcome).toMatchObject({ ok: true, idle: true, granted: 0, exit: 3, reason: 'idle: nothing was granted' })
+    expect(r.exitCode).toBe(3)
+  })
+
+  it('a pass that worked but granted nothing exits 3 with expect=grant, 0 without', async () => {
+    m.pending = work(['bound'])
+    expect((await pass({ CHARTERS_KEYS_EXPECT: 'grant' })).exitCode).toBe(3)
+    process.exitCode = undefined
+    expect((await pass()).exitCode).toBeUndefined()
+  })
+
+  it('a dry run is key-free and relay-free: no keystore, no Altana client, no wallet, no pass; and never reads as a grant', async () => {
+    m.pending = work(['bound'])
+    m.v2Result = granted([RANGE])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' }, ['--dry-run'])
+    expect(m.loaded).toEqual([])
+    expect(m.altanaKeelKey).toEqual([])
+    expect(m.wallets).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(m.sessionsOnce).toBe(0)
+    expect(m.previews).toBe(1)
+    expect(r.lines.find((l) => l['event'] === 'keys_preview')).toBeDefined()
+    expect(r.outcome).toMatchObject({ dryRun: true, exit: 3 })
+    expect(r.exitCode).toBe(3)
+  })
+
+  it('expected-grant mode: exactly a first Range grant on 97 goes ahead, strict (no fallback, no retry, no revocation)', async () => {
+    m.pending = work(['bound'])
+    m.v2Result = granted([RANGE])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(m.keysOnceV2[0]).toMatchObject({ strict: true, dryRun: false })
+    expect(m.chainChecks).toBe(1)
+    expect(r.exitCode).toBeUndefined()
+  })
+
+  const range = { address: RANGE, kind: 4, executors: [], keyStatus: null as string | null }
+  it.each([
+    ['another chain', { CHARTERS_CHAINS: '56,97' }, () => [...work(['bound']), { ...work(['bound'])[0]!, chainId: 56 }]],
+    ['v1 work queued', {}, () => work(['keel', 'bound'], 1)],
+    ['a revocation queued', {}, () => work(['bound']).map((p) => ({ ...p, v2Revokes: 1 }))],
+    ['another Charter in the grant queue', {}, () => work(['bound'], 0, [range, { ...range, address: '0x2e442016810f4af8264ec3840a308f8dd997d125' }])],
+    ['the Range Keeper missing from the queue', {}, () => work(['lattice'], 0, [{ ...range, address: '0xf21cd1f495df89dd37e77315e1a29a5d9cc122a8', kind: 3 }])],
+    ['a retry of an earlier failed attempt', {}, () => work(['bound'], 0, [{ ...range, keyStatus: 'failed' }])],
+  ] as const)('expected-grant mode refuses %s before any key, relay or write', async (_name, env, pending) => {
+    m.pending = pending()
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant', ...env })
+    expect(r.lines.find((l) => l['event'] === 'keys_expect_refused')).toBeDefined()
+    expect(m.loaded).toEqual([])
+    expect(m.altanaKeelKey).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(r.outcome).toMatchObject({ exit: 3 })
+    expect(r.exitCode).toBe(3)
+  })
+
+  it('expected-grant mode refuses a Charter that would get no session (its agent is not a named executor)', async () => {
+    m.pending = work(['bound'])
+    m.wants = false
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(r.lines.find((l) => l['event'] === 'keys_expect_refused')?.['reason']).toMatch(/no session/)
+    expect(m.loaded).toEqual([])
+  })
+
+  it('v1 work is the only reason the watcher key is unlocked', async () => {
+    m.pending = work([], 1).map((p) => ({ ...p, agents: ['keel'] }))
+    await pass()
+    expect(m.loaded).toEqual(['keel-watcher'])
+    expect(m.altanaKeelKey).toEqual([KEYS['keel-watcher']])
+    expect(m.sessionsOnce).toBe(1)
+    expect(m.wallets).toEqual([]) // Keel's wallet is created by its own client, not again per agent
+  })
+
+  it('refuses an unknown CHARTERS_KEYS_EXPECT before reading any queue', async () => {
+    m.pending = work(['bound'])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grants' })
+    expect(r.lines.some((l) => l['event'] === 'process_exit' && l['code'] === 1)).toBe(true)
+    expect(m.loaded).toEqual([])
+  })
+})

@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('./sessions.js', () => ({ sessionGrantQueue: vi.fn(), sessionRevokeQueue: vi.fn() }))
 vi.mock('./v2/keys.js', () => ({ v2GrantQueue: vi.fn(), v2RevokeQueue: vi.fn() }))
 
-import { anyKeyWork, pendingKeyWork, type KeyQueues } from './pending.js'
+import { agentsNeeded, anyKeyWork, pendingKeyWork, type KeyQueues } from './pending.js'
 
 const queues = (rows: Partial<Record<keyof KeyQueues, Record<number, number>>>): KeyQueues & { asked: string[] } => {
   const asked: string[] = []
-  const read = (name: keyof KeyQueues) => async (chainId: number) => { asked.push(`${name}:${chainId}`); return Array.from({ length: rows[name]?.[chainId] ?? 0 }, () => ({})) }
+  const read = (name: keyof KeyQueues) => async (chainId: number) => { asked.push(`${name}:${chainId}`); return Array.from({ length: rows[name]?.[chainId] ?? 0 }, () => ({ kind: 4, agent: 'bound' as const })) }
   return { asked, v1Grants: read('v1Grants'), v1Revokes: read('v1Revokes'), v2Grants: read('v2Grants'), v2Revokes: read('v2Revokes') }
 }
 
@@ -39,5 +39,16 @@ describe('whether a key pass is needed', () => {
     const q = queues({})
     q.v1Revokes = async () => { throw new Error('connection refused') }
     await expect(pendingKeyWork([56], () => true, q)).rejects.toThrow('connection refused')
+  })
+
+  it('names only the admin keys the queued work needs: a Range-only queue needs Bound, never Keel, Lattice or Sluicegate', async () => {
+    const range = await pendingKeyWork([97], () => true, queues({ v2Grants: { 97: 1 } }))
+    expect([...agentsNeeded(range)]).toEqual(['bound'])
+    const q: KeyQueues = {
+      v1Grants: async () => [], v1Revokes: async () => [{}],
+      v2Grants: async () => [{ kind: 3 }, { kind: 99 }], v2Revokes: async () => [{ agent: 'sluicegate' }],
+    }
+    expect([...agentsNeeded(await pendingKeyWork([97], () => true, q))].sort()).toEqual(['keel', 'lattice', 'sluicegate'])
+    expect(agentsNeeded(await pendingKeyWork([97], () => true, queues({}))).size).toBe(0)
   })
 })

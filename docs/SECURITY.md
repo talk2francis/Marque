@@ -267,3 +267,31 @@ still read and sample every Charter but never choose a path for one outside the 
 stops the process (fail closed). A `charters-keys` pass now exits 2 unless every grant and revoke it attempted is
 verified on KeyStore (a revoke whose key is still valid counts as failed), so a service PASS can no longer hide a failed
 grant, as it did on 11 Dec. Tests: `act-allowlist.test.ts`, `v2/allowlist-watch.test.ts`.
+
+**Key-free catch-up (22 Dec 2026).** `charters.ts --index-only` indexes chain 97 (v1 and v2) and writes its status,
+and nothing else. It refuses to start unless each pin is set explicitly (`charters/index-only.ts`): `CHARTERS_CHAINS=97`,
+`CHARTERS_V2=1`, `CHARTERS_ALTANA=0`, `CHARTERS_BACKUP=0`, `CHARTERS_V2_KINDS=none`, `CHARTERS_ACT_ONLY=none`,
+`CHARTERS_KEYS_IN_WORKER=0`, and it refuses a session master in its environment. Its database credential must be
+supplied in its own environment (`CHARTERS_DATABASE_URL`); it never opens `charters.env`, because that file also holds
+the master. It never reads the master or any keystore, and runs no watch pass, so a catch-up after the long pause cannot
+reach an acting path even by a wrong default. Before this, an index-only worker still read the master whenever it was in
+`charters.env`. Test: `charters-index-only.test.ts` (mutation-checked: reading the master, opening `charters.env`, a
+missing database credential or running a watch pass fails it).
+
+**Only the keys the work needs; an idle pass is not a grant (22 Dec 2026).** `charters-keys` unlocks and registers with
+the relay only the admin keys its own queues need, read key-free first (`pending.ts` `agentsNeeded`): the watcher
+(Keel) only for v1 work, and for v2 each queued row's kind agent. A Range-only pass (`CHARTERS_ACT_ONLY` naming the
+Range Keeper) unlocks Bound and nothing else; its relay client is session-only, so no watcher wallet is created. A v2
+row armed between the read and the pass, for an agent the pass did not unlock, waits for the next pass instead of being
+recorded as needing no session. Every pass, idle included, logs one `keys_outcome` line with the granted Charters.
+With `CHARTERS_KEYS_EXPECT=grant` the exit status is 0 only when the pass granted exactly the allowlisted Charters and
+KeyStore shows each key; an idle pass, a dry run, a pass that granted nothing or something else exits 3; a failure
+exits 2. `--dry-run` is key-free and relay-free: it reads the same queues and the same on-chain testnet check and
+unlocks no keystore, creates no relay client or wallet, and writes nothing. Expected-grant mode decides from the
+key-free read, before any key, relay call or write, that the pass is only a first grant of exactly the allowlisted
+Charters on chain 97 (no v1 work, no revocation, no retry of an earlier attempt, every Charter wanting a session), and
+refuses otherwise with exit 3. Its grants make no fallback registration and no retry: an unverified, mismatched or
+ambiguous relay answer holds the row (status `held`, never picked up by a grant queue), recording the key id derived
+from the master. Every grant, in any mode, must register the session key derived for that Charter; a held key is
+revoked by its derived public key when its Charter ends. Tests: `charters-keys.test.ts`, `pending.test.ts`,
+`v2/keys-defer.test.ts`, `v2/keys-strict.test.ts`, `v2/grant-scope.test.ts`, `act-allowlist.test.ts`.
