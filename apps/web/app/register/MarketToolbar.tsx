@@ -54,7 +54,12 @@ export function MarketToolbar({
     // The site header covers the top of the viewport, so the bar is pinned as soon as the sentinel slides under the
     // header, not when it leaves the screen: shrink the observed area by the header's height.
     const headerH = Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 64)
-    const io = new IntersectionObserver(([e]) => setStuck(!(e?.isIntersecting ?? true)), { threshold: 1, rootMargin: `-${headerH + 1}px 0px 0px 0px` })
+    // Pinned means the sentinel has gone up under the header, not merely out of view: below the fold the bar is in the
+    // page flow and must keep its resting look, or the pinned slab and shadow flash in as it crosses the bottom edge.
+    const io = new IntersectionObserver(([e]) => {
+      if (!e) return
+      setStuck(!e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? headerH + 1))
+    }, { threshold: 1, rootMargin: `-${headerH + 1}px 0px 0px 0px` })
     io.observe(el)
     return () => io.disconnect()
   }, [])

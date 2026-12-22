@@ -38,6 +38,9 @@
      scroll frame, the main source of scroll jank on mid-range devices. */
   @media (max-width: 900px) {
     .site-header, .site-header[data-scrolled] { background: color-mix(in srgb, var(--canvas) 96%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    /* Fully opaque once the page moves: at 96% the results and the marketplace's pinned bar ghosted through the logo
+       while scrolling (Francis, 21 Dec 2026). */
+    .site-header[data-scrolled] { background: var(--canvas); }
   }
   .site-header-inner {
     height: 100%;
