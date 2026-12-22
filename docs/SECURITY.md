@@ -308,3 +308,16 @@ recorded key id, the recorded public key and the stored session's key; it then r
 so an ambiguous grant (held, failed or granting, with no stored session) can still be revoked. A key KeyStore already
 shows invalid is reported as that and nothing is sent. Exit 0 revoked by this run, 3 already invalid, 5 dry run found
 a valid key, 2 sent but still valid, 4 refused. Test: `charters/revoke-one.test.ts` (mutation-checked).
+
+**One-action containment (22 Dec 2026).** A time window (grant, allow 30 minutes, revoke) does not bound a Charter to
+one action: a second pass, a backup superseding a slow agent, a late receipt or a restart can each act again inside it.
+`CHARTERS_ACT_ONCE=<Charter>@<actions before>@<since>` (`charters/act-once.ts`) allows at most one attempt on that
+Charter, ever, through two persistent stops: the attempt INSERT itself refuses when any attempt on that Charter was
+prepared since `<since>`, in any status (failed, dropped, superseded and never-sent attempts count, since any may have
+been broadcast), with the open-attempt unique index refusing a concurrent second insert; and before every attempt the
+Charter's own `actions()` counter must still equal `<actions before>`, so an action that landed late, by any sender,
+ends the budget even if the row was lost. Under it a backup never supersedes, any other Charter is refused, the v1
+watch never acts, and `CHARTERS_ACT_ONLY` must name exactly the same Charter. A restart re-reads both stops. Tests:
+`v2/act-once-watch.test.ts` (duplicate, delayed receipt, restart, chain count, other Charter, unchanged without it;
+mutation-checked) and `act-once.integration.test.ts` (real PostgreSQL: one row after each closing status, one row
+from twenty concurrent inserts on separate connections).

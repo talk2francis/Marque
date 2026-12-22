@@ -6,6 +6,7 @@ import { networkOf, sessionFor, type AltanaClient, type Keel } from './sessions.
 import { LATE_LANDING_WINDOW_MS, STALE_ERROR, droppedTx, lateLanding, staleOutcome } from './settle.js'
 import { assertTestnetChain, checkTestnetCharter, signingFloor } from './signing-scope.js'
 import { actAllowlist, allowsCharter } from './act-allowlist.js'
+import { actOnce } from './act-once.js'
 
 /**
  * Watching and acting (AGENTS.md C1, C9). The chain decides: a guard is only ever asked, never told. Every send is
@@ -213,6 +214,8 @@ export async function watchOnce(ctx: WatchContext): Promise<WatchPass> {
     out.wouldAct += 1
     // Outside CHARTERS_ACT_ONLY: read and sampled above, never acted on (no attempt row, no path, no send).
     if (!allowsCharter(actAllowlist(), guard)) { ctx.log('not_allowlisted', { chainId: ctx.chainId, guard }); continue }
+    // A one-action budget (CHARTERS_ACT_ONCE) is enforced by the v2 watch only; v1 guards never act under one.
+    if (actOnce()) { ctx.log('act_once_v1_refused', { chainId: ctx.chainId, guard }); continue }
 
     const [openRow] = rowsOf<{ id: string; path: Path; status: string; sent_at: string | null }>(await db().execute(sql`
       select id, path, status, sent_at from charter_attempt where chain_id = ${ctx.chainId} and address = ${guard} and status in ('prepared', 'sent', 'pending') limit 1`))
