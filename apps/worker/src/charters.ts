@@ -111,8 +111,9 @@ async function main() {
   const canAct = ALTANA_ON || BACKUP_ON || (V2_ON && V2_KINDS.has('yield'))
   const only = canAct ? requireActAllowlist('this worker has an acting path on') : actAllowlist()
   mkdirSync(DIR, { recursive: true })
-  // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master.
-  process.env['CHARTERS_DATABASE_URL'] ??= readEnvFile(`${DIR}/charters.env`, 'CHARTERS_DATABASE_URL')
+  // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master. An
+  // index-only worker never opens that file: its refusals above require the URL in its own environment.
+  if (!INDEX_ONLY) process.env['CHARTERS_DATABASE_URL'] ??= readEnvFile(`${DIR}/charters.env`, 'CHARTERS_DATABASE_URL')
   // The session master is read only by a worker that may act; a key-free index-only worker never touches it.
   const master = INDEX_ONLY ? undefined : readSessionMaster(DIR)
   let keel: Keel | null = null

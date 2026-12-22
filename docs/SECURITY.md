@@ -271,7 +271,9 @@ grant, as it did on 11 Dec. Tests: `act-allowlist.test.ts`, `v2/allowlist-watch.
 **Key-free catch-up (22 Dec 2026).** `charters.ts --index-only` indexes chain 97 (v1 and v2) and writes its status,
 and nothing else. It refuses to start unless each pin is set explicitly (`charters/index-only.ts`): `CHARTERS_CHAINS=97`,
 `CHARTERS_V2=1`, `CHARTERS_ALTANA=0`, `CHARTERS_BACKUP=0`, `CHARTERS_V2_KINDS=none`, `CHARTERS_ACT_ONLY=none`,
-`CHARTERS_KEYS_IN_WORKER=0`, and it refuses a session master in its environment. It never reads the master (from the
-environment or `charters.env`) or any keystore, and runs no watch pass, so a catch-up after the long pause cannot reach
-an acting path even by a wrong default. Before this, an index-only worker still read the master whenever it was in
-`charters.env`. Test: `charters-index-only.test.ts` (mutation-checked: reading the master or running a watch pass fails it).
+`CHARTERS_KEYS_IN_WORKER=0`, and it refuses a session master in its environment. Its database credential must be
+supplied in its own environment (`CHARTERS_DATABASE_URL`); it never opens `charters.env`, because that file also holds
+the master. It never reads the master or any keystore, and runs no watch pass, so a catch-up after the long pause cannot
+reach an acting path even by a wrong default. Before this, an index-only worker still read the master whenever it was in
+`charters.env`. Test: `charters-index-only.test.ts` (mutation-checked: reading the master, opening `charters.env`, a
+missing database credential or running a watch pass fails it).
