@@ -5,6 +5,11 @@
  * on chain. The long-running worker only ever holds session keys, derived from the master.
  *
  *   CHARTERS_CHAINS=56,97   CHARTERS_ALTANA_KINDS=loan,grid,range   --dry-run
+ *   CHARTERS_ACT_ONLY=none|0xabc…   required: the only Charters whose sessions this pass may grant or revoke
+ *
+ * Exit status is the outcome, not the process: 0 only when every grant and revoke it attempted is verified on chain
+ * (or there was nothing to do); 2 when any grant or revoke failed or a chain could not be worked. The 11 Dec pass
+ * exited 0 with all three grants failed (deferred finding 1), so a systemd PASS no longer hides a failed grant.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createPublicClient, fallback, http, type Hex, type PublicClient } from 'viem'
@@ -17,6 +22,8 @@ import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, type AgentAdmin } from './charters/v2/keys.js'
 import { anyKeyWork, pendingKeyWork } from './charters/pending.js'
+import { passOutcome } from './charters/keys-outcome.js'
+import { requireActAllowlist } from './charters/act-allowlist.js'
 import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
@@ -32,6 +39,8 @@ const readEnv = (name: string) => { try { return readFileSync(`${DIR}/charters.e
 
 async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
+  const only = requireActAllowlist('charters-keys grants and revokes sessions')
+  log('keys_scope', { actOnly: [...only] })
   const floor = CHAINS.map((chainId) => signingFloor(chainId)).find((block) => block !== '0') ?? '0'
   const scopedTestnet = floor !== '0'
   const executors = signingExecutors(floor)
@@ -91,6 +100,9 @@ async function main() {
   }
   try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify(status, null, 2)) } catch { /* best effort */ }
   await closeDb()
+  const outcome = passOutcome(status)
+  log('keys_outcome', { ...outcome })
+  if (!outcome.ok) process.exitCode = 2
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1) })

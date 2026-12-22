@@ -6,6 +6,7 @@ import { EXECUTORS, KIND_BY_CODE, OPEN_KINDS, AGENT_FOR_KIND, type CharterChainI
 import { deriveSessionKeyV2 } from '@marque/charters/session-key'
 import { networkOf, type AltanaClient } from '../sessions.js'
 import { assertTestnetChain, checkTestnetCharter, signingExecutors, signingFloor } from '../signing-scope.js'
+import { allowlistSql } from '../act-allowlist.js'
 
 /**
  * v2 Altana sessions (AGENTS.md C9): for every final, armed charter of a kind that uses Altana, one session key
@@ -49,7 +50,7 @@ export async function v2GrantQueue(chainId: CharterChainId) {
     left join charter_watch_key k on k.chain_id = c.chain_id and k.guard = c.address
     where c.chain_id = ${chainId} and c.final and c.ended_at is null and c.expires_at > now() + interval '10 minutes'
       and (${floor}::bigint = 0 or (c.created_block >= ${floor}::bigint and (k.guard is null or k.wallet_address = ${executor})))
-      and (k.guard is null or (k.status = 'failed' and k.updated_at < now() - make_interval(secs => ${RETRY_MS / 1000})))
+      and (k.guard is null or (k.status = 'failed' and k.updated_at < now() - make_interval(secs => ${RETRY_MS / 1000})))${allowlistSql(sql`c.address`)}
     order by c.created_block limit 10`))
 }
 
@@ -60,7 +61,7 @@ export async function v2RevokeQueue(chainId: CharterChainId) {
   return rowsOf<{ guard: string; kind: number; agent: ReferenceAgent; session: unknown; key_id: string }>(await db().execute(sql`
     select k.guard, k.kind, k.agent, k.session, k.key_id from charter_watch_key k join charter_v2 c on c.chain_id = k.chain_id and c.address = k.guard
     where k.chain_id = ${chainId} and k.version = 2 and k.status in ('registered', 'revoking') and (c.ended_at is not null or c.expires_at <= now())
-      and (${floor}::bigint = 0 or (c.created_block >= ${floor}::bigint and k.wallet_address = ${executor}))
+      and (${floor}::bigint = 0 or (c.created_block >= ${floor}::bigint and k.wallet_address = ${executor}))${allowlistSql(sql`k.guard`)}
     limit 10`))
 }
 
@@ -141,7 +142,9 @@ export async function keysOnceV2(x: {
       await db().execute(sql`update charter_watch_key set status = ${after ? 'revoking' : 'revoked'}, revoke_tx = coalesce(${tx}, revoke_tx),
           error = ${after ? 'revocation sent, KeyStore still shows the key' : null}, updated_at = now(), last_checked_at = now()
         where chain_id = ${x.chainId} and guard = ${k.guard}`)
+      // Containment counts only when KeyStore no longer shows the key; anything less is a failed revoke for the outcome.
       if (!after) out.revoked += 1
+      else out.failed.push({ charter: k.guard, step: 'revoke_unconfirmed', error: 'KeyStore still shows the key' })
       x.log('v2_session_revoked', { chainId: x.chainId, charter: k.guard, tx, confirmed: !after })
     } catch (e) {
       const error = e instanceof Error ? e.message.slice(0, 300) : String(e)

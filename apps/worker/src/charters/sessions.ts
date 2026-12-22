@@ -5,6 +5,7 @@ import { chartersDb as db } from '@marque/db'
 import type { CharterChainId } from '@marque/charters'
 import { deriveSessionKey } from '@marque/charters/session-key'
 import { assertTestnetChain, assertTestnetRelay, checkTestnetCharter, signingExecutors, signingFloor } from './signing-scope.js'
+import { allowlistSql } from './act-allowlist.js'
 
 /**
  * Keel's Altana sessions (AGENTS.md C7): for every final, armed guard, one session key whose only permission is
@@ -75,7 +76,7 @@ export async function sessionGrantQueue(chainId: CharterChainId) {
     left join charter_watch_key k on k.chain_id = g.chain_id and k.guard = g.address
     where g.chain_id = ${chainId} and g.final and g.ended_at is null and g.expires_at > now() + interval '10 minutes'
       and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and (k.guard is null or k.wallet_address = ${keel})))
-      and (k.guard is null or (k.status = 'failed' and k.updated_at < now() - make_interval(secs => ${RETRY_MS / 1000})))
+      and (k.guard is null or (k.status = 'failed' and k.updated_at < now() - make_interval(secs => ${RETRY_MS / 1000})))${allowlistSql(sql`g.address`)}
     order by g.created_block limit 10`))
 }
 
@@ -86,7 +87,7 @@ export async function sessionRevokeQueue(chainId: CharterChainId) {
   return rowsOf<{ guard: string; session: unknown; key_id: string }>(await db().execute(sql`
     select k.guard, k.session, k.key_id from charter_watch_key k join charter_guard g on g.chain_id = k.chain_id and g.address = k.guard
     where k.chain_id = ${chainId} and k.status in ('registered', 'revoking') and (g.ended_at is not null or g.expires_at <= now())
-      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and k.wallet_address = ${keel}))
+      and (${floor}::bigint = 0 or (g.created_block >= ${floor}::bigint and k.wallet_address = ${keel}))${allowlistSql(sql`k.guard`)}
     limit 10`))
 }
 
@@ -151,6 +152,7 @@ export async function sessionsOnce(client: PublicClient, altana: AltanaClient, c
           error = ${after ? 'revocation sent, KeyStore still shows the key' : null}, updated_at = now(), last_checked_at = now()
         where chain_id = ${chainId} and guard = ${k.guard}`)
       if (!after) out.revoked += 1
+      else out.failed.push({ guard: k.guard, step: 'revoke_unconfirmed', error: 'KeyStore still shows the key' })
       opts.log('session_revoked', { chainId, guard: k.guard, tx, confirmed: !after })
     } catch (e) {
       const error = e instanceof Error ? e.message.slice(0, 300) : String(e)

@@ -10,6 +10,7 @@ import { sessionForV2 } from './keys.js'
 import type { AltanaClient } from '../sessions.js'
 import { LATE_LANDING_WINDOW_MS, STALE_ERROR, droppedTx, lateLanding } from '../settle.js'
 import { assertTestnetChain, checkTestnetCharter, signingExecutors, signingFloor } from '../signing-scope.js'
+import { actAllowlist, allowsCharter } from '../act-allowlist.js'
 
 /**
  * Watching and acting for v2 charters (AGENTS.md C1, C10). The chain decides: a charter is only ever asked. Every
@@ -203,6 +204,8 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
       }
       if (!WOULD_ACT[kind].has(code)) continue
       out.wouldAct += 1
+      // Outside CHARTERS_ACT_ONLY: read and sampled above, never acted on (no attempt row, no path, no send).
+      if (!allowsCharter(actAllowlist(), charter)) { ctx.log('v2_not_allowlisted', { chainId: ctx.chainId, charter, kind }); continue }
 
       const [openRow] = rowsOf<{ id: string; path: PathV2; status: string; sent_at: string | null }>(await db().execute(sql`
         select id, path, status, sent_at from charter_attempt where chain_id = ${ctx.chainId} and address = ${charter.toLowerCase()} and status in ('prepared', 'sent', 'pending') limit 1`))
