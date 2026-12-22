@@ -24,7 +24,7 @@ import { keysOnceV2 } from './keys'
 const run = (deferAgents?: Set<'keel' | 'lattice' | 'sluicegate'>) => keysOnceV2({
   client: {} as never, altana: { grantSession: vi.fn() } as never, chainId: 97, master: `0x${'6'.repeat(64)}`,
   admins: new Map([['bound', { agent: 'bound', key: `0x${'3'.repeat(64)}`, address: EXECUTORS.bound }]]), altanaKinds: new Set(['grid', 'range']),
-  dryRun: false, log: () => undefined, ...(deferAgents ? { deferAgents } : {}),
+  dryRun: false, lock: { assertHeld: async () => undefined, stopping: () => false }, log: () => undefined, ...(deferAgents ? { deferAgents } : {}),
 })
 
 describe('a v2 Charter whose agent key this pass did not unlock', () => {

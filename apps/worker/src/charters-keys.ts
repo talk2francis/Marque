@@ -22,6 +22,12 @@
  * exited 0 with all three grants failed (deferred finding 1), so a systemd PASS no longer hides a failed grant.
  * Every pass, idle included, ends with one keys_outcome line. With CHARTERS_KEYS_EXPECT=grant an idle pass, a dry run
  * or a pass that granted anything other than exactly the allowlisted Charters exits 3 (keys-outcome.ts exitCodeFor).
+ *
+ * The operator lock (charters/operator-lock.ts): every pass that is not a dry run takes it before it reads a
+ * reconciliation record or a queue, and holds it to the end: preflight, keystores, relay wallets, claims, relay calls,
+ * KeyStore checks, status. If another procedure holds it the pass does nothing and exits 4. Holding it, the pass first
+ * marks 'held' any v2 row left 'granting' by a pass that ended mid-grant. SIGTERM or SIGINT stops it before its next
+ * claim or relay call (exit 2); a lost lock stops it before its next relay call (exit 2).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createPublicClient, fallback, http, type Address, type Hex, type PublicClient } from 'viem'
@@ -38,6 +44,7 @@ import { readReconciled } from './charters/reconcile.js'
 import { exitCodeFor, expectGrantRefusal, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
 import { assertTestnetChain, assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
+import { acquireOperatorLock, holdInterrupted, stopOnSignals, type OperatorLock } from './charters/operator-lock.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -56,8 +63,11 @@ async function main() {
   const expect = process.env['CHARTERS_KEYS_EXPECT']
   if (expect !== undefined && expect !== 'grant') throw new Error('CHARTERS_KEYS_EXPECT must be grant or unset')
   log('keys_scope', { actOnly: [...only], expect: expect ?? null, dryRun: DRY })
+  let lock: OperatorLock | null = null
   const finish = (status: Record<string, unknown>, idle: boolean) => {
     const outcome = passOutcome(status, { idle, dryRun: DRY })
+    // A pass that lost the operator lock is never a success, even if every step it took was verified.
+    if (lock?.lost()) outcome.ok = false
     const exit = exitCodeFor(outcome, expect, only)
     log('keys_outcome', { ...outcome, exit: exit.code, reason: exit.reason })
     if (exit.code !== 0) process.exitCode = exit.code
@@ -75,6 +85,21 @@ async function main() {
     if (!process.env['CHARTERS_DATABASE_URL']?.trim()) throw new Error('--dry-run needs CHARTERS_DATABASE_URL in its environment (charters.env is never opened)')
     if (process.env['CHARTERS_SESSION_MASTER'] !== undefined) throw new Error('--dry-run refuses a session master in its environment')
   } else process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
+  // A real pass holds the operator lock from here to its last write. A dry run reads only and takes no lock.
+  let unhook: () => void = () => {}
+  const closeAll = async () => { unhook(); await lock?.release(); await closeDb() }
+  if (!DRY) {
+    lock = await acquireOperatorLock('charters-keys', { log })
+    if (!lock) {
+      await closeDb()
+      log('keys_outcome', { ok: false, idle: false, dryRun: false, granted: 0, grantedCharters: [], exit: 4, reason: 'another operator procedure holds the operator lock: nothing was done' })
+      process.exitCode = 4
+      return
+    }
+    unhook = stopOnSignals(lock)
+    const interrupted = await holdInterrupted(lock, CHAINS)
+    if (interrupted.length) log('keys_interrupted_held', { charters: interrupted })
+  }
   // Unlocking a keystore is the costly part of a pass (scrypt, by design), and most minutes there is nothing
   // to grant or revoke. Read the pass's own queues first, without any key, and stop here when all are empty. The
   // If the queues cannot be read, stop before unlocking anything. The next scheduled pass can retry.
@@ -85,7 +110,7 @@ async function main() {
   if (!anyKeyWork(pending)) {
     // A dry run writes nothing, idle included.
     if (!DRY) try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify({ at: new Date().toISOString(), idle: true, pending }, null, 2)) } catch { /* best effort */ }
-    await closeDb()
+    await closeAll()
     finish({}, true)
     // PM2 counts an exit inside its first second as a failed start and stops restarting after max_restarts of them.
     // An idle pass can be that quick, so it never exits before two seconds of uptime (asleep, not working).
@@ -105,7 +130,7 @@ async function main() {
     }) })), reconciled })
     if (refusal) {
       log('keys_expect_refused', { reason: refusal })
-      await closeDb()
+      await closeAll()
       log('keys_outcome', { ok: true, idle: false, dryRun: DRY, granted: 0, grantedCharters: [], exit: 3, reason: `refused before any key: ${refusal}` })
       process.exitCode = 3
       return
@@ -119,12 +144,13 @@ async function main() {
       preview[p.chainId] = { v1: { granted: 0, revoked: 0, failed: [], wouldGrant: p.v1Grants, wouldRevoke: p.v1Revokes }, v2: v2 && { granted: 0, revoked: 0, failed: [], ...v2 } }
     }
     log('keys_preview', { preview })
-    await closeDb()
+    await closeAll()
     finish(preview, false)
     return
   }
   const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
   if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
+  await lock!.assertHeld('unlocking agent keys')
   const needed = agentsNeeded(pending)
   if (scopedTestnet) needed.delete('sluicegate')
   const admins = new Map<ReferenceAgent, AgentAdmin>()
@@ -143,9 +169,11 @@ async function main() {
   const status: Record<string, unknown> = { at: new Date().toISOString() }
   for (const c of CHAINS) {
     const client = clientFor(c)
+    if (lock!.stopping()) { status[c] = { error: 'stop requested before this chain: nothing sent' }; continue }
     try {
       if (expect === 'grant') await assertTestnetChain(client)
       const altanaKeel = await altanaFor([c], keel)
+      if (keelAdmin) await lock!.assertHeld('v1 sessions')
       const v1 = keelAdmin ? await sessionsOnce(client, altanaKeel, c, keel, { dryRun: false, log }) : { granted: 0, revoked: 0, failed: [], grantedCharters: [], notLoaded: true }
       let v2: unknown = null
       if (V2[c].fromBlock !== null) {
@@ -153,10 +181,11 @@ async function main() {
         // first grant; grantSession and revokeSession then take the wallet and its signer per call.
         for (const [agent, a] of admins) {
           if (agent === 'keel') continue
+          await lock!.assertHeld('wallet creation')
           const wallet = await altanaKeel.createWallet({ signer: signerFromPrivateKey(a.key) })
           if (wallet.address.toLowerCase() !== a.address.toLowerCase()) throw new Error(`Altana wallet for ${agent} is not its executor address`)
         }
-        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: false, log, deferAgents, strict: expect === 'grant', reconciled })
+        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: false, log, deferAgents, strict: expect === 'grant', reconciled, lock: lock! })
       }
       status[c] = { v1, v2 }
     } catch (e) {
@@ -164,8 +193,9 @@ async function main() {
       log('keys_error', { chainId: c, error: status[c] })
     }
   }
+  if (lock!.lost()) status['operatorLock'] = 'lost during the pass'
   try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify(status, null, 2)) } catch { /* best effort */ }
-  await closeDb()
+  await closeAll()
   finish(status, false)
 }
 

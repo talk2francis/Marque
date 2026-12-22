@@ -82,25 +82,27 @@ describe('charters-reconcile records one failed Range grant, secret-free, changi
   const load = async () => { vi.resetModules(); return (await import('../charters-reconcile')).reconcileOne }
   const client = (valid = false) => ({ getChainId: async () => 97, getBlockNumber: async () => 149_950_000n, readContract: vi.fn(async () => valid) })
   const CONFIRM = 'Altana support, 23 Dec 2026: the 11 Dec request is final'
+  const held = { assertHeld: vi.fn(async (_step: string) => undefined) }
 
   it('previews without writing anything, then records once with the full row snapshot and the confirmation', async () => {
     const reconcileOne = await load()
     const p = await reconcileOne(RANGE, new Set([RANGE]), undefined, false, { client: client() as never, bound: BOUND })
     expect(p).toMatchObject({ outcome: 'preview', record: { priorUpdatedAt: AT, snapshot: { status: 'failed', error: 'relay code 300', updated_at: AT } } })
     expect(() => readdirSync(join(dir, RECONCILE_DIR))).toThrow()
-    const r = await reconcileOne(RANGE, new Set([RANGE]), CONFIRM, true, { client: client() as never, bound: BOUND })
+    const r = await reconcileOne(RANGE, new Set([RANGE]), CONFIRM, true, { client: client() as never, bound: BOUND, lock: held })
     expect(r.outcome).toBe('recorded')
+    expect(held.assertHeld.mock.calls.map((c) => c[0])).toEqual(['reading the key row', 'writing the record'])
     const saved = JSON.parse(readFileSync((r as { path: string }).path, 'utf8'))
     expect(saved).toMatchObject({ chainId: 97, charter: RANGE, priorStatus: 'failed', priorUpdatedAt: AT, evidence: { altanaConfirmation: CONFIRM, keyStore: null } })
     expect(saved.snapshot).not.toHaveProperty('session')
     expect(m.writes).toEqual([]) // no database row changed, deleted or reset
-    await expect(reconcileOne(RANGE, new Set([RANGE]), CONFIRM, true, { client: client() as never, bound: BOUND })).rejects.toThrow(/EEXIST/)
+    await expect(reconcileOne(RANGE, new Set([RANGE]), CONFIRM, true, { client: client() as never, bound: BOUND, lock: held })).rejects.toThrow(/EEXIST/)
   })
 
   it('refuses: master in the environment, no confirmation for --write, another Charter, a held or registered row, a valid recorded key', async () => {
     const reconcileOne = await load()
     const go = (over: { only?: Set<string>; confirm?: string; write?: boolean; valid?: boolean } = {}) =>
-      reconcileOne(RANGE, over.only ?? new Set([RANGE]), over.confirm ?? CONFIRM, over.write ?? true, { client: client(over.valid) as never, bound: BOUND })
+      reconcileOne(RANGE, over.only ?? new Set([RANGE]), over.confirm ?? CONFIRM, over.write ?? true, { client: client(over.valid) as never, bound: BOUND, lock: held })
     process.env['CHARTERS_SESSION_MASTER'] = `0x${'6'.repeat(64)}`
     expect(await go()).toMatchObject({ outcome: 'refused', reason: expect.stringMatching(/secret-free/) })
     delete process.env['CHARTERS_SESSION_MASTER']
@@ -114,6 +116,17 @@ describe('charters-reconcile records one failed Range grant, secret-free, changi
     expect(await go()).toMatchObject({ outcome: 'refused', reason: 'not a Range Keeper' })
     mkdirSync(join(dir, RECONCILE_DIR), { recursive: true })
     expect(readdirSync(join(dir, RECONCILE_DIR))).toEqual([])
+    expect(m.writes).toEqual([])
+  })
+
+  it('--write never runs without the operator lock, and writes no record once the lock is lost', async () => {
+    const reconcileOne = await load()
+    expect(await reconcileOne(RANGE, new Set([RANGE]), CONFIRM, true, { client: client() as never, bound: BOUND }))
+      .toMatchObject({ outcome: 'refused', reason: '--write must hold the operator lock' })
+    let calls = 0
+    const losing = { assertHeld: vi.fn(async (step: string) => { calls += 1; if (calls === 2) throw new Error(`the operator lock is no longer held (before ${step})`) }) }
+    await expect(reconcileOne(RANGE, new Set([RANGE]), CONFIRM, true, { client: client() as never, bound: BOUND, lock: losing })).rejects.toThrow(/writing the record/)
+    expect(() => readdirSync(join(dir, RECONCILE_DIR))).toThrow() // no record folder, no record
     expect(m.writes).toEqual([])
   })
 })

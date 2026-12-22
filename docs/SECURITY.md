@@ -349,3 +349,36 @@ the second worker's claim completes; fifty concurrent claimers closing at once; 
   - `charters/reconcile.test.ts`;
   - `v2/grant-claim.integration.test.ts`: real PostgreSQL, 30 concurrent claims on a new row and on a reconciled row; stale, missing and held cases.
   Mutation-checked: removing the claim condition, the idle dry-run guard or the held rule fails them.
+
+**The operator lock across the whole grant procedure (23 Dec 2026, orchestrator item 5).** The per-row claim stops two passes from granting one Charter. This lock stops two operator procedures from overlapping at all. Code: `charters/operator-lock.ts`.
+- **What it covers.** A real `charters-keys` pass takes the lock before it reads any reconciliation record or queue, and holds it to its last status write. That span covers:
+  - the expected-grant preflight;
+  - unlocking the agent keystores;
+  - creating the relay wallets;
+  - each claim;
+  - every relay submission (grant, fallback registration, revocation);
+  - the KeyStore checks.
+
+  `charters-reconcile --write` takes the same lock before it reads the key row and holds it until its record is written. A record therefore cannot appear in the middle of a pass. A dry run or a preview takes no lock and writes nothing.
+- **Busy means nothing happens.** A procedure that finds the lock held reads, unlocks, creates and sends nothing. It reports who holds the lock (application name, process id and start time, never query text) and exits 4.
+- **The mechanism.** The lock is a PostgreSQL session advisory lock in the Charters database, the same database each grant claims its row in.
+  - It lives on a client of its own with exactly one connection. A connection borrowed from the pool was tried first: once its backend was killed, a query on it hung instead of failing, and the integration test caught this.
+  - When the process dies, PostgreSQL drops the lock, so a lock is never left stale.
+  - Before each claim and each relay call, and in a heartbeat every 5 s, the holder checks (within 5 s) that its own connection still holds the lock. A check that fails, times out, or runs on a new connection marks the lock lost for good. Nothing further is sent, and the pass exits non-zero.
+  - Scope: the lock covers procedures that use the same Charters database. Agent keys exist only on the signing host, so every grant procedure runs there against one database.
+- **Lost between the claim and the relay call.** If the lock is lost after a claim but before any relay call, the row is marked `failed` with "no request sent". It is not retried without a reconciliation record.
+- **Restart.** A new holder first marks `held` every v2 row still in `granting`. Under the lock, such a row can only come from a pass that ended between its claim and its result (killed, crashed, or lost the lock), so its relay request may still land. Like any held row, it is never granted again and stays revocable through its derived key. No other row is touched, so the 11 Dec failed record stays as it was.
+- **Termination.** The first SIGTERM or SIGINT lets the current step finish. After that the pass claims nothing new and sends nothing new, reports the stop, releases the lock and exits 2. A second signal exits at once.
+- **Not covered by design.** `charters-revoke` (early revocation of one session) does not wait for the lock. It is the containment path and must work while a grant pass is hung. It sends only a revocation of the key derived for that Charter, and refuses when the row records a different key.
+- **Tests:**
+  - `charters/operator-lock.integration.test.ts` (real PostgreSQL, child processes killed with SIGKILL and SIGTERM):
+    - exclusive, and free again once released;
+    - 20 concurrent procedures, exactly one holder;
+    - refused while another process holds the lock, free once that process is killed;
+    - a cut connection detected by heartbeat and before the next relay step, and never regained;
+    - a grant killed between claim and result is held by the restarted pass and never regranted, with the 11 Dec record unchanged;
+    - an ambiguous relay answer followed by a restart is sent once only;
+    - SIGTERM finishes the current step and starts no further step.
+  - `v2/keys-lock.test.ts`: where a grant pass checks the lock, and what it writes and sends when the lock is lost at the claim, before the relay call or before a fallback registration, or when a stop arrives.
+  - `charters-keys.test.ts`: the order of a pass under the lock (lock, interrupted rows held, queues, keys, wallets, pass, release); busy (exit 4, nothing read); dry run (no lock); stop; lost.
+  - `charters/reconcile.test.ts`: `--write` refused without the lock, and no record written once the lock is lost.

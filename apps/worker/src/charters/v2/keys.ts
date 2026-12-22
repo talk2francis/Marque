@@ -9,6 +9,7 @@ import { networkOf, type AltanaClient } from '../sessions.js'
 import { assertTestnetChain, checkTestnetCharter, signingExecutors, signingFloor } from '../signing-scope.js'
 import { allowlistSql } from '../act-allowlist.js'
 import { STAMP_SQL_FORMAT } from '../reconcile.js'
+import { OperatorLockLost, type OperatorLock } from '../operator-lock.js'
 
 /**
  * v2 Altana sessions (AGENTS.md C9): for every final, armed charter of a kind that uses Altana, one session key
@@ -115,7 +116,14 @@ export async function keysOnceV2(x: {
   strict?: boolean
   /** Failed grants an operator reconciled (../reconcile.ts); each allows exactly one new attempt. */
   reconciled?: Reconciled
+  /**
+   * The operator lock this pass holds (../operator-lock.ts): re-checked before each claim and each relay call; a
+   * stop request ends the pass before its next claim. Required for any pass that is not a dry run.
+   */
+  lock?: Pick<OperatorLock, 'assertHeld' | 'stopping'>
 }): Promise<KeysPass> {
+  if (!x.dryRun && !x.lock) throw new Error('a key pass that may call the relay must hold the operator lock')
+  const lock = x.lock ?? { assertHeld: async () => undefined, stopping: () => false }
   const out: KeysPass = { granted: 0, revoked: 0, skipped: 0, deferred: 0, failed: [], grantedCharters: [], held: 0, claimLost: 0 }
   const reconciled = x.reconciled ?? []
   const floor = signingFloor(x.chainId)
@@ -159,12 +167,25 @@ export async function keysOnceV2(x: {
       x.log('v2_session_key_already_valid', { chainId: x.chainId, charter: c.address, keyId: derived.keyId })
       continue
     }
+    if (lock.stopping()) {
+      // A stop was requested: nothing is claimed or sent for this or any later Charter; the next pass grants them.
+      out.failed.push({ charter: c.address, step: 'stopped_before_claim', error: 'stop requested: not claimed, nothing sent' })
+      x.log('v2_session_stopped_before_claim', { chainId: x.chainId, charter: c.address })
+      break
+    }
+    await lock.assertHeld('claim')
     // One claim per row, atomic across concurrent passes on any host: a new row, or a failed row an operator
     // reconciled at exactly this updated_at. A second pass finds the row granting (or its stamp moved) and gets none.
     if (!(await claimV2Grant({ chainId: x.chainId, charter: c.address, wallet: admin.address, expiresAt: new Date(expiry * 1000), kindCode: c.kind, agent: admin.agent, reconciled }))) {
       out.claimLost += 1
       x.log('v2_session_claim_lost', { chainId: x.chainId, charter: c.address })
       continue
+    }
+    try { await lock.assertHeld('relay submission') } catch (e) {
+      // Claimed, but nothing was sent: record exactly that (still never retried without a reconciliation record).
+      await db().execute(sql`update charter_watch_key set status = 'failed', error = 'claimed, but the operator lock was lost before the relay was called: no request sent', updated_at = now()
+        where chain_id = ${x.chainId} and guard = ${c.address} and status = 'granting'`).catch(() => null)
+      throw e
     }
     try {
       const signer = signerFromPrivateKey(admin.key)
@@ -177,7 +198,8 @@ export async function keysOnceV2(x: {
       const keyId = keccak256(granted.publicKey)
       const sameKey = granted.publicKey.toLowerCase() === derived.publicKey.toLowerCase()
       let ok = sameKey && await valid(admin.address, keyId)
-      if (!ok && sameKey && !x.strict) {
+      if (!ok && sameKey && !x.strict && !lock.stopping()) {
+        await lock.assertHeld('fallback registration')
         await x.altana.registerSessionKey({ wallet, signer, session: granted, chainId: x.chainId }).catch(() => null)
         ok = await valid(admin.address, keyId)
       }
@@ -206,6 +228,7 @@ export async function keysOnceV2(x: {
         out.failed.push({ charter: c.address, step: 'grant_ambiguous', error })
         x.log('v2_session_grant_held', { chainId: x.chainId, charter: c.address, keyId: derived.keyId, keyStoreShowsKey: shown })
       }
+      if (e instanceof OperatorLockLost) throw e
     }
   }
 
@@ -216,6 +239,7 @@ export async function keysOnceV2(x: {
 
   const toRevoke = await v2RevokeQueue(x.chainId)
   for (const k of toRevoke) {
+    if (lock.stopping()) { out.failed.push({ charter: k.guard, step: 'stopped_before_revoke', error: 'stop requested: nothing sent' }); break }
     const admin = x.admins.get(k.agent)
     if (!admin) { out.deferred += 1; continue }
     if (x.dryRun) { x.log('v2_session_would_revoke', { chainId: x.chainId, charter: k.guard }); continue }
@@ -240,6 +264,7 @@ export async function keysOnceV2(x: {
       k.key_id = keyIdOf
       if (await valid(admin.address, keyIdOf)) {
         if (floor !== '0') await assertTestnetChain(x.client)
+        await lock.assertHeld('revocation')
         const session = k.session ? sessionForV2(x.master, x.chainId, KIND_BY_CODE[k.kind]!, k.guard, k.session) : derived.publicKey
         const r = await x.altana.revokeSession({ wallet: { address: admin.address }, signer: signerFromPrivateKey(admin.key), session, chainId: x.chainId })
         tx = r.transactionHash ?? null
@@ -257,6 +282,7 @@ export async function keysOnceV2(x: {
       const error = e instanceof Error ? e.message.slice(0, 300) : String(e)
       await db().execute(sql`update charter_watch_key set error = ${error}, updated_at = now() where chain_id = ${x.chainId} and guard = ${k.guard}`)
       out.failed.push({ charter: k.guard, step: 'revoke', error })
+      if (e instanceof OperatorLockLost) throw e
     }
   }
   return out

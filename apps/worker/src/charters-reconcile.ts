@@ -11,6 +11,10 @@
  * environment; the Charter is a final, live (not ended, not expiring within a day) Range Keeper; its key row is v2,
  * status failed, owned by the configured Bound executor; any recorded key id reads invalid on KeyStore; and, for
  * --write, Altana's confirmation is given. Exit 5 preview only; 0 recorded (path and sha256 printed); 1 other error.
+ *
+ * --write holds the operator lock (charters/operator-lock.ts) from before it reads the key row until its record is
+ * written, so no key pass can be anywhere in its grant procedure meanwhile; if another procedure holds it, nothing is
+ * read or written (exit 4). A preview takes no lock and writes nothing.
  */
 import { sql } from 'drizzle-orm'
 import { createPublicClient, fallback, isAddress, parseAbi, type Address, type Hex, type PublicClient } from 'viem'
@@ -21,6 +25,7 @@ import { requireActAllowlist } from './charters/act-allowlist.js'
 import { networkOf } from './charters/sessions.js'
 import { STAMP_SQL_FORMAT, writeRecord, type ReconciliationRecord } from './charters/reconcile.js'
 import { assertTestnetChain, assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
+import { acquireOperatorLock, type OperatorLock } from './charters/operator-lock.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : undefined }
@@ -29,7 +34,11 @@ const keyStoreAbi = parseAbi(['function isValidKey(address user, bytes32 keyId) 
 const log = (event: string, data: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), worker: 'charters-reconcile', event, ...data }))
 const rowsOf = <T>(r: unknown) => ((r as { rows?: unknown[] }).rows ?? (r as unknown[])) as T[]
 
-export interface ReconcileDeps { client: Pick<PublicClient, 'readContract' | 'getChainId' | 'getBlockNumber'>; bound: string; now?: Date }
+export interface ReconcileDeps {
+  client: Pick<PublicClient, 'readContract' | 'getChainId' | 'getBlockNumber'>; bound: string; now?: Date
+  /** Required for --write: the operator lock, re-checked before the row is read and before the record is written. */
+  lock?: Pick<OperatorLock, 'assertHeld'>
+}
 export type ReconcileResult = { outcome: 'refused'; reason: string } | { outcome: 'preview'; record: ReconciliationRecord } | { outcome: 'recorded'; record: ReconciliationRecord; path: string; sha256: string }
 
 export async function reconcileOne(charter: string, only: ReadonlySet<string>, confirmation: string | undefined, write: boolean, d: ReconcileDeps): Promise<ReconcileResult> {
@@ -39,7 +48,9 @@ export async function reconcileOne(charter: string, only: ReadonlySet<string>, c
   if (only.size !== 1 || !only.has(target)) return refuse('CHARTERS_ACT_ONLY must name exactly this Charter')
   if (process.env['CHARTERS_SESSION_MASTER'] !== undefined) return refuse('a session master is in the environment: this command is secret-free')
   if (write && (!confirmation || confirmation.trim().length < 10)) return refuse('--write needs --altana-confirmation (who confirmed the earlier request is final, and when)')
+  if (write && !d.lock) return refuse('--write must hold the operator lock')
   await assertTestnetChain(d.client)
+  if (write) await d.lock!.assertHeld('reading the key row')
   const [c] = rowsOf<{ kind: number; final: boolean; ended_at: string | null; expires_at: string }>(await db().execute(sql`
     select kind, final, ended_at, expires_at from charter_v2 where chain_id = 97 and lower(address) = ${target}`))
   if (!c) return refuse('no Charter with this address on chain 97')
@@ -69,6 +80,7 @@ export async function reconcileOne(charter: string, only: ReadonlySet<string>, c
     snapshot: { ...snapshot, updated_at: priorUpdatedAt }, evidence: { altanaConfirmation: (confirmation ?? '').trim(), keyStore }, recordedAt: (d.now ?? new Date()).toISOString(),
   }
   if (!write) { log('reconcile_preview', { record }); return { outcome: 'preview', record } }
+  await d.lock!.assertHeld('writing the record')
   const { path, sha256 } = writeRecord(DIR, record)
   log('reconcile_recorded', { path, sha256, charter: target, priorUpdatedAt: record.priorUpdatedAt })
   return { outcome: 'recorded', record, path, sha256 }
@@ -82,7 +94,19 @@ async function main() {
   const urls = [...configured, ...RPC97]
   await assertTestnetEndpoints([...urls, networkOf(97).publicRpcUrl])
   const client = createPublicClient({ chain: bscTestnet, transport: fallback(urls.map((u) => testnetReceiptTransport(u))) }) as PublicClient
-  const r = await reconcileOne(arg('--charter') ?? '', only, arg('--altana-confirmation'), process.argv.includes('--write'), { client, bound: signingExecutors(signingFloor(97)).bound })
+  const write = process.argv.includes('--write')
+  let lock: OperatorLock | null = null
+  if (write) {
+    lock = await acquireOperatorLock('charters-reconcile', { log })
+    if (!lock) {
+      await closeDb()
+      log('reconcile_outcome', { outcome: 'refused', reason: 'another operator procedure holds the operator lock: nothing was read or written' })
+      process.exitCode = 4
+      return
+    }
+  }
+  const r = await reconcileOne(arg('--charter') ?? '', only, arg('--altana-confirmation'), write, { client, bound: signingExecutors(signingFloor(97)).bound, ...(lock ? { lock } : {}) })
+    .finally(async () => { await lock?.release() })
   await closeDb()
   log('reconcile_outcome', { outcome: r.outcome, ...(r.outcome === 'recorded' ? { path: r.path, sha256: r.sha256 } : {}), ...(r.outcome === 'refused' ? { reason: r.reason } : {}) })
   process.exitCode = { recorded: 0, preview: 5, refused: 4 }[r.outcome]

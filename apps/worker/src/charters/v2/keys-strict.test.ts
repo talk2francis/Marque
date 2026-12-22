@@ -39,7 +39,7 @@ function run(opts: { strict: boolean; grant: () => Promise<unknown>; keyStore: b
   const pass = keysOnceV2({
     client: client as never, altana: altana as never, chainId: 97, master: MASTER,
     admins: new Map([['bound', { agent: 'bound', key: `0x${'3'.repeat(64)}`, address: EXECUTORS.bound }]]), altanaKinds: new Set(['range']),
-    dryRun: false, log: () => undefined, strict: opts.strict, reconciled: opts.reconciled,
+    dryRun: false, lock: { assertHeld: async () => undefined, stopping: () => false }, log: () => undefined, strict: opts.strict, reconciled: opts.reconciled,
   })
   return { pass, altana }
 }

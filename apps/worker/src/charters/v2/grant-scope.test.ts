@@ -34,7 +34,7 @@ describe('a v2 key pass asks for exactly one act() session', () => {
     const admin = { agent: AGENT_FOR_KIND[kind], key: `0x${'4'.repeat(64)}` as const, address: `0x${'5'.repeat(40)}` as const }
     const out = await keysOnceV2({
       client: client as never, altana: altana as never, chainId: 97, master: `0x${'6'.repeat(64)}`,
-      admins: new Map([[admin.agent, admin]]), altanaKinds: new Set<CharterKind>([kind]), dryRun: false, log: () => undefined,
+      admins: new Map([[admin.agent, admin]]), altanaKinds: new Set<CharterKind>([kind]), dryRun: false, lock: { assertHeld: async () => undefined, stopping: () => false }, log: () => undefined,
     })
     expect(out.granted).toBe(1)
     expect(altana.grantSession).toHaveBeenCalledTimes(1)
