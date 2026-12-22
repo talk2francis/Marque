@@ -302,5 +302,9 @@ to name exactly that Charter, runs on chain 97 only, and refuses before unlockin
 session row is v2, its kind and agent agree, it holds a key id, and its wallet is the configured agent executor. It
 unlocks only that one agent key (Bound for a Range Keeper), creates no watcher wallet, never calls the Charter (no
 `end()` or `act()`), and writes only that Charter's row. Success is KeyStore's `isValidKey` reading false, never the
-relay's answer; the row is then `revoked`, which the grant queue never picks up again by itself. Exit 0 revoked (or
-already invalid), 2 sent but still valid, 4 refused. Test: `charters/revoke-one.test.ts` (mutation-checked).
+relay's answer; the row is then `revoked`, which the grant queue never picks up again by itself. Before anything is
+sent it derives the session key again from the master for that exact Charter and refuses unless it equals the
+recorded key id, the recorded public key and the stored session's key; it then revokes by that derived public key,
+so an ambiguous grant (held, failed or granting, with no stored session) can still be revoked. A key KeyStore already
+shows invalid is reported as that and nothing is sent. Exit 0 revoked by this run, 3 already invalid, 5 dry run found
+a valid key, 2 sent but still valid, 4 refused. Test: `charters/revoke-one.test.ts` (mutation-checked).

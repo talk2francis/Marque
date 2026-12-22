@@ -7,7 +7,6 @@ import type { SQL } from 'drizzle-orm'
 const RANGE = '0x7d1817bd605cfd4c51a943d2fe8e72c38600ed57' // the E5 Range Keeper (chain 97)
 const LOAN = '0x2e442016810f4af8264ec3840a308f8dd997d125'
 const BOUND = '0x788a000000000000000000000000000000ac5d00'
-const KEY_ID = `0x${'d'.repeat(64)}`
 const dialect = new PgDialect()
 const m = vi.hoisted(() => ({ row: null as Record<string, unknown> | null, writes: [] as Array<{ sql: string; params: unknown[] }> }))
 vi.mock('@marque/db', () => ({
@@ -23,8 +22,10 @@ vi.mock('@marque/db', () => ({
 }))
 vi.mock('@altananetwork/sdk', () => ({ signerFromPrivateKey: (key: string) => ({ key }) }))
 vi.mock('./sessions.js', () => ({ networkOf: () => ({ keyStore: '0x0000000000000000000000000000000000000ks1' }) }))
-vi.mock('./v2/keys.js', () => ({ sessionForV2: (_m: string, chainId: number, kind: string, charter: string) => ({ chainId, kind, charter }) }))
-import { revokeOne, type RevokeOneDeps } from './revoke-one'
+import { derivedKey, revokeOne, type RevokeOneDeps } from './revoke-one'
+
+const MASTER = `0x${'6'.repeat(64)}` as const
+const DERIVED = derivedKey(MASTER, 'range', '0x7D1817bd605CFd4c51a943D2fe8E72c38600Ed57')
 
 function deps(validity: boolean[], over: Partial<RevokeOneDeps> = {}) {
   const reads: unknown[] = []
@@ -35,13 +36,13 @@ function deps(validity: boolean[], over: Partial<RevokeOneDeps> = {}) {
   const altana = { createWallet: vi.fn(async () => ({ address: BOUND })), revokeSession: vi.fn(async (_opts: Record<string, unknown>) => ({ status: 'success', transactionHash: `0x${'e'.repeat(64)}`, callsId: 'c' })) }
   const loadAdmin = vi.fn(() => ({ key: `0x${'3'.repeat(64)}` as const, address: BOUND as `0x${string}` }))
   const d: RevokeOneDeps = {
-    client: client as never, loadAdmin, altana: async () => altana as never, master: `0x${'6'.repeat(64)}`,
+    client: client as never, loadAdmin, altana: async () => altana as never, master: MASTER,
     executors: { keel: `0x${'a'.repeat(40)}`, lattice: `0x${'b'.repeat(40)}`, bound: BOUND, sluicegate: `0x${'c'.repeat(40)}` },
     log: () => undefined, sleep: async () => undefined, dryRun: false, ...over,
   }
   return { d, client, altana, loadAdmin, reads }
 }
-const rangeRow = () => ({ guard: '0x7D1817bd605CFd4c51a943D2fe8E72c38600Ed57', kind: 4, agent: 'bound', wallet_address: BOUND, key_id: KEY_ID, session: { stub: 1 }, status: 'registered', version: 2 })
+const rangeRow = (): Record<string, unknown> => ({ guard: '0x7D1817bd605CFd4c51a943D2fe8E72c38600Ed57', kind: 4, agent: 'bound', wallet_address: BOUND, key_id: DERIVED.keyId, session_public_key: DERIVED.publicKey, session: { publicKey: DERIVED.publicKey }, status: 'registered', version: 2 })
 
 describe('early revocation of exactly one Range session', () => {
   beforeEach(() => { m.row = rangeRow(); m.writes = [] })
@@ -49,22 +50,25 @@ describe('early revocation of exactly one Range session', () => {
   it('revokes that key with Bound alone, verifies it on KeyStore, never calls the Charter, writes only its row', async () => {
     const x = deps([true, true, false]) // valid before; still valid on the first read after; then invalid
     const r = await revokeOne(RANGE, new Set([RANGE]), x.d)
-    expect(r).toMatchObject({ outcome: 'revoked', keyId: KEY_ID })
+    expect(r).toMatchObject({ outcome: 'revoked', keyId: DERIVED.keyId })
     expect(x.loadAdmin).toHaveBeenCalledTimes(1)
     expect(x.loadAdmin).toHaveBeenCalledWith('bound')
     expect(x.altana.revokeSession).toHaveBeenCalledTimes(1)
-    expect(x.altana.revokeSession.mock.calls[0]?.[0]).toMatchObject({ chainId: 97, wallet: { address: BOUND }, session: { chainId: 97, kind: 'range', charter: rangeRow().guard } })
+    // Revoked by the public key derived here, not by the stored session object.
+    expect(x.altana.revokeSession.mock.calls[0]?.[0]).toMatchObject({ chainId: 97, wallet: { address: BOUND }, session: DERIVED.publicKey })
     // Every chain read is KeyStore's isValidKey for Bound and this key: nothing reads or writes the Charter itself.
     expect(x.reads.every((q) => (q as { functionName: string }).functionName === 'isValidKey')).toBe(true)
-    expect(x.reads.every((q) => JSON.stringify((q as { args: unknown[] }).args) === JSON.stringify([BOUND, KEY_ID]))).toBe(true)
+    expect(x.reads.every((q) => JSON.stringify((q as { args: unknown[] }).args) === JSON.stringify([BOUND, DERIVED.keyId]))).toBe(true)
     expect(m.writes.length).toBe(2)
     for (const w of m.writes) { expect(w.sql).toMatch(/^update charter_watch_key .* where chain_id = 97 and lower\(guard\) = \$\d+$/); expect(w.params).toContain(RANGE) }
     expect(m.writes[1]!.params).toContain('revoked')
   })
 
-  it('already invalid on KeyStore: nothing unlocked or sent, the row is marked revoked', async () => {
+  it('already invalid on KeyStore: reported as already invalid (never as a revocation by this run), nothing unlocked or sent', async () => {
     const x = deps([false])
-    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'already_invalid' })
+    const r = await revokeOne(RANGE, new Set([RANGE]), x.d)
+    expect(r).toEqual({ outcome: 'already_invalid', keyId: DERIVED.keyId })
+    expect(m.writes[0]!.sql).toMatch(/already showed the key invalid, nothing sent/)
     expect(x.loadAdmin).not.toHaveBeenCalled()
     expect(x.altana.revokeSession).not.toHaveBeenCalled()
     expect(m.writes).toHaveLength(1)
@@ -94,7 +98,13 @@ describe('early revocation of exactly one Range session', () => {
     ['no row', new Set([RANGE]), RANGE, () => { m.row = null }],
     ['kind and agent disagree', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), kind: 1 } }],
     ['not v2', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), version: 1 } }],
-    ['no key id', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), key_id: null } }],
+    ['registered with no key id', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), key_id: null } }],
+    ['a recorded key id that is not the derived one', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), key_id: `0x${'d'.repeat(64)}` } }],
+    ['a recorded public key that is not the derived one', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), session_public_key: `0x04${'1'.repeat(128)}` } }],
+    ['a stored session for another key', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), session: { publicKey: `0x04${'2'.repeat(128)}` } } }],
+    ['a stored session with no readable key', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), session: { publicKey: 7 } } }],
+    ['a row that recorded no session', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), status: 'none', key_id: null } }],
+    ['a row already revoked', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), status: 'revoked' } }],
     ['owned by another wallet', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), wallet_address: `0x${'f'.repeat(40)}` } }],
   ])('refuses before unlocking anything: %s', async (_name, only, charter, setup) => {
     setup()
@@ -103,6 +113,21 @@ describe('early revocation of exactly one Range session', () => {
     expect(x.loadAdmin).not.toHaveBeenCalled()
     expect(x.altana.revokeSession).not.toHaveBeenCalled()
     expect(m.writes).toHaveLength(0)
+  })
+
+  it.each(['held', 'failed', 'granting'])('ambiguous grant (%s, no session stored): KeyStore shows the derived key, so it is revoked by that key', async (status) => {
+    m.row = { ...rangeRow(), status, key_id: null, session_public_key: null, session: null }
+    const x = deps([true, false])
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'revoked', keyId: DERIVED.keyId })
+    expect(x.altana.revokeSession.mock.calls[0]?.[0]).toMatchObject({ session: DERIVED.publicKey })
+    expect(x.reads.every((q) => JSON.stringify((q as { args: unknown[] }).args) === JSON.stringify([BOUND, DERIVED.keyId]))).toBe(true)
+  })
+
+  it('ambiguous grant that never registered: already invalid, nothing sent', async () => {
+    m.row = { ...rangeRow(), status: 'held', key_id: null, session_public_key: null, session: null }
+    const x = deps([false])
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'already_invalid' })
+    expect(x.loadAdmin).not.toHaveBeenCalled()
   })
 
   it('refuses a chain that is not 97 before reading anything', async () => {

@@ -5,8 +5,9 @@
  *   CHARTERS_ACT_ONLY=<the Charter>  required, and must name exactly the Charter given below
  *   node --import tsx src/charters-revoke.ts --charter 0x7D18…Ed57 [--dry-run]
  *
- * Exit: 0 revoked and verified (or KeyStore already shows the key invalid, or a dry run that found what it would
- * revoke); 2 sent but KeyStore still shows the key; 4 refused before anything was unlocked; 1 any other error.
+ * Exit: 0 revoked by this run and verified on KeyStore; 3 KeyStore already showed the key invalid (nothing sent);
+ * 5 a dry run that found a valid key it would revoke; 2 sent but KeyStore still shows the key; 4 refused before
+ * anything was unlocked; 1 any other error.
  */
 import { readFileSync } from 'node:fs'
 import { createPublicClient, fallback, type Address, type Hex, type PublicClient } from 'viem'
@@ -54,7 +55,7 @@ async function main() {
   })
   await closeDb()
   log('revoke_one_outcome', { ...r, dryRun: DRY })
-  process.exitCode = r.outcome === 'still_valid' ? 2 : r.outcome === 'refused' ? 4 : 0
+  process.exitCode = { revoked: 0, still_valid: 2, already_invalid: 3, refused: 4, would_revoke: 5 }[r.outcome]
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1) })
