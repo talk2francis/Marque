@@ -32,7 +32,7 @@ function deps(validity: boolean[], over: Partial<RevokeOneDeps> = {}) {
     getChainId: vi.fn(async () => 97),
     readContract: vi.fn(async (q: { functionName: string; args: unknown[] }) => { reads.push(q); return validity.length > 1 ? validity.shift()! : validity[0]! }),
   }
-  const altana = { createWallet: vi.fn(async () => ({ address: BOUND })), revokeSession: vi.fn(async () => ({ status: 'success', transactionHash: `0x${'e'.repeat(64)}`, callsId: 'c' })) }
+  const altana = { createWallet: vi.fn(async () => ({ address: BOUND })), revokeSession: vi.fn(async (_opts: Record<string, unknown>) => ({ status: 'success', transactionHash: `0x${'e'.repeat(64)}`, callsId: 'c' })) }
   const loadAdmin = vi.fn(() => ({ key: `0x${'3'.repeat(64)}` as const, address: BOUND as `0x${string}` }))
   const d: RevokeOneDeps = {
     client: client as never, loadAdmin, altana: async () => altana as never, master: `0x${'6'.repeat(64)}`,
@@ -53,7 +53,7 @@ describe('early revocation of exactly one Range session', () => {
     expect(x.loadAdmin).toHaveBeenCalledTimes(1)
     expect(x.loadAdmin).toHaveBeenCalledWith('bound')
     expect(x.altana.revokeSession).toHaveBeenCalledTimes(1)
-    expect(x.altana.revokeSession.mock.calls[0]![0]).toMatchObject({ chainId: 97, wallet: { address: BOUND }, session: { chainId: 97, kind: 'range', charter: rangeRow().guard } })
+    expect(x.altana.revokeSession.mock.calls[0]?.[0]).toMatchObject({ chainId: 97, wallet: { address: BOUND }, session: { chainId: 97, kind: 'range', charter: rangeRow().guard } })
     // Every chain read is KeyStore's isValidKey for Bound and this key: nothing reads or writes the Charter itself.
     expect(x.reads.every((q) => (q as { functionName: string }).functionName === 'isValidKey')).toBe(true)
     expect(x.reads.every((q) => JSON.stringify((q as { args: unknown[] }).args) === JSON.stringify([BOUND, KEY_ID]))).toBe(true)
@@ -85,7 +85,7 @@ describe('early revocation of exactly one Range session', () => {
     expect(m.writes).toHaveLength(0)
   })
 
-  it.each([
+  it.each(<Array<[string, ReadonlySet<string> | null, string, () => void]>>[
     ['no allowlist', null, RANGE, () => undefined],
     ['allowlist none', new Set<string>(), RANGE, () => undefined],
     ['allowlist names another Charter', new Set([LOAN]), RANGE, () => undefined],
@@ -96,7 +96,7 @@ describe('early revocation of exactly one Range session', () => {
     ['not v2', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), version: 1 } }],
     ['no key id', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), key_id: null } }],
     ['owned by another wallet', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), wallet_address: `0x${'f'.repeat(40)}` } }],
-  ] as const)('refuses before unlocking anything: %s', async (_name, only, charter, setup) => {
+  ])('refuses before unlocking anything: %s', async (_name, only, charter, setup) => {
     setup()
     const x = deps([true])
     expect(await revokeOne(charter, only, x.d)).toMatchObject({ outcome: 'refused' })
