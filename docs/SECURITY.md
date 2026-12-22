@@ -277,3 +277,13 @@ the master. It never reads the master or any keystore, and runs no watch pass, s
 reach an acting path even by a wrong default. Before this, an index-only worker still read the master whenever it was in
 `charters.env`. Test: `charters-index-only.test.ts` (mutation-checked: reading the master, opening `charters.env`, a
 missing database credential or running a watch pass fails it).
+
+**Only the keys the work needs; an idle pass is not a grant (22 Dec 2026).** `charters-keys` unlocks and registers with
+the relay only the admin keys its own queues need, read key-free first (`pending.ts` `agentsNeeded`): the watcher
+(Keel) only for v1 work, and for v2 each queued row's kind agent. A Range-only pass (`CHARTERS_ACT_ONLY` naming the
+Range Keeper) unlocks Bound and nothing else; its relay client is session-only, so no watcher wallet is created. A v2
+row armed between the read and the pass, for an agent the pass did not unlock, waits for the next pass instead of being
+recorded as needing no session. Every pass, idle included, logs one `keys_outcome` line with the granted Charters.
+With `CHARTERS_KEYS_EXPECT=grant` the exit status is 0 only when the pass granted exactly the allowlisted Charters and
+KeyStore shows each key; an idle pass, a dry run, a pass that granted nothing or something else exits 3; a failure
+exits 2. Tests: `charters-keys.test.ts`, `pending.test.ts`, `v2/keys-defer.test.ts`, `act-allowlist.test.ts`.

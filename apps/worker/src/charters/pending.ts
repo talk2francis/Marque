@@ -1,15 +1,19 @@
-import { V2, type CharterChainId } from '@marque/charters'
+import { AGENT_FOR_KIND, KIND_BY_CODE, V2, type CharterChainId, type ReferenceAgent } from '@marque/charters'
 import { sessionGrantQueue, sessionRevokeQueue } from './sessions.js'
 import { v2GrantQueue, v2RevokeQueue } from './v2/keys.js'
 
-export interface PendingKeyWork { chainId: CharterChainId; v1Grants: number; v1Revokes: number; v2Grants: number; v2Revokes: number }
+export interface PendingKeyWork {
+  chainId: CharterChainId; v1Grants: number; v1Revokes: number; v2Grants: number; v2Revokes: number
+  /** The agents whose admin key this work needs: the watcher (Keel) for any v1 work, each v2 row's kind agent. */
+  agents: ReferenceAgent[]
+}
 
 /** The four queues a key pass would work through on one chain. Exported with injectable readers for the tests. */
 export interface KeyQueues {
   v1Grants(chainId: CharterChainId): Promise<unknown[]>
   v1Revokes(chainId: CharterChainId): Promise<unknown[]>
-  v2Grants(chainId: CharterChainId): Promise<unknown[]>
-  v2Revokes(chainId: CharterChainId): Promise<unknown[]>
+  v2Grants(chainId: CharterChainId): Promise<Array<{ kind: number }>>
+  v2Revokes(chainId: CharterChainId): Promise<Array<{ agent: ReferenceAgent }>>
 }
 const LIVE: KeyQueues = { v1Grants: sessionGrantQueue, v1Revokes: sessionRevokeQueue, v2Grants: v2GrantQueue, v2Revokes: v2RevokeQueue }
 
@@ -30,9 +34,19 @@ export async function pendingKeyWork(chains: readonly CharterChainId[], hasV2: (
       queues.v1Grants(chainId), queues.v1Revokes(chainId),
       v2 ? queues.v2Grants(chainId) : Promise.resolve([]), v2 ? queues.v2Revokes(chainId) : Promise.resolve([]),
     ])
-    out.push({ chainId, v1Grants: g1.length, v1Revokes: r1.length, v2Grants: g2.length, v2Revokes: r2.length })
+    const agents = new Set<ReferenceAgent>()
+    if (g1.length + r1.length > 0) agents.add('keel')
+    for (const g of g2) { const kind = KIND_BY_CODE[g.kind]; if (kind) agents.add(AGENT_FOR_KIND[kind]) }
+    for (const r of r2) agents.add(r.agent)
+    out.push({ chainId, v1Grants: g1.length, v1Revokes: r1.length, v2Grants: g2.length, v2Revokes: r2.length, agents: [...agents].sort() })
   }
   return out
 }
 
 export const anyKeyWork = (pending: readonly PendingKeyWork[]) => pending.some((p) => p.v1Grants + p.v1Revokes + p.v2Grants + p.v2Revokes > 0)
+
+/**
+ * The admin keys a pass must unlock: only those its queues need. A Range-only pass (CHARTERS_ACT_ONLY naming the Range
+ * Keeper) needs Bound and nothing else, so it never unlocks the Keel, Lattice or Sluicegate keystores.
+ */
+export const agentsNeeded = (pending: readonly PendingKeyWork[]) => new Set(pending.flatMap((p) => p.agents))

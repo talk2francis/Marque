@@ -62,7 +62,7 @@ async function keyIsValid(client: PublicClient, chainId: CharterChainId, wallet:
   return client.readContract({ address: networkOf(chainId).keyStore, abi: keyStoreAbi, functionName: 'isValidKey', args: [wallet, keyId] })
 }
 
-export interface SessionPass { granted: number; revoked: number; failed: Array<{ guard: string; step: string; error: string }> }
+export interface SessionPass { granted: number; revoked: number; failed: Array<{ guard: string; step: string; error: string }>; grantedCharters: string[] }
 
 // The two work queues are read by the pass below and by the key-free check that decides whether a pass is needed
 // (./pending.ts). One definition each, so the check can never disagree with the pass about what is waiting.
@@ -92,7 +92,7 @@ export async function sessionRevokeQueue(chainId: CharterChainId) {
 }
 
 export async function sessionsOnce(client: PublicClient, altana: AltanaClient, chainId: CharterChainId, keel: Keel, opts: { dryRun: boolean; log: (e: string, d: Record<string, unknown>) => void }): Promise<SessionPass> {
-  const out: SessionPass = { granted: 0, revoked: 0, failed: [] }
+  const out: SessionPass = { granted: 0, revoked: 0, failed: [], grantedCharters: [] }
   const floor = signingFloor(chainId)
   if (!keel.key) throw new Error('sessionsOnce needs the watcher admin key (charters-keys process only)')
   const admin = signerFromPrivateKey(keel.key)
@@ -123,7 +123,7 @@ export async function sessionsOnce(client: PublicClient, altana: AltanaClient, c
           session = ${JSON.stringify(serializeSession(granted))}::jsonb, grant_tx = ${granted.transactionHash ?? null}, registered = ${valid},
           status = ${valid ? 'registered' : 'failed'}, error = ${valid ? null : 'granted, but KeyStore does not show the key yet'}, updated_at = now(), last_checked_at = now()
         where chain_id = ${chainId} and guard = ${g.address}`)
-      if (valid) out.granted += 1
+      if (valid) { out.granted += 1; out.grantedCharters.push(g.address.toLowerCase()) }
       else out.failed.push({ guard: g.address, step: 'register', error: 'KeyStore does not show the key' })
       opts.log('session_granted', { chainId, guard: g.address, tx: granted.transactionHash ?? null, keyId, registered: valid })
     } catch (e) {

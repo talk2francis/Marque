@@ -6,13 +6,19 @@
  *
  *   CHARTERS_CHAINS=56,97   CHARTERS_ALTANA_KINDS=loan,grid,range   --dry-run
  *   CHARTERS_ACT_ONLY=none|0xabc…   required: the only Charters whose sessions this pass may grant or revoke
+ *   CHARTERS_KEYS_EXPECT=grant      optional: this pass is meant to grant exactly the CHARTERS_ACT_ONLY Charters
+ *
+ * Only the admin keys the pass's own queues need are unlocked and registered with the relay: the watcher (Keel) only
+ * for v1 work, and for v2 each queued row's kind agent. A Range-only pass therefore unlocks Bound and nothing else.
  *
  * Exit status is the outcome, not the process: 0 only when every grant and revoke it attempted is verified on chain
  * (or there was nothing to do); 2 when any grant or revoke failed or a chain could not be worked. The 11 Dec pass
  * exited 0 with all three grants failed (deferred finding 1), so a systemd PASS no longer hides a failed grant.
+ * Every pass, idle included, ends with one keys_outcome line. With CHARTERS_KEYS_EXPECT=grant an idle pass, a dry run
+ * or a pass that granted anything other than exactly the allowlisted Charters exits 3 (keys-outcome.ts exitCodeFor).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
-import { createPublicClient, fallback, http, type Hex, type PublicClient } from 'viem'
+import { createPublicClient, fallback, http, type Address, type Hex, type PublicClient } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
@@ -21,8 +27,8 @@ import { V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marq
 import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, type AgentAdmin } from './charters/v2/keys.js'
-import { anyKeyWork, pendingKeyWork } from './charters/pending.js'
-import { passOutcome } from './charters/keys-outcome.js'
+import { agentsNeeded, anyKeyWork, pendingKeyWork } from './charters/pending.js'
+import { exitCodeFor, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
 import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 
@@ -40,7 +46,15 @@ const readEnv = (name: string) => { try { return readFileSync(`${DIR}/charters.e
 async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
   const only = requireActAllowlist('charters-keys grants and revokes sessions')
-  log('keys_scope', { actOnly: [...only] })
+  const expect = process.env['CHARTERS_KEYS_EXPECT']
+  if (expect !== undefined && expect !== 'grant') throw new Error('CHARTERS_KEYS_EXPECT must be grant or unset')
+  log('keys_scope', { actOnly: [...only], expect: expect ?? null, dryRun: DRY })
+  const finish = (status: Record<string, unknown>, idle: boolean) => {
+    const outcome = passOutcome(status, { idle, dryRun: DRY })
+    const exit = exitCodeFor(outcome, expect, only)
+    log('keys_outcome', { ...outcome, exit: exit.code, reason: exit.reason })
+    if (exit.code !== 0) process.exitCode = exit.code
+  }
   const floor = CHAINS.map((chainId) => signingFloor(chainId)).find((block) => block !== '0') ?? '0'
   const scopedTestnet = floor !== '0'
   const executors = signingExecutors(floor)
@@ -50,37 +64,42 @@ async function main() {
   process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
   const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
   if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
-  // Unlocking the four keystores is the costly part of a pass (scrypt, by design), and most minutes there is nothing
+  // Unlocking a keystore is the costly part of a pass (scrypt, by design), and most minutes there is nothing
   // to grant or revoke. Read the pass's own queues first, without any key, and stop here when all are empty. The
   // If the queues cannot be read, stop before unlocking anything. The next scheduled pass can retry.
   const pending = await pendingKeyWork(CHAINS).catch(() => { throw new Error('Charter key queues could not be read') })
   if (!anyKeyWork(pending)) {
     try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify({ at: new Date().toISOString(), idle: true, pending }, null, 2)) } catch { /* best effort */ }
     await closeDb()
+    finish({}, true)
     // PM2 counts an exit inside its first second as a failed start and stops restarting after max_restarts of them.
     // An idle pass can be that quick, so it never exits before two seconds of uptime (asleep, not working).
     await new Promise((r) => setTimeout(r, Math.max(0, 2000 - process.uptime() * 1000)))
     return
   }
   log('keys_pending', { pending })
-  const keelKey = loadKeystore(`${DIR}/keel-watcher`)
-  const keel = { key: keelKey, address: privateKeyToAccount(keelKey).address, master }
-  if (keel.address.toLowerCase() !== executors.keel.toLowerCase()) throw new Error('Keel watcher does not match the configured address')
-  const admins = new Map<ReferenceAgent, AgentAdmin>([['keel', { agent: 'keel', key: keelKey, address: keel.address }]])
-  for (const [agent, dir] of [['lattice', 'lattice-executor'], ['bound', 'bound-executor'], ['sluicegate', 'sluicegate-executor']] as const) {
-    if (scopedTestnet && agent === 'sluicegate') continue
+  const needed = agentsNeeded(pending)
+  if (scopedTestnet) needed.delete('sluicegate')
+  const admins = new Map<ReferenceAgent, AgentAdmin>()
+  for (const [agent, dir] of [['keel', 'keel-watcher'], ['lattice', 'lattice-executor'], ['bound', 'bound-executor'], ['sluicegate', 'sluicegate-executor']] as const) {
+    if (!needed.has(agent)) continue
     const key = loadKeystore(`${DIR}/${dir}`)
     const address = privateKeyToAccount(key).address
-    if (address.toLowerCase() !== executors[agent].toLowerCase()) throw new Error(`${agent} executor does not match the configured address`)
+    if (address.toLowerCase() !== executors[agent].toLowerCase()) throw new Error(`${agent} ${agent === 'keel' ? 'watcher' : 'executor'} does not match the configured address`)
     admins.set(agent, { agent, key, address })
   }
+  const deferAgents = new Set((['keel', 'lattice', 'bound', 'sluicegate'] as const).filter((a) => !needed.has(a)))
+  log('keys_loaded', { agents: [...admins.keys()] })
+  // The watcher's key only when there is v1 work; otherwise the client is session-only and registers no wallet.
+  const keelAdmin = admins.get('keel')
+  const keel = { key: keelAdmin?.key, address: executors.keel as Address, master }
   const status: Record<string, unknown> = { at: new Date().toISOString() }
   for (const c of CHAINS) {
     const transports = (c === 97 ? testnet : RPC[56]).map((url) => scopedTestnet ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
     const client = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
     try {
       const altanaKeel = await altanaFor([c], keel)
-      const v1 = await sessionsOnce(client, altanaKeel, c, keel, { dryRun: DRY, log })
+      const v1 = keelAdmin ? await sessionsOnce(client, altanaKeel, c, keel, { dryRun: DRY, log }) : { granted: 0, revoked: 0, failed: [], grantedCharters: [], notLoaded: true }
       let v2: unknown = null
       if (V2[c].fromBlock !== null) {
         // Each agent account is registered with the chain's relay once (counterfactual, no transaction) before its
@@ -90,7 +109,7 @@ async function main() {
           const wallet = await altanaKeel.createWallet({ signer: signerFromPrivateKey(a.key) })
           if (wallet.address.toLowerCase() !== a.address.toLowerCase()) throw new Error(`Altana wallet for ${agent} is not its executor address`)
         }
-        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: DRY, log })
+        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: DRY, log, deferAgents })
       }
       status[c] = { v1, v2 }
     } catch (e) {
@@ -100,9 +119,7 @@ async function main() {
   }
   try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify(status, null, 2)) } catch { /* best effort */ }
   await closeDb()
-  const outcome = passOutcome(status)
-  log('keys_outcome', { ...outcome })
-  if (!outcome.ok) process.exitCode = 2
+  finish(status, false)
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1) })

@@ -33,7 +33,7 @@ export function wantsSession(kind: CharterKind, namedExecutors: string[], altana
   return namedExecutors.map((e) => e.toLowerCase()).includes(executors[AGENT_FOR_KIND[kind]].toLowerCase())
 }
 
-export interface KeysPass { granted: number; revoked: number; skipped: number; failed: Array<{ charter: string; step: string; error: string }> }
+export interface KeysPass { granted: number; revoked: number; skipped: number; deferred: number; failed: Array<{ charter: string; step: string; error: string }>; grantedCharters: string[] }
 
 // Read by the pass below and by the key-free check that decides whether a pass is needed (../pending.ts).
 const executorForKind = (executors: Readonly<typeof EXECUTORS>) => sql`case c.kind ${sql.join(
@@ -69,8 +69,10 @@ export async function keysOnceV2(x: {
   client: PublicClient; altana: AltanaClient; chainId: CharterChainId; master: Hex
   admins: Map<ReferenceAgent, AgentAdmin>; altanaKinds: ReadonlySet<CharterKind>; dryRun: boolean
   log: (e: string, d: Record<string, unknown>) => void
+  /** Agents whose key this pass did not unlock because its key-free read found no work for them: their rows wait. */
+  deferAgents?: ReadonlySet<ReferenceAgent>
 }): Promise<KeysPass> {
-  const out: KeysPass = { granted: 0, revoked: 0, skipped: 0, failed: [] }
+  const out: KeysPass = { granted: 0, revoked: 0, skipped: 0, deferred: 0, failed: [], grantedCharters: [] }
   const floor = signingFloor(x.chainId)
   const executors = signingExecutors(floor)
   const valid = (wallet: Address, keyId: Hex) => x.client.readContract({ address: networkOf(x.chainId).keyStore, abi: keyStoreAbi, functionName: 'isValidKey', args: [wallet, keyId] })
@@ -79,12 +81,19 @@ export async function keysOnceV2(x: {
   for (const c of toGrant) {
     const kind = KIND_BY_CODE[c.kind]!
     const admin = x.admins.get(AGENT_FOR_KIND[kind])
-    if (!wantsSession(kind, c.executors, x.altanaKinds, executors) || !admin) {
+    const wants = wantsSession(kind, c.executors, x.altanaKinds, executors)
+    if (wants && !admin && x.deferAgents?.has(AGENT_FOR_KIND[kind])) {
+      // Armed after this pass read its queues: not recorded, so the next pass (which unlocks this agent) grants it.
+      out.deferred += 1
+      x.log('v2_session_deferred', { chainId: x.chainId, charter: c.address, kind })
+      continue
+    }
+    if (!wants || !admin) {
       // Recorded once, so the charter does not crowd the grant queue: its agent acts directly or not at all.
       out.skipped += 1
       if (!x.dryRun) await db().execute(sql`insert into charter_watch_key (chain_id, guard, wallet_address, expiry, status, kind, agent, version, error, updated_at)
         values (${x.chainId}, ${c.address}, ${executors[AGENT_FOR_KIND[kind]].toLowerCase()}, ${c.expires_at}, 'none', ${c.kind}, ${AGENT_FOR_KIND[kind]}, 2,
-          ${admin ? 'no session for this charter: direct sends only' : 'agent admin key not loaded'}, now())
+          ${!wants ? 'no session for this charter: direct sends only' : 'agent admin key not loaded'}, now())
         on conflict (chain_id, guard) do nothing`)
       continue
     }
@@ -113,7 +122,7 @@ export async function keysOnceV2(x: {
           session = ${JSON.stringify(serializeSession(granted))}::jsonb, grant_tx = ${granted.transactionHash ?? null}, registered = ${ok},
           status = ${ok ? 'registered' : 'failed'}, error = ${ok ? null : 'granted, but KeyStore does not show the key yet'}, updated_at = now(), last_checked_at = now()
         where chain_id = ${x.chainId} and guard = ${c.address}`)
-      if (ok) out.granted += 1
+      if (ok) { out.granted += 1; out.grantedCharters.push(c.address.toLowerCase()) }
       else out.failed.push({ charter: c.address, step: 'register', error: 'KeyStore does not show the key' })
       x.log('v2_session_granted', { chainId: x.chainId, charter: c.address, kind, agent: admin.agent, tx: granted.transactionHash ?? null, keyId, registered: ok })
     } catch (e) {
@@ -127,7 +136,7 @@ export async function keysOnceV2(x: {
   const toRevoke = await v2RevokeQueue(x.chainId)
   for (const k of toRevoke) {
     const admin = x.admins.get(k.agent)
-    if (!admin) continue
+    if (!admin) { out.deferred += 1; continue }
     if (x.dryRun) { x.log('v2_session_would_revoke', { chainId: x.chainId, charter: k.guard }); continue }
     await db().execute(sql`update charter_watch_key set status = 'revoking', updated_at = now() where chain_id = ${x.chainId} and guard = ${k.guard}`)
     try {
