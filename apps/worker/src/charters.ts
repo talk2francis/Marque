@@ -20,6 +20,8 @@
  *   --index-only                           key-free catch-up: index chain 97 and write status, nothing else. Refuses to
  *                                          start unless every pin in charters/index-only.ts is set explicitly; never
  *                                          reads the session master or a keystore; runs no watch pass
+ *   CHARTERS_ACT_ONCE=0xabc…@0@<ISO>       at most one attempt on that Charter, ever, and only while its on-chain action
+ *                                          count is still the stated one (charters/act-once.ts)
  * Keys load from their encrypted keystores in /root/.marque/charters and live only in memory. With the default
  * settings this process holds session keys (derived from the master), Sluicegate's executor and the backup watcher:
  * no agent admin key.
@@ -35,6 +37,7 @@ import { indexOnce } from './charters/indexer.js'
 import { actAllowlist, requireActAllowlist } from './charters/act-allowlist.js'
 import { indexOnlyRefusals } from './charters/index-only.js'
 import { readSessionMaster } from './charters/master.js'
+import { actOnce, actOnceKindRefusal, assertActOnceScope } from './charters/act-once.js'
 import { altanaFor, networkOf, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
 import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
@@ -110,6 +113,9 @@ async function main() {
   // A worker that can act names the Charters it may act on; an index-only worker (every path off) needs no list.
   const canAct = ALTANA_ON || BACKUP_ON || (V2_ON && V2_KINDS.has('yield'))
   const only = canAct ? requireActAllowlist('this worker has an acting path on') : actAllowlist()
+  const once = actOnce()
+  assertActOnceScope(once, only, { chains: CHAINS, v2Kinds: V2_KINDS })
+  if (once) { const refusal = await actOnceKindRefusal(client(97), once); if (refusal) throw new Error(`CHARTERS_ACT_ONCE refused: ${refusal}`) }
   mkdirSync(DIR, { recursive: true })
   // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master. An
   // index-only worker never opens that file: its refusals above require the URL in its own environment.
@@ -142,7 +148,7 @@ async function main() {
     throw new Error('Sluicegate executor does not match the configured address')
   }
   const sluices = new Map<CharterChainId, WalletClient>()
-  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE, actOnly: only === null ? 'all' : [...only], indexOnly: INDEX_ONLY, master: master !== undefined })
+  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE, actOnly: only === null ? 'all' : [...only], indexOnly: INDEX_ONLY, master: master !== undefined, actOnce: once ? { charter: once.charter, actionsBefore: once.baseline, since: once.since } : null })
 
   const next = new Map<CharterChainId, number>(CHAINS.map((c) => [c, 0]))
   const status: Record<string, unknown> = { startedAt: new Date().toISOString(), keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, chains: {} }
