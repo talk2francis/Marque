@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { keccak256, parseAbi, parseEther, type Address, type Hex, type PublicClient } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
 import { deserializeSession, serializeSession, signerFromPrivateKey, type Session } from '@altananetwork/sdk'
 import { chartersDb as db } from '@marque/db'
 import { EXECUTORS, KIND_BY_CODE, OPEN_KINDS, AGENT_FOR_KIND, type CharterChainId, type CharterKind, type ReferenceAgent } from '@marque/charters'
@@ -26,6 +27,12 @@ export function sessionForV2(master: Hex, chainId: CharterChainId, kind: Charter
   return deserializeSession(stored as Parameters<typeof deserializeSession>[0], signerFromPrivateKey(deriveSessionKeyV2(master, chainId, kind, charter)))
 }
 
+/** The session public key and KeyStore key id derived from the master: what a grant for this Charter must register. */
+export function derivedSessionKey(master: Hex, chainId: CharterChainId, kind: CharterKind, charter: string): { publicKey: Hex; keyId: Hex } {
+  const publicKey = privateKeyToAccount(deriveSessionKeyV2(master, chainId, kind, charter)).publicKey
+  return { publicKey, keyId: keccak256(publicKey) }
+}
+
 /** Whether a charter of this kind should carry an Altana session for its agent. */
 export function wantsSession(kind: CharterKind, namedExecutors: string[], altanaKinds: ReadonlySet<CharterKind>, executors: Readonly<typeof EXECUTORS> = EXECUTORS): boolean {
   if (!altanaKinds.has(kind)) return false
@@ -45,8 +52,8 @@ const executorForKind = (executors: Readonly<typeof EXECUTORS>) => sql`case c.ki
 export async function v2GrantQueue(chainId: CharterChainId) {
   const floor = signingFloor(chainId)
   const executor = executorForKind(signingExecutors(floor))
-  return rowsOf<{ address: string; kind: number; executors: string[]; created_tx: string; expires_at: string }>(await db().execute(sql`
-    select c.address, c.kind, c.executors, c.created_tx, c.expires_at from charter_v2 c
+  return rowsOf<{ address: string; kind: number; executors: string[]; created_tx: string; expires_at: string; key_status: string | null }>(await db().execute(sql`
+    select c.address, c.kind, c.executors, c.created_tx, c.expires_at, k.status as key_status from charter_v2 c
     left join charter_watch_key k on k.chain_id = c.chain_id and k.guard = c.address
     where c.chain_id = ${chainId} and c.final and c.ended_at is null and c.expires_at > now() + interval '10 minutes'
       and (${floor}::bigint = 0 or (c.created_block >= ${floor}::bigint and (k.guard is null or k.wallet_address = ${executor})))
@@ -54,13 +61,13 @@ export async function v2GrantQueue(chainId: CharterChainId) {
     order by c.created_block limit 10`))
 }
 
-/** Sessions of charters that ended or expired and may still be live on KeyStore. */
+/** Sessions of charters that ended or expired and may still be live on KeyStore (a held, ambiguous grant included). */
 export async function v2RevokeQueue(chainId: CharterChainId) {
   const floor = signingFloor(chainId)
   const executor = executorForKind(signingExecutors(floor))
-  return rowsOf<{ guard: string; kind: number; agent: ReferenceAgent; session: unknown; key_id: string }>(await db().execute(sql`
+  return rowsOf<{ guard: string; kind: number; agent: ReferenceAgent; session: unknown; key_id: string | null }>(await db().execute(sql`
     select k.guard, k.kind, k.agent, k.session, k.key_id from charter_watch_key k join charter_v2 c on c.chain_id = k.chain_id and c.address = k.guard
-    where k.chain_id = ${chainId} and k.version = 2 and k.status in ('registered', 'revoking') and (c.ended_at is not null or c.expires_at <= now())
+    where k.chain_id = ${chainId} and k.version = 2 and k.status in ('registered', 'revoking', 'held') and (c.ended_at is not null or c.expires_at <= now())
       and (${floor}::bigint = 0 or (c.created_block >= ${floor}::bigint and k.wallet_address = ${executor}))${allowlistSql(sql`k.guard`)}
     limit 10`))
 }
@@ -71,6 +78,12 @@ export async function keysOnceV2(x: {
   log: (e: string, d: Record<string, unknown>) => void
   /** Agents whose key this pass did not unlock because its key-free read found no work for them: their rows wait. */
   deferAgents?: ReadonlySet<ReferenceAgent>
+  /**
+   * The expected-grant pass (CHARTERS_KEYS_EXPECT=grant): no revocations; no fallback registration and no retry after
+   * an unverified or ambiguous relay answer. The row is held instead (never picked up again by a grant queue, still
+   * revocable through its derived key), and the registered key must be the one derived for this Charter.
+   */
+  strict?: boolean
 }): Promise<KeysPass> {
   const out: KeysPass = { granted: 0, revoked: 0, skipped: 0, deferred: 0, failed: [], grantedCharters: [] }
   const floor = signingFloor(x.chainId)
@@ -113,24 +126,45 @@ export async function keysOnceV2(x: {
         expiry, sessionSigner: signerFromPrivateKey(deriveSessionKeyV2(x.master, x.chainId, kind, c.address)), register: true,
       })
       const keyId = keccak256(granted.publicKey)
-      let ok = await valid(admin.address, keyId)
-      if (!ok) {
+      const derived = derivedSessionKey(x.master, x.chainId, kind, c.address)
+      const sameKey = granted.publicKey.toLowerCase() === derived.publicKey.toLowerCase()
+      let ok = sameKey && await valid(admin.address, keyId)
+      if (!ok && sameKey && !x.strict) {
         await x.altana.registerSessionKey({ wallet, signer, session: granted, chainId: x.chainId }).catch(() => null)
         ok = await valid(admin.address, keyId)
       }
+      const failStatus = x.strict ? 'held' : 'failed'
+      const why = !sameKey ? 'granted a session key that is not the one derived for this Charter' : 'granted, but KeyStore does not show the key yet'
       await db().execute(sql`update charter_watch_key set session_public_key = ${granted.publicKey}, key_id = ${keyId},
           session = ${JSON.stringify(serializeSession(granted))}::jsonb, grant_tx = ${granted.transactionHash ?? null}, registered = ${ok},
-          status = ${ok ? 'registered' : 'failed'}, error = ${ok ? null : 'granted, but KeyStore does not show the key yet'}, updated_at = now(), last_checked_at = now()
+          status = ${ok ? 'registered' : failStatus}, error = ${ok ? null : why}, updated_at = now(), last_checked_at = now()
         where chain_id = ${x.chainId} and guard = ${c.address}`)
       if (ok) { out.granted += 1; out.grantedCharters.push(c.address.toLowerCase()) }
-      else out.failed.push({ charter: c.address, step: 'register', error: 'KeyStore does not show the key' })
+      else out.failed.push({ charter: c.address, step: sameKey ? 'register' : 'session_key_mismatch', error: why })
       x.log('v2_session_granted', { chainId: x.chainId, charter: c.address, kind, agent: admin.agent, tx: granted.transactionHash ?? null, keyId, registered: ok })
     } catch (e) {
       const error = e instanceof Error ? e.message.slice(0, 300) : String(e)
+      if (x.strict) {
+        // Ambiguous: the relay may have registered the key. Hold the row with the derived key id, report what
+        // KeyStore shows now, and never retry or register by fallback.
+        const derived = derivedSessionKey(x.master, x.chainId, kind, c.address)
+        const shown = await valid(admin.address, derived.keyId).catch(() => null)
+        await db().execute(sql`update charter_watch_key set status = 'held', key_id = ${derived.keyId}, session_public_key = ${derived.publicKey},
+            error = ${`ambiguous grant, held for review (KeyStore shows the key: ${shown === null ? 'unknown' : shown}): ${error}`.slice(0, 500)}, updated_at = now()
+          where chain_id = ${x.chainId} and guard = ${c.address}`)
+        out.failed.push({ charter: c.address, step: 'grant_ambiguous', error })
+        x.log('v2_session_grant_held', { chainId: x.chainId, charter: c.address, keyId: derived.keyId, keyStoreShowsKey: shown })
+        continue
+      }
       await db().execute(sql`update charter_watch_key set status = 'failed', error = ${error}, updated_at = now() where chain_id = ${x.chainId} and guard = ${c.address}`)
       out.failed.push({ charter: c.address, step: 'grant', error })
       x.log('v2_session_grant_failed', { chainId: x.chainId, charter: c.address, error })
     }
+  }
+
+  if (x.strict) {
+    // The expected-grant pass never revokes (its preflight refused any revocation work before a key was unlocked).
+    return out
   }
 
   const toRevoke = await v2RevokeQueue(x.chainId)
@@ -141,9 +175,14 @@ export async function keysOnceV2(x: {
     await db().execute(sql`update charter_watch_key set status = 'revoking', updated_at = now() where chain_id = ${x.chainId} and guard = ${k.guard}`)
     try {
       let tx: string | null = null
-      if (await valid(admin.address, k.key_id as Hex)) {
+      // A held row may have no stored session: revoke by the key derived for this Charter (the SDK takes a public key).
+      const derived = derivedSessionKey(x.master, x.chainId, KIND_BY_CODE[k.kind]!, k.guard)
+      const keyIdOf = (k.key_id ?? derived.keyId) as Hex
+      k.key_id = keyIdOf
+      if (await valid(admin.address, keyIdOf)) {
         if (floor !== '0') await assertTestnetChain(x.client)
-        const r = await x.altana.revokeSession({ wallet: { address: admin.address }, signer: signerFromPrivateKey(admin.key), session: sessionForV2(x.master, x.chainId, KIND_BY_CODE[k.kind]!, k.guard, k.session), chainId: x.chainId })
+        const session = k.session ? sessionForV2(x.master, x.chainId, KIND_BY_CODE[k.kind]!, k.guard, k.session) : derived.publicKey
+        const r = await x.altana.revokeSession({ wallet: { address: admin.address }, signer: signerFromPrivateKey(admin.key), session, chainId: x.chainId })
         tx = r.transactionHash ?? null
         x.log('v2_session_revoke_sent', { chainId: x.chainId, charter: k.guard, status: r.status, statusCode: r.statusCode ?? null, callsId: r.callsId })
       }
@@ -161,5 +200,27 @@ export async function keysOnceV2(x: {
       out.failed.push({ charter: k.guard, step: 'revoke', error })
     }
   }
+  return out
+}
+
+/**
+ * The dry run of a key pass (charters-keys --dry-run): what a real pass would grant and revoke, read from the same
+ * queues with no key unlocked, no relay client and no database write. A grant is "would grant" only when the Charter
+ * wants a session and passes the same on-chain testnet check a real grant runs first, against the agent's address.
+ */
+export async function previewV2(x: { client: PublicClient; chainId: CharterChainId; altanaKinds: ReadonlySet<CharterKind>; log: (e: string, d: Record<string, unknown>) => void }) {
+  const floor = signingFloor(x.chainId)
+  const executors = signingExecutors(floor)
+  const out = { wouldGrant: [] as string[], wouldRecordNoSession: [] as string[], refused: [] as string[], wouldRevoke: [] as string[] }
+  for (const c of await v2GrantQueue(x.chainId)) {
+    const kind = KIND_BY_CODE[c.kind]!
+    if (!wantsSession(kind, c.executors, x.altanaKinds, executors)) { out.wouldRecordNoSession.push(c.address.toLowerCase()); continue }
+    const expiry = Math.floor(new Date(c.expires_at).getTime() / 1000)
+    try { await checkTestnetCharter(x.client, { floor, kind, charter: c.address, createdTx: c.created_tx, executor: executors[AGENT_FOR_KIND[kind]] as Address, expiry }) }
+    catch { out.refused.push(c.address.toLowerCase()); x.log('testnet_charter_refused', { chainId: x.chainId, charter: c.address }); continue }
+    out.wouldGrant.push(c.address.toLowerCase())
+    x.log('v2_session_would_grant', { chainId: x.chainId, charter: c.address, kind, retry: c.key_status !== null })
+  }
+  for (const k of await v2RevokeQueue(x.chainId)) { out.wouldRevoke.push(k.guard.toLowerCase()); x.log('v2_session_would_revoke', { chainId: x.chainId, charter: k.guard }) }
   return out
 }

@@ -9,6 +9,7 @@ const addr = (dir: keyof typeof KEYS) => privateKeyToAccount(KEYS[dir]).address
 const m = vi.hoisted(() => ({
   pending: [] as unknown[], v2Result: {} as Record<string, unknown>, loaded: [] as string[], wallets: [] as string[],
   altanaKeelKey: [] as Array<string | undefined>, sessionsOnce: 0, keysOnceV2: [] as Array<Record<string, unknown>>,
+  previews: 0, wants: true, chainChecks: 0,
 }))
 vi.mock('@marque/db', () => ({ closeDb: vi.fn(async () => undefined) }))
 vi.mock('@marque/commerce', () => ({ loadKeystore: (path: string) => { const dir = path.split('/').pop() as keyof typeof KEYS; m.loaded.push(dir); return KEYS[dir] } }))
@@ -16,6 +17,7 @@ vi.mock('@altananetwork/sdk', () => ({ signerFromPrivateKey: (key: string) => ({
 vi.mock('./charters/signing-scope.js', () => ({
   signingFloor: () => '1', signingExecutors: () => ({ keel: addr('keel-watcher'), lattice: addr('lattice-executor'), bound: addr('bound-executor'), sluicegate: addr('sluicegate-executor') }),
   assertTestnetEndpoints: vi.fn(async () => undefined), testnetReceiptTransport: () => (() => ({})) as never,
+  assertTestnetChain: vi.fn(async () => { m.chainChecks += 1 }),
 }))
 vi.mock('./charters/sessions.js', () => ({
   networkOf: () => ({ publicRpcUrl: 'https://example.invalid' }),
@@ -26,10 +28,14 @@ vi.mock('./charters/sessions.js', () => ({
   sessionsOnce: vi.fn(async () => { m.sessionsOnce += 1; return { granted: 0, revoked: 0, failed: [], grantedCharters: [] } }),
   sessionGrantQueue: vi.fn(), sessionRevokeQueue: vi.fn(),
 }))
-vi.mock('./charters/v2/keys.js', () => ({ v2GrantQueue: vi.fn(), v2RevokeQueue: vi.fn(), keysOnceV2: vi.fn(async (x: Record<string, unknown>) => { m.keysOnceV2.push(x); return m.v2Result }) }))
+vi.mock('./charters/v2/keys.js', () => ({
+  v2GrantQueue: vi.fn(), v2RevokeQueue: vi.fn(), wantsSession: () => m.wants,
+  previewV2: vi.fn(async () => { m.previews += 1; return { wouldGrant: [RANGE], wouldRecordNoSession: [], refused: [], wouldRevoke: [] } }),
+  keysOnceV2: vi.fn(async (x: Record<string, unknown>) => { m.keysOnceV2.push(x); return m.v2Result }) }))
 vi.mock('./charters/pending.js', async (original) => ({ ...(await original<typeof import('./charters/pending.js')>()), pendingKeyWork: vi.fn(async () => m.pending) }))
 
-const work = (agents: string[], v1 = 0) => [{ chainId: 97, v1Grants: v1, v1Revokes: 0, v2Grants: agents.length, v2Revokes: 0, agents }]
+const work = (agents: string[], v1 = 0, grants = agents.map(() => ({ address: RANGE, kind: 4, executors: [], keyStatus: null as string | null }))) =>
+  [{ chainId: 97, v1Grants: v1, v1Revokes: 0, v2Grants: grants.length, v2Revokes: 0, agents, grants }]
 const granted = (charters: string[]) => ({ granted: charters.length, revoked: 0, skipped: 0, deferred: 0, failed: [], grantedCharters: charters })
 
 async function pass(env: Record<string, string> = {}, argv: string[] = []) {
@@ -49,7 +55,7 @@ async function pass(env: Record<string, string> = {}, argv: string[] = []) {
 }
 
 describe('charters-keys unlocks only the admin keys its queued work needs', () => {
-  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [] }); process.exitCode = undefined })
+  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0 }); process.exitCode = undefined })
   afterEach(() => { for (const k of ['CHARTERS_ACT_ONLY', 'CHARTERS_KEYS_EXPECT', 'CHARTERS_SESSION_MASTER', 'CHARTERS_CHAINS', 'CHARTERS_DIR', 'CHARTERS_DATABASE_URL']) delete process.env[k]; process.exitCode = undefined })
 
   it('a Range-only pass loads and registers Bound alone: no Keel, Lattice or Sluicegate keystore, no v1 pass', async () => {
@@ -84,12 +90,55 @@ describe('charters-keys unlocks only the admin keys its queued work needs', () =
     expect((await pass()).exitCode).toBeUndefined()
   })
 
-  it('a dry run never reads as a grant', async () => {
+  it('a dry run is key-free and relay-free: no keystore, no Altana client, no wallet, no pass; and never reads as a grant', async () => {
     m.pending = work(['bound'])
     m.v2Result = granted([RANGE])
     const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' }, ['--dry-run'])
+    expect(m.loaded).toEqual([])
+    expect(m.altanaKeelKey).toEqual([])
+    expect(m.wallets).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(m.sessionsOnce).toBe(0)
+    expect(m.previews).toBe(1)
+    expect(r.lines.find((l) => l['event'] === 'keys_preview')).toBeDefined()
     expect(r.outcome).toMatchObject({ dryRun: true, exit: 3 })
     expect(r.exitCode).toBe(3)
+  })
+
+  it('expected-grant mode: exactly a first Range grant on 97 goes ahead, strict (no fallback, no retry, no revocation)', async () => {
+    m.pending = work(['bound'])
+    m.v2Result = granted([RANGE])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(m.keysOnceV2[0]).toMatchObject({ strict: true, dryRun: false })
+    expect(m.chainChecks).toBe(1)
+    expect(r.exitCode).toBeUndefined()
+  })
+
+  const range = { address: RANGE, kind: 4, executors: [], keyStatus: null as string | null }
+  it.each([
+    ['another chain', { CHARTERS_CHAINS: '56,97' }, () => [...work(['bound']), { ...work(['bound'])[0]!, chainId: 56 }]],
+    ['v1 work queued', {}, () => work(['keel', 'bound'], 1)],
+    ['a revocation queued', {}, () => work(['bound']).map((p) => ({ ...p, v2Revokes: 1 }))],
+    ['another Charter in the grant queue', {}, () => work(['bound'], 0, [range, { ...range, address: '0x2e442016810f4af8264ec3840a308f8dd997d125' }])],
+    ['the Range Keeper missing from the queue', {}, () => work(['lattice'], 0, [{ ...range, address: '0xf21cd1f495df89dd37e77315e1a29a5d9cc122a8', kind: 3 }])],
+    ['a retry of an earlier failed attempt', {}, () => work(['bound'], 0, [{ ...range, keyStatus: 'failed' }])],
+  ] as const)('expected-grant mode refuses %s before any key, relay or write', async (_name, env, pending) => {
+    m.pending = pending()
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant', ...env })
+    expect(r.lines.find((l) => l['event'] === 'keys_expect_refused')).toBeDefined()
+    expect(m.loaded).toEqual([])
+    expect(m.altanaKeelKey).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(r.outcome).toMatchObject({ exit: 3 })
+    expect(r.exitCode).toBe(3)
+  })
+
+  it('expected-grant mode refuses a Charter that would get no session (its agent is not a named executor)', async () => {
+    m.pending = work(['bound'])
+    m.wants = false
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(r.lines.find((l) => l['event'] === 'keys_expect_refused')?.['reason']).toMatch(/no session/)
+    expect(m.loaded).toEqual([])
   })
 
   it('v1 work is the only reason the watcher key is unlocked', async () => {

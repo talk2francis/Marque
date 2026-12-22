@@ -11,7 +11,7 @@ vi.mock('../signing-scope.js', async (original) => ({
   ...(await original<typeof import('../signing-scope.js')>()),
   checkTestnetCharter: vi.fn(async () => undefined), assertTestnetChain: vi.fn(async () => undefined),
 }))
-import { keysOnceV2 } from './keys'
+import { derivedSessionKey, keysOnceV2 } from './keys'
 
 describe('a v2 key pass asks for exactly one act() session', () => {
   it('grants act() on the charter only, with a native fee cap, expiry and KeyStore registration, and executes nothing', async () => {
@@ -21,7 +21,8 @@ describe('a v2 key pass asks for exactly one act() session', () => {
       if (dbx.calls === 1) return { rows: [{ address: charter, kind: loanCode, executors: [], created_tx: `0x${'a'.repeat(64)}`, expires_at: expires }] }
       return { rows: [] }
     })
-    const publicKey = `0x04${'3'.repeat(128)}`
+    // The relay must register the session key derived for this charter (a different key is held, never registered).
+    const publicKey = derivedSessionKey(`0x${'6'.repeat(64)}`, 97, 'loan', charter).publicKey
     const altana = {
       grantSession: vi.fn(async () => ({ publicKey, transactionHash: `0x${'b'.repeat(64)}`, permissions: {}, expiry: 0 })),
       registerSessionKey: vi.fn(), revokeSession: vi.fn(), execute: vi.fn(), createWallet: vi.fn(),

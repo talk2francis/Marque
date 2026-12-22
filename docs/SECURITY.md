@@ -286,4 +286,12 @@ row armed between the read and the pass, for an agent the pass did not unlock, w
 recorded as needing no session. Every pass, idle included, logs one `keys_outcome` line with the granted Charters.
 With `CHARTERS_KEYS_EXPECT=grant` the exit status is 0 only when the pass granted exactly the allowlisted Charters and
 KeyStore shows each key; an idle pass, a dry run, a pass that granted nothing or something else exits 3; a failure
-exits 2. Tests: `charters-keys.test.ts`, `pending.test.ts`, `v2/keys-defer.test.ts`, `act-allowlist.test.ts`.
+exits 2. `--dry-run` is key-free and relay-free: it reads the same queues and the same on-chain testnet check and
+unlocks no keystore, creates no relay client or wallet, and writes nothing. Expected-grant mode decides from the
+key-free read, before any key, relay call or write, that the pass is only a first grant of exactly the allowlisted
+Charters on chain 97 (no v1 work, no revocation, no retry of an earlier attempt, every Charter wanting a session), and
+refuses otherwise with exit 3. Its grants make no fallback registration and no retry: an unverified, mismatched or
+ambiguous relay answer holds the row (status `held`, never picked up by a grant queue), recording the key id derived
+from the master. Every grant, in any mode, must register the session key derived for that Charter; a held key is
+revoked by its derived public key when its Charter ends. Tests: `charters-keys.test.ts`, `pending.test.ts`,
+`v2/keys-defer.test.ts`, `v2/keys-strict.test.ts`, `v2/grant-scope.test.ts`, `act-allowlist.test.ts`.

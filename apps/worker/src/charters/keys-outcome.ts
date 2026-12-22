@@ -51,3 +51,27 @@ export function exitCodeFor(outcome: KeysOutcome, expect: string | undefined, on
   if (got.length !== want.length || got.some((a, i) => a !== want[i])) return { code: 3, reason: `granted ${got.length} of the ${want.length} expected, or another Charter` }
   return { code: 0, reason: 'granted exactly the expected Charters' }
 }
+
+/**
+ * The expected-grant preflight, decided from the key-free queue read before any key is unlocked or any relay is
+ * called: the pass may only be a first grant of exactly the allowlisted Charters on chain 97. Anything else (another
+ * chain, v1 work, a revocation, another Charter, a retry of an earlier attempt, a Charter that would get no session)
+ * refuses the pass with no side effect. Null when the pass may go ahead.
+ */
+export function expectGrantRefusal(x: {
+  chains: readonly number[]; only: ReadonlySet<string>
+  pending: ReadonlyArray<{ chainId: number; v1Grants: number; v1Revokes: number; v2Revokes: number; grants: ReadonlyArray<{ address: string; keyStatus: string | null; wantsSession: boolean }> }>
+}): string | null {
+  if (x.chains.length !== 1 || x.chains[0] !== 97) return 'expected-grant mode runs on chain 97 only'
+  if (x.only.size === 0) return 'CHARTERS_ACT_ONLY is none: nothing can be granted'
+  const p = x.pending.find((w) => w.chainId === 97)
+  if (!p || x.pending.length !== 1) return 'the queue read does not cover exactly chain 97'
+  if (p.v1Grants + p.v1Revokes > 0) return 'v1 work is queued'
+  if (p.v2Revokes > 0) return 'a revocation is queued'
+  const want = [...x.only].map((a) => a.toLowerCase()).sort()
+  const got = p.grants.map((g) => g.address).sort()
+  if (got.length !== want.length || got.some((a, i) => a !== want[i])) return `the grant queue holds ${got.length} Charter(s), not exactly the ${want.length} allowlisted`
+  if (p.grants.some((g) => g.keyStatus !== null)) return 'a Charter already has a key row (an earlier attempt): never retried automatically'
+  if (p.grants.some((g) => !g.wantsSession)) return 'a Charter would get no session (kind not in CHARTERS_ALTANA_KINDS, or its agent is not a named executor)'
+  return null
+}

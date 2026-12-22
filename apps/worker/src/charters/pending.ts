@@ -6,13 +6,15 @@ export interface PendingKeyWork {
   chainId: CharterChainId; v1Grants: number; v1Revokes: number; v2Grants: number; v2Revokes: number
   /** The agents whose admin key this work needs: the watcher (Keel) for any v1 work, each v2 row's kind agent. */
   agents: ReferenceAgent[]
+  /** The v2 grant queue's rows: which Charter, its kind and named executors, and its key row's status (null: never tried). */
+  grants: Array<{ address: string; kind: number; executors: string[]; keyStatus: string | null }>
 }
 
 /** The four queues a key pass would work through on one chain. Exported with injectable readers for the tests. */
 export interface KeyQueues {
   v1Grants(chainId: CharterChainId): Promise<unknown[]>
   v1Revokes(chainId: CharterChainId): Promise<unknown[]>
-  v2Grants(chainId: CharterChainId): Promise<Array<{ kind: number }>>
+  v2Grants(chainId: CharterChainId): Promise<Array<{ kind: number; address?: string; executors?: string[]; key_status?: string | null }>>
   v2Revokes(chainId: CharterChainId): Promise<Array<{ agent: ReferenceAgent }>>
 }
 const LIVE: KeyQueues = { v1Grants: sessionGrantQueue, v1Revokes: sessionRevokeQueue, v2Grants: v2GrantQueue, v2Revokes: v2RevokeQueue }
@@ -38,7 +40,8 @@ export async function pendingKeyWork(chains: readonly CharterChainId[], hasV2: (
     if (g1.length + r1.length > 0) agents.add('keel')
     for (const g of g2) { const kind = KIND_BY_CODE[g.kind]; if (kind) agents.add(AGENT_FOR_KIND[kind]) }
     for (const r of r2) agents.add(r.agent)
-    out.push({ chainId, v1Grants: g1.length, v1Revokes: r1.length, v2Grants: g2.length, v2Revokes: r2.length, agents: [...agents].sort() })
+    out.push({ chainId, v1Grants: g1.length, v1Revokes: r1.length, v2Grants: g2.length, v2Revokes: r2.length, agents: [...agents].sort(),
+      grants: g2.map((g) => ({ address: (g.address ?? '').toLowerCase(), kind: g.kind, executors: g.executors ?? [], keyStatus: g.key_status ?? null })) })
   }
   return out
 }

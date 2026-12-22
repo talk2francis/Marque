@@ -7,6 +7,11 @@
  *   CHARTERS_CHAINS=56,97   CHARTERS_ALTANA_KINDS=loan,grid,range   --dry-run
  *   CHARTERS_ACT_ONLY=none|0xabc…   required: the only Charters whose sessions this pass may grant or revoke
  *   CHARTERS_KEYS_EXPECT=grant      optional: this pass is meant to grant exactly the CHARTERS_ACT_ONLY Charters
+ *   --dry-run                       key-free and relay-free preview: the queues read only, nothing unlocked or called
+ *
+ * Expected-grant mode refuses, from the key-free queue read and before any key, relay call or write, anything but a
+ * first grant of exactly the allowlisted Charters on chain 97 (no v1 work, no revocation, no retry of an earlier
+ * attempt). Its grants allow no fallback registration and no retry: an unverified or ambiguous answer holds the row.
  *
  * Only the admin keys the pass's own queues need are unlocked and registered with the relay: the watcher (Keel) only
  * for v1 work, and for v2 each queued row's kind agent. A Range-only pass therefore unlocks Bound and nothing else.
@@ -23,14 +28,14 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
-import { V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marque/charters'
+import { KIND_BY_CODE, V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marque/charters'
 import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
-import { keysOnceV2, type AgentAdmin } from './charters/v2/keys.js'
+import { keysOnceV2, previewV2, wantsSession, type AgentAdmin } from './charters/v2/keys.js'
 import { agentsNeeded, anyKeyWork, pendingKeyWork } from './charters/pending.js'
-import { exitCodeFor, passOutcome } from './charters/keys-outcome.js'
+import { exitCodeFor, expectGrantRefusal, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
-import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
+import { assertTestnetChain, assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -78,6 +83,36 @@ async function main() {
     return
   }
   log('keys_pending', { pending })
+  const clientFor = (c: 56 | 97) => {
+    const transports = (c === 97 ? testnet : RPC[56]).map((url) => scopedTestnet ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
+    return createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
+  }
+  if (expect === 'grant') {
+    // Decided from the key-free read, before any key, relay or write: exactly a first grant of the allowlisted Charters.
+    const refusal = expectGrantRefusal({ chains: CHAINS, only, pending: pending.map((p) => ({ ...p, grants: p.grants.map((g) => {
+      const kind = KIND_BY_CODE[g.kind]
+      return { ...g, wantsSession: kind !== undefined && wantsSession(kind, g.executors, ALTANA_KINDS, executors) }
+    }) })) })
+    if (refusal) {
+      log('keys_expect_refused', { reason: refusal })
+      await closeDb()
+      log('keys_outcome', { ok: true, idle: false, dryRun: DRY, granted: 0, grantedCharters: [], exit: 3, reason: `refused before any key: ${refusal}` })
+      process.exitCode = 3
+      return
+    }
+  }
+  if (DRY) {
+    // Key-free and relay-free: the same queues, read only. No keystore, no Altana client, no wallet, no write.
+    const preview: Record<string, unknown> = { at: new Date().toISOString(), dryRun: true }
+    for (const p of pending) {
+      const v2 = V2[p.chainId].fromBlock !== null ? await previewV2({ client: clientFor(p.chainId), chainId: p.chainId, altanaKinds: ALTANA_KINDS, log }) : null
+      preview[p.chainId] = { v1: { granted: 0, revoked: 0, failed: [], wouldGrant: p.v1Grants, wouldRevoke: p.v1Revokes }, v2: v2 && { granted: 0, revoked: 0, failed: [], ...v2 } }
+    }
+    log('keys_preview', { preview })
+    await closeDb()
+    finish(preview, false)
+    return
+  }
   const needed = agentsNeeded(pending)
   if (scopedTestnet) needed.delete('sluicegate')
   const admins = new Map<ReferenceAgent, AgentAdmin>()
@@ -95,11 +130,11 @@ async function main() {
   const keel = { key: keelAdmin?.key, address: executors.keel as Address, master }
   const status: Record<string, unknown> = { at: new Date().toISOString() }
   for (const c of CHAINS) {
-    const transports = (c === 97 ? testnet : RPC[56]).map((url) => scopedTestnet ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
-    const client = createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
+    const client = clientFor(c)
     try {
+      if (expect === 'grant') await assertTestnetChain(client)
       const altanaKeel = await altanaFor([c], keel)
-      const v1 = keelAdmin ? await sessionsOnce(client, altanaKeel, c, keel, { dryRun: DRY, log }) : { granted: 0, revoked: 0, failed: [], grantedCharters: [], notLoaded: true }
+      const v1 = keelAdmin ? await sessionsOnce(client, altanaKeel, c, keel, { dryRun: false, log }) : { granted: 0, revoked: 0, failed: [], grantedCharters: [], notLoaded: true }
       let v2: unknown = null
       if (V2[c].fromBlock !== null) {
         // Each agent account is registered with the chain's relay once (counterfactual, no transaction) before its
@@ -109,7 +144,7 @@ async function main() {
           const wallet = await altanaKeel.createWallet({ signer: signerFromPrivateKey(a.key) })
           if (wallet.address.toLowerCase() !== a.address.toLowerCase()) throw new Error(`Altana wallet for ${agent} is not its executor address`)
         }
-        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: DRY, log, deferAgents })
+        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: false, log, deferAgents, strict: expect === 'grant' })
       }
       status[c] = { v1, v2 }
     } catch (e) {
