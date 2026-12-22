@@ -295,3 +295,12 @@ ambiguous relay answer holds the row (status `held`, never picked up by a grant 
 from the master. Every grant, in any mode, must register the session key derived for that Charter; a held key is
 revoked by its derived public key when its Charter ends. Tests: `charters-keys.test.ts`, `pending.test.ts`,
 `v2/keys-defer.test.ts`, `v2/keys-strict.test.ts`, `v2/grant-scope.test.ts`, `act-allowlist.test.ts`.
+
+**Early revocation of one session (22 Dec 2026).** `charters-revoke.ts --charter <address> [--dry-run]` revokes one v2
+Charter's agent session before the Charter ends or expires (`charters/revoke-one.ts`). It requires `CHARTERS_ACT_ONLY`
+to name exactly that Charter, runs on chain 97 only, and refuses before unlocking anything unless that Charter's
+session row is v2, its kind and agent agree, it holds a key id, and its wallet is the configured agent executor. It
+unlocks only that one agent key (Bound for a Range Keeper), creates no watcher wallet, never calls the Charter (no
+`end()` or `act()`), and writes only that Charter's row. Success is KeyStore's `isValidKey` reading false, never the
+relay's answer; the row is then `revoked`, which the grant queue never picks up again by itself. Exit 0 revoked (or
+already invalid), 2 sent but still valid, 4 refused. Test: `charters/revoke-one.test.ts` (mutation-checked).

@@ -1,0 +1,114 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import type { SQL } from 'drizzle-orm'
+
+// Offline: database, relay and KeyStore are stubs. What is real is revokeOne's decision of what to unlock, what to
+// revoke, what to write and when it counts as revoked.
+const RANGE = '0x7d1817bd605cfd4c51a943d2fe8e72c38600ed57' // the E5 Range Keeper (chain 97)
+const LOAN = '0x2e442016810f4af8264ec3840a308f8dd997d125'
+const BOUND = '0x788a000000000000000000000000000000ac5d00'
+const KEY_ID = `0x${'d'.repeat(64)}`
+const dialect = new PgDialect()
+const m = vi.hoisted(() => ({ row: null as Record<string, unknown> | null, writes: [] as Array<{ sql: string; params: unknown[] }> }))
+vi.mock('@marque/db', () => ({
+  chartersDb: () => ({
+    execute: async (q: SQL) => {
+      const { sql, params } = dialect.sqlToQuery(q)
+      const text = sql.replace(/\s+/g, ' ').trim()
+      if (text.startsWith('select')) return { rows: m.row ? [m.row] : [] }
+      m.writes.push({ sql: text, params })
+      return { rows: [] }
+    },
+  }),
+}))
+vi.mock('@altananetwork/sdk', () => ({ signerFromPrivateKey: (key: string) => ({ key }) }))
+vi.mock('./sessions.js', () => ({ networkOf: () => ({ keyStore: '0x0000000000000000000000000000000000000ks1' }) }))
+vi.mock('./v2/keys.js', () => ({ sessionForV2: (_m: string, chainId: number, kind: string, charter: string) => ({ chainId, kind, charter }) }))
+import { revokeOne, type RevokeOneDeps } from './revoke-one'
+
+function deps(validity: boolean[], over: Partial<RevokeOneDeps> = {}) {
+  const reads: unknown[] = []
+  const client = {
+    getChainId: vi.fn(async () => 97),
+    readContract: vi.fn(async (q: { functionName: string; args: unknown[] }) => { reads.push(q); return validity.length > 1 ? validity.shift()! : validity[0]! }),
+  }
+  const altana = { createWallet: vi.fn(async () => ({ address: BOUND })), revokeSession: vi.fn(async () => ({ status: 'success', transactionHash: `0x${'e'.repeat(64)}`, callsId: 'c' })) }
+  const loadAdmin = vi.fn(() => ({ key: `0x${'3'.repeat(64)}` as const, address: BOUND as `0x${string}` }))
+  const d: RevokeOneDeps = {
+    client: client as never, loadAdmin, altana: async () => altana as never, master: `0x${'6'.repeat(64)}`,
+    executors: { keel: `0x${'a'.repeat(40)}`, lattice: `0x${'b'.repeat(40)}`, bound: BOUND, sluicegate: `0x${'c'.repeat(40)}` },
+    log: () => undefined, sleep: async () => undefined, dryRun: false, ...over,
+  }
+  return { d, client, altana, loadAdmin, reads }
+}
+const rangeRow = () => ({ guard: '0x7D1817bd605CFd4c51a943D2fe8E72c38600Ed57', kind: 4, agent: 'bound', wallet_address: BOUND, key_id: KEY_ID, session: { stub: 1 }, status: 'registered', version: 2 })
+
+describe('early revocation of exactly one Range session', () => {
+  beforeEach(() => { m.row = rangeRow(); m.writes = [] })
+
+  it('revokes that key with Bound alone, verifies it on KeyStore, never calls the Charter, writes only its row', async () => {
+    const x = deps([true, true, false]) // valid before; still valid on the first read after; then invalid
+    const r = await revokeOne(RANGE, new Set([RANGE]), x.d)
+    expect(r).toMatchObject({ outcome: 'revoked', keyId: KEY_ID })
+    expect(x.loadAdmin).toHaveBeenCalledTimes(1)
+    expect(x.loadAdmin).toHaveBeenCalledWith('bound')
+    expect(x.altana.revokeSession).toHaveBeenCalledTimes(1)
+    expect(x.altana.revokeSession.mock.calls[0]![0]).toMatchObject({ chainId: 97, wallet: { address: BOUND }, session: { chainId: 97, kind: 'range', charter: rangeRow().guard } })
+    // Every chain read is KeyStore's isValidKey for Bound and this key: nothing reads or writes the Charter itself.
+    expect(x.reads.every((q) => (q as { functionName: string }).functionName === 'isValidKey')).toBe(true)
+    expect(x.reads.every((q) => JSON.stringify((q as { args: unknown[] }).args) === JSON.stringify([BOUND, KEY_ID]))).toBe(true)
+    expect(m.writes.length).toBe(2)
+    for (const w of m.writes) { expect(w.sql).toMatch(/^update charter_watch_key .* where chain_id = 97 and lower\(guard\) = \$\d+$/); expect(w.params).toContain(RANGE) }
+    expect(m.writes[1]!.params).toContain('revoked')
+  })
+
+  it('already invalid on KeyStore: nothing unlocked or sent, the row is marked revoked', async () => {
+    const x = deps([false])
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'already_invalid' })
+    expect(x.loadAdmin).not.toHaveBeenCalled()
+    expect(x.altana.revokeSession).not.toHaveBeenCalled()
+    expect(m.writes).toHaveLength(1)
+  })
+
+  it('sent but KeyStore still shows the key after a minute: still_valid, never reported as revoked', async () => {
+    const x = deps([true])
+    const r = await revokeOne(RANGE, new Set([RANGE]), x.d)
+    expect(r.outcome).toBe('still_valid')
+    expect(m.writes.at(-1)!.params).toContain('revoking')
+    expect(x.reads.length).toBe(13) // one before, twelve after
+  })
+
+  it('a dry run reads and reports, and unlocks, sends and writes nothing', async () => {
+    const x = deps([true], { dryRun: true })
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'would_revoke' })
+    expect(x.loadAdmin).not.toHaveBeenCalled()
+    expect(m.writes).toHaveLength(0)
+  })
+
+  it.each([
+    ['no allowlist', null, RANGE, () => undefined],
+    ['allowlist none', new Set<string>(), RANGE, () => undefined],
+    ['allowlist names another Charter', new Set([LOAN]), RANGE, () => undefined],
+    ['allowlist names two Charters', new Set([RANGE, LOAN]), RANGE, () => undefined],
+    ['not an address', new Set([RANGE]), '0x7d18', () => undefined],
+    ['no row', new Set([RANGE]), RANGE, () => { m.row = null }],
+    ['kind and agent disagree', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), kind: 1 } }],
+    ['not v2', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), version: 1 } }],
+    ['no key id', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), key_id: null } }],
+    ['owned by another wallet', new Set([RANGE]), RANGE, () => { m.row = { ...rangeRow(), wallet_address: `0x${'f'.repeat(40)}` } }],
+  ] as const)('refuses before unlocking anything: %s', async (_name, only, charter, setup) => {
+    setup()
+    const x = deps([true])
+    expect(await revokeOne(charter, only, x.d)).toMatchObject({ outcome: 'refused' })
+    expect(x.loadAdmin).not.toHaveBeenCalled()
+    expect(x.altana.revokeSession).not.toHaveBeenCalled()
+    expect(m.writes).toHaveLength(0)
+  })
+
+  it('refuses a chain that is not 97 before reading anything', async () => {
+    const x = deps([true])
+    x.client.getChainId.mockResolvedValue(56)
+    await expect(revokeOne(RANGE, new Set([RANGE]), x.d)).rejects.toThrow(/chain 97/)
+    expect(x.reads).toHaveLength(0)
+  })
+})
