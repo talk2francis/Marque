@@ -15,6 +15,8 @@
  *   CHARTERS_ALTANA_KINDS=loan,grid,range  v2 kinds whose agent acts through an Altana session (Yield Sweep sends directly)
  *   CHARTERS_PRIVATE_RPC_56 / _97          private submission endpoint for grid and range sends
  *   CHARTERS_KEYS_IN_WORKER=0              grants and revokes run in the charters-keys process, never here (S11)
+ *   CHARTERS_ACT_ONLY=none|0xabc…,0xdef…   the only Charters this worker may act on; required whenever any acting path
+ *                                          (Altana, backup, Sluicegate's direct sends) is on (charters/act-allowlist.ts)
  * Keys load from their encrypted keystores in /root/.marque/charters and live only in memory. With the default
  * settings this process holds session keys (derived from the master), Sluicegate's executor and the backup watcher:
  * no agent admin key.
@@ -27,6 +29,7 @@ import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
 import { CHARTER_CHAINS, isCharterChain, type CharterChainId } from '@marque/charters'
 import { indexOnce } from './charters/indexer.js'
+import { actAllowlist, requireActAllowlist } from './charters/act-allowlist.js'
 import { altanaFor, networkOf, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
 import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
@@ -93,6 +96,9 @@ async function main() {
     ...RPC[97], networkOf(97).publicRpcUrl, ...(privateTestnetRpc ? [privateTestnetRpc] : []),
   ])
   for (const c of CHAINS) if (!CHARTER_CHAINS[c].factory) throw new Error(`no CharterFactory on chain ${c}`)
+  // A worker that can act names the Charters it may act on; an index-only worker (every path off) needs no list.
+  const canAct = ALTANA_ON || BACKUP_ON || (V2_ON && V2_KINDS.has('yield'))
+  const only = canAct ? requireActAllowlist('this worker has an acting path on') : actAllowlist()
   mkdirSync(DIR, { recursive: true })
   // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master.
   process.env['CHARTERS_DATABASE_URL'] ??= readEnvFile(`${DIR}/charters.env`, 'CHARTERS_DATABASE_URL')
@@ -123,7 +129,7 @@ async function main() {
     throw new Error('Sluicegate executor does not match the configured address')
   }
   const sluices = new Map<CharterChainId, WalletClient>()
-  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE })
+  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE, actOnly: only === null ? 'all' : [...only] })
 
   const next = new Map<CharterChainId, number>(CHAINS.map((c) => [c, 0]))
   const status: Record<string, unknown> = { startedAt: new Date().toISOString(), keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, chains: {} }

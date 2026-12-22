@@ -255,3 +255,15 @@ attribution tag (ERC-8021) to every `execute` calldata. Marque turns both off on
 key pass never creates a second identity for an agent (invariant 18) and a Charter receives exactly the `act()` bytes
 that were simulated. `altana-client.test.ts` fails if any Altana client in `apps/` or `packages/` omits them, and
 `v2/grant-scope.test.ts` pins a grant to `act()` on its own Charter with the native fee cap.
+
+## Charter scope allowlist and key-pass outcome (22 Dec 2026)
+
+`CHARTERS_ACT_ONLY` names the only Charters a process may grant a session for, revoke, or act on
+(`apps/worker/src/charters/act-allowlist.ts`): `none` for indexing and read-only previews, or a comma list of Charter
+addresses. `charters-keys` refuses to start without it, and so does the Charters worker whenever any acting path
+(Altana, backup, Sluicegate's direct sends) is on; an index-only worker (every path off, as on the web server) needs
+none. The grant and revoke queues filter in SQL, so the key-free pending check and the pass agree; both watch loops
+still read and sample every Charter but never choose a path for one outside the list. An empty or unreadable value
+stops the process (fail closed). A `charters-keys` pass now exits 2 unless every grant and revoke it attempted is
+verified on KeyStore (a revoke whose key is still valid counts as failed), so a service PASS can no longer hide a failed
+grant, as it did on 11 Dec. Tests: `act-allowlist.test.ts`, `v2/allowlist-watch.test.ts`.
