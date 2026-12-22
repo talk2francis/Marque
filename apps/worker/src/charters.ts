@@ -17,12 +17,15 @@
  *   CHARTERS_KEYS_IN_WORKER=0              grants and revokes run in the charters-keys process, never here (S11)
  *   CHARTERS_ACT_ONLY=none|0xabc…,0xdef…   the only Charters this worker may act on; required whenever any acting path
  *                                          (Altana, backup, Sluicegate's direct sends) is on (charters/act-allowlist.ts)
+ *   --index-only                           key-free catch-up: index chain 97 and write status, nothing else. Refuses to
+ *                                          start unless every pin in charters/index-only.ts is set explicitly; never
+ *                                          reads the session master or a keystore; runs no watch pass
  * Keys load from their encrypted keystores in /root/.marque/charters and live only in memory. With the default
  * settings this process holds session keys (derived from the master), Sluicegate's executor and the backup watcher:
  * no agent admin key.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createPublicClient, createWalletClient, fallback, formatEther, http, parseEther, type Hex, type PublicClient, type WalletClient } from 'viem'
+import { createPublicClient, createWalletClient, fallback, formatEther, http, parseEther, type PublicClient, type WalletClient } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { bsc, bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
@@ -30,6 +33,8 @@ import { loadKeystore } from '@marque/commerce'
 import { CHARTER_CHAINS, isCharterChain, type CharterChainId } from '@marque/charters'
 import { indexOnce } from './charters/indexer.js'
 import { actAllowlist, requireActAllowlist } from './charters/act-allowlist.js'
+import { indexOnlyRefusals } from './charters/index-only.js'
+import { readSessionMaster } from './charters/master.js'
 import { altanaFor, networkOf, sessionsOnce, type AltanaClient, type Keel } from './charters/sessions.js'
 import { watchOnce } from './charters/watch.js'
 import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
@@ -41,6 +46,7 @@ const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
 const ONCE = process.argv.includes('--once')
 const DRY = process.argv.includes('--dry-run')
+const INDEX_ONLY = process.argv.includes('--index-only')
 const env = (k: string, d: string) => process.env[k] ?? d
 const TICK: Record<CharterChainId, number> = { 56: Number(env('CHARTERS_TICK_MS_56', '20000')), 97: Number(env('CHARTERS_TICK_MS_97', '30000')) }
 const GRACE: Record<CharterChainId, number> = { 56: Number(env('CHARTERS_GRACE_MS_56', '45000')), 97: Number(env('CHARTERS_GRACE_MS_97', '30000')) }
@@ -49,7 +55,7 @@ const BACKUP_ON = env('CHARTERS_BACKUP', '1') === '1'
 const MAX_RELAY = parseEther(env('CHARTERS_MAX_RELAY_BNB_DAY', '0.02'))
 const MAX_GAS = parseEther(env('CHARTERS_MAX_GAS_BNB_DAY', '0.01'))
 const V2_ON = env('CHARTERS_V2', '0') === '1'
-const V2_KINDS = new Set(env('CHARTERS_V2_KINDS', 'loan,yield,grid,range').split(',').filter(Boolean) as CharterKind[])
+const V2_KINDS = new Set(env('CHARTERS_V2_KINDS', 'loan,yield,grid,range').split(',').map((k) => k.trim()).filter((k) => k && k !== 'none') as CharterKind[])
 const ALTANA_KINDS = new Set(env('CHARTERS_ALTANA_KINDS', 'loan,grid,range').split(',').filter(Boolean) as CharterKind[])
 const KEYS_IN_WORKER = env('CHARTERS_KEYS_IN_WORKER', '0') === '1'
 const RPC_DEFAULT: Record<CharterChainId, string[]> = {
@@ -88,6 +94,11 @@ function rollDay() { if (spend.day !== day()) { spend.day = day(); spend.relay.c
 
 async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
+  if (INDEX_ONLY) {
+    const refused = indexOnlyRefusals(process.env)
+    if (refused.length) throw new Error(`--index-only refused: ${refused.join('; ')}`)
+    if (ALTANA_ON || BACKUP_ON || !V2_ON || V2_KINDS.size > 0 || KEYS_IN_WORKER || CHAINS.join() !== '97') throw new Error('--index-only refused: an acting path is on')
+  }
   const floor = CHAINS.map((chainId) => signingFloor(chainId)).find((block) => block !== '0') ?? '0'
   const scopedTestnet = floor !== '0'
   const executors = signingExecutors(floor)
@@ -102,7 +113,8 @@ async function main() {
   mkdirSync(DIR, { recursive: true })
   // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master.
   process.env['CHARTERS_DATABASE_URL'] ??= readEnvFile(`${DIR}/charters.env`, 'CHARTERS_DATABASE_URL')
-  const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnvFile(`${DIR}/charters.env`, 'CHARTERS_SESSION_MASTER')) as Hex | undefined
+  // The session master is read only by a worker that may act; a key-free index-only worker never touches it.
+  const master = INDEX_ONLY ? undefined : readSessionMaster(DIR)
   let keel: Keel | null = null
   let altana: AltanaClient | null = null
   if (ALTANA_ON) {
@@ -129,7 +141,7 @@ async function main() {
     throw new Error('Sluicegate executor does not match the configured address')
   }
   const sluices = new Map<CharterChainId, WalletClient>()
-  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE, actOnly: only === null ? 'all' : [...only] })
+  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE, actOnly: only === null ? 'all' : [...only], indexOnly: INDEX_ONLY, master: master !== undefined })
 
   const next = new Map<CharterChainId, number>(CHAINS.map((c) => [c, 0]))
   const status: Record<string, unknown> = { startedAt: new Date().toISOString(), keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, chains: {} }
@@ -170,7 +182,7 @@ async function main() {
           const bal = await pub.getBalance({ address: backupAccount.address })
           chainStatus['backup'] = { address: backupAccount.address, balanceBnb: formatEther(bal), gasSpentTodayBnb: formatEther(gasUsed), path: backupOk ? 'ok' : 'paused' }
         }
-        const w = await watchOnce({
+        const w = INDEX_ONLY ? { skipped: 'index-only' } : await watchOnce({
           chainId: c, client: pub, keel, altana, backup: backups.get(c) ?? null, graceMs: GRACE[c], dryRun: DRY,
           altanaEnabled: altanaOk, backupEnabled: backupOk, log,
           onBackupSpend: (wei) => spend.gas.set(c, (spend.gas.get(c) ?? 0n) + wei),
@@ -184,7 +196,7 @@ async function main() {
           chainStatus['indexV2'] = { head: i2.head, cursor: i2.to, behind: Number(i2.head - i2.to), events: ev2 }
           if (sluice && !sluices.has(c)) sluices.set(c, createWalletClient({ account: sluice, chain: c === 56 ? bsc : bscTestnet, transport: http(RPC[c][0], { timeout: 20_000 }) }))
           const priv = process.env[`CHARTERS_PRIVATE_RPC_${c}`]
-          chainStatus['watchV2'] = await watchOnceV2({
+          chainStatus['watchV2'] = INDEX_ONLY ? { skipped: 'index-only' } : await watchOnceV2({
             chainId: c, client: pub, master: master ?? null, altana, altanaKinds: ALTANA_KINDS,
             direct: sluices.has(c) ? { yield: sluices.get(c)! } : {}, backup: backups.get(c) ?? null,
             privateSend: priv && backupAccount ? createWalletClient({ account: backupAccount, chain: c === 56 ? bsc : bscTestnet, transport: http(priv, { timeout: 20_000 }) }) : null,
