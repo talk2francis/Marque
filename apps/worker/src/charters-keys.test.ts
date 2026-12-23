@@ -26,7 +26,7 @@ vi.mock('./charters/operator-lock.js', () => ({
       release: vi.fn(async () => { m.lockReleased += 1; m.order.push('release') }),
     }
   }),
-  holdInterrupted: vi.fn(async () => { m.order.push('hold-interrupted'); return [] }),
+  holdInterrupted: vi.fn(async () => { m.order.push('hold-interrupted'); return { held: [], outsideScope: 0 } }),
   stopOnSignals: () => () => undefined,
 }))
 // Every read of charters.env (which also holds the master) and every file write is recorded.

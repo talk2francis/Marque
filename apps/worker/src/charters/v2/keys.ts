@@ -9,7 +9,7 @@ import { networkOf, type AltanaClient } from '../sessions.js'
 import { assertTestnetChain, checkTestnetCharter, signingExecutors, signingFloor } from '../signing-scope.js'
 import { allowlistSql } from '../act-allowlist.js'
 import { STAMP_SQL_FORMAT } from '../reconcile.js'
-import { OperatorLockLost, type OperatorLock } from '../operator-lock.js'
+import { maySend, OperatorLockLost, type OperatorLock } from '../operator-lock.js'
 
 /**
  * v2 Altana sessions (AGENTS.md C9): for every final, armed charter of a kind that uses Altana, one session key
@@ -92,15 +92,21 @@ export async function v2RevokeQueue(chainId: CharterChainId) {
  * The one claim a grant makes before it calls the relay: atomic per row across concurrent passes on any host. It takes
  * a Charter with no key row, or a failed row an operator reconciled at exactly its current updated_at (which this
  * claim then moves, so one record allows one attempt). A held, granting or registered row is never taken.
+ * Returns the claimed row's updated_at to the microsecond (the claim's own stamp), or null when it took nothing: every
+ * later write for this grant names that stamp, so it changes nothing once another holder has moved the row on.
  */
-export async function claimV2Grant(c: { chainId: CharterChainId; charter: string; wallet: string; expiresAt: Date; kindCode: number; agent: ReferenceAgent; reconciled: Reconciled }): Promise<boolean> {
-  const claimed = rowsOf<{ guard: string }>(await db().execute(sql`insert into charter_watch_key (chain_id, guard, wallet_address, expiry, status, kind, agent, version, updated_at)
+export async function claimV2Grant(c: { chainId: CharterChainId; charter: string; wallet: string; expiresAt: Date; kindCode: number; agent: ReferenceAgent; reconciled: Reconciled }): Promise<string | null> {
+  const claimed = rowsOf<{ stamp: string }>(await db().execute(sql`insert into charter_watch_key (chain_id, guard, wallet_address, expiry, status, kind, agent, version, updated_at)
     values (${c.chainId}, ${c.charter}, ${c.wallet.toLowerCase()}, ${c.expiresAt.toISOString()}, 'granting', ${c.kindCode}, ${c.agent}, 2, now())
     on conflict (chain_id, guard) do update set status = 'granting', error = null, updated_at = clock_timestamp()
       where charter_watch_key.status = 'failed' and ${reconciledSql(rowStamp, sql`charter_watch_key.guard`, c.reconciled)}
-    returning guard`))
-  return claimed.length === 1
+    returning ${rowStamp} as stamp`))
+  return claimed.length === 1 ? claimed[0]!.stamp : null
 }
+
+/** The row exactly as one claim (or one revocation mark) left it: a fenced write changes nothing once it has moved on. */
+const stillMine = (chainId: CharterChainId, charter: string, status: string, stamp: string) =>
+  sql`chain_id = ${chainId} and guard = ${charter} and version = 2 and status = ${status} and ${rowStamp} = ${stamp}`
 
 export async function keysOnceV2(x: {
   client: PublicClient; altana: AltanaClient; chainId: CharterChainId; master: Hex
@@ -157,11 +163,14 @@ export async function keysOnceV2(x: {
     const derived = derivedSessionKey(x.master, x.chainId, kind, c.address)
     // KeyStore already showing the derived key means an earlier request landed after all: hold, never grant again.
     if (await valid(admin.address, derived.keyId)) {
+      await lock.assertHeld('holding a key KeyStore already shows')
+      // Only a Charter with no row yet, or the failed row the queue read: never a row another holder moved on.
       await db().execute(sql`insert into charter_watch_key (chain_id, guard, wallet_address, expiry, status, kind, agent, version, key_id, session_public_key, error, updated_at, last_checked_at)
         values (${x.chainId}, ${c.address}, ${admin.address.toLowerCase()}, ${new Date(expiry * 1000).toISOString()}, 'held', ${c.kind}, ${admin.agent}, 2, ${derived.keyId}, ${derived.publicKey},
           'KeyStore already shows the derived key before this grant: held for review', now(), now())
         on conflict (chain_id, guard) do update set status = 'held', key_id = excluded.key_id, session_public_key = excluded.session_public_key,
-          error = excluded.error, updated_at = now(), last_checked_at = now()`)
+          error = excluded.error, updated_at = now(), last_checked_at = now()
+        where charter_watch_key.status = 'failed' and charter_watch_key.version = 2`)
       out.held += 1
       out.failed.push({ charter: c.address, step: 'key_already_valid', error: 'KeyStore already shows the derived key' })
       x.log('v2_session_key_already_valid', { chainId: x.chainId, charter: c.address, keyId: derived.keyId })
@@ -176,16 +185,24 @@ export async function keysOnceV2(x: {
     await lock.assertHeld('claim')
     // One claim per row, atomic across concurrent passes on any host: a new row, or a failed row an operator
     // reconciled at exactly this updated_at. A second pass finds the row granting (or its stamp moved) and gets none.
-    if (!(await claimV2Grant({ chainId: x.chainId, charter: c.address, wallet: admin.address, expiresAt: new Date(expiry * 1000), kindCode: c.kind, agent: admin.agent, reconciled }))) {
+    const stamp = await claimV2Grant({ chainId: x.chainId, charter: c.address, wallet: admin.address, expiresAt: new Date(expiry * 1000), kindCode: c.kind, agent: admin.agent, reconciled })
+    if (stamp === null) {
       out.claimLost += 1
       x.log('v2_session_claim_lost', { chainId: x.chainId, charter: c.address })
       continue
     }
-    try { await lock.assertHeld('relay submission') } catch (e) {
-      // Claimed, but nothing was sent: record exactly that (still never retried without a reconciliation record).
-      await db().execute(sql`update charter_watch_key set status = 'failed', error = 'claimed, but the operator lock was lost before the relay was called: no request sent', updated_at = now()
-        where chain_id = ${x.chainId} and guard = ${c.address} and status = 'granting'`).catch(() => null)
-      throw e
+    const mine = stillMine(x.chainId, c.address, 'granting', stamp)
+    // Claimed, but nothing sent: record exactly that (still never retried without a reconciliation record).
+    const unsent = (why: string) => db().execute(sql`update charter_watch_key set status = 'failed', error = ${`claimed, but ${why} before the relay was called: no request sent`}, updated_at = now()
+      where ${mine}`).catch(() => null)
+    let send: boolean
+    try { send = await maySend(lock, 'relay submission') } catch (e) { await unsent('the operator lock was lost'); throw e }
+    if (!send) {
+      // A stop requested before, or while, the lock was checked: the request is not made.
+      await unsent('a stop was requested')
+      out.failed.push({ charter: c.address, step: 'stopped_before_send', error: 'stop requested after the claim: nothing sent' })
+      x.log('v2_session_stopped_before_send', { chainId: x.chainId, charter: c.address })
+      break
     }
     try {
       const signer = signerFromPrivateKey(admin.key)
@@ -198,8 +215,7 @@ export async function keysOnceV2(x: {
       const keyId = keccak256(granted.publicKey)
       const sameKey = granted.publicKey.toLowerCase() === derived.publicKey.toLowerCase()
       let ok = sameKey && await valid(admin.address, keyId)
-      if (!ok && sameKey && !x.strict && !lock.stopping()) {
-        await lock.assertHeld('fallback registration')
+      if (!ok && sameKey && !x.strict && await maySend(lock, 'fallback registration')) {
         await x.altana.registerSessionKey({ wallet, signer, session: granted, chainId: x.chainId }).catch(() => null)
         ok = await valid(admin.address, keyId)
       }
@@ -207,10 +223,17 @@ export async function keysOnceV2(x: {
       // failed, so no grant queue picks it up again; it leaves held only when KeyStore shows it (then it is revoked).
       const failStatus = 'held'
       const why = !sameKey ? 'granted a session key that is not the one derived for this Charter' : 'granted, but KeyStore does not show the key yet'
-      await db().execute(sql`update charter_watch_key set session_public_key = ${granted.publicKey}, key_id = ${keyId},
+      const recorded = rowsOf(await db().execute(sql`update charter_watch_key set session_public_key = ${granted.publicKey}, key_id = ${keyId},
           session = ${JSON.stringify(serializeSession(granted))}::jsonb, grant_tx = ${granted.transactionHash ?? null}, registered = ${ok},
           status = ${ok ? 'registered' : failStatus}, error = ${ok ? null : why}, updated_at = now(), last_checked_at = now()
-        where chain_id = ${x.chainId} and guard = ${c.address}`)
+        where ${mine} returning guard`)).length === 1
+      if (!recorded) {
+        // The row moved on while the request was in flight (this process lost the lock and a new holder held it, or
+        // an operator recorded a newer state): that newer state stands. The result is logged, never written.
+        out.failed.push({ charter: c.address, step: 'result_not_recorded', error: 'the row changed while the relay request was in flight: its newer state was kept' })
+        x.log('v2_session_result_not_recorded', { chainId: x.chainId, charter: c.address, tx: granted.transactionHash ?? null, keyId, registered: ok })
+        continue
+      }
       if (ok) { out.granted += 1; out.grantedCharters.push(c.address.toLowerCase()) }
       else out.held += 1
       if (!ok) out.failed.push({ charter: c.address, step: sameKey ? 'register' : 'session_key_mismatch', error: why })
@@ -221,9 +244,10 @@ export async function keysOnceV2(x: {
         // Ambiguous in every mode: the relay may still register the key. Hold the row with the derived key id, report
         // what KeyStore shows now (not proof either way), and never retry or register by fallback.
         const shown = await valid(admin.address, derived.keyId).catch(() => null)
-        await db().execute(sql`update charter_watch_key set status = 'held', key_id = ${derived.keyId}, session_public_key = ${derived.publicKey},
+        const recorded = rowsOf(await db().execute(sql`update charter_watch_key set status = 'held', key_id = ${derived.keyId}, session_public_key = ${derived.publicKey},
             error = ${`ambiguous grant, held for review (KeyStore shows the key: ${shown === null ? 'unknown' : shown}): ${error}`.slice(0, 500)}, updated_at = now()
-          where chain_id = ${x.chainId} and guard = ${c.address}`)
+          where ${mine} returning guard`)).length === 1
+        if (!recorded) x.log('v2_session_result_not_recorded', { chainId: x.chainId, charter: c.address, tx: null, keyId: derived.keyId, registered: false })
         out.held += 1
         out.failed.push({ charter: c.address, step: 'grant_ambiguous', error })
         x.log('v2_session_grant_held', { chainId: x.chainId, charter: c.address, keyId: derived.keyId, keyStoreShowsKey: shown })
@@ -249,13 +273,18 @@ export async function keysOnceV2(x: {
       const derived = derivedSessionKey(x.master, x.chainId, KIND_BY_CODE[k.kind]!, k.guard)
       const shows = await valid(admin.address, (k.key_id ?? derived.keyId) as Hex).catch(() => null)
       if (shows !== true) {
-        await db().execute(sql`update charter_watch_key set last_checked_at = now() where chain_id = ${x.chainId} and guard = ${k.guard}`)
+        await db().execute(sql`update charter_watch_key set last_checked_at = now() where chain_id = ${x.chainId} and guard = ${k.guard} and version = 2 and status = 'held'`)
         out.held += 1
         x.log('v2_session_held_unresolved', { chainId: x.chainId, charter: k.guard, keyStoreShowsKey: shows })
         continue
       }
     }
-    await db().execute(sql`update charter_watch_key set status = 'revoking', updated_at = now() where chain_id = ${x.chainId} and guard = ${k.guard}`)
+    await lock.assertHeld('marking the revocation')
+    // The row exactly as the queue read it; the mark's own stamp then fences every later write of this revocation.
+    const [mark] = rowsOf<{ stamp: string }>(await db().execute(sql`update charter_watch_key set status = 'revoking', updated_at = clock_timestamp()
+      where chain_id = ${x.chainId} and guard = ${k.guard} and version = 2 and status = ${k.status} returning ${rowStamp} as stamp`))
+    if (!mark) { x.log('v2_session_revoke_row_changed', { chainId: x.chainId, charter: k.guard }); continue }
+    const mine = stillMine(x.chainId, k.guard, 'revoking', mark.stamp)
     try {
       let tx: string | null = null
       // A held row may have no stored session: revoke by the key derived for this Charter (the SDK takes a public key).
@@ -264,23 +293,28 @@ export async function keysOnceV2(x: {
       k.key_id = keyIdOf
       if (await valid(admin.address, keyIdOf)) {
         if (floor !== '0') await assertTestnetChain(x.client)
-        await lock.assertHeld('revocation')
+        if (!(await maySend(lock, 'revocation'))) {
+          await db().execute(sql`update charter_watch_key set error = 'stop requested before the revocation was sent: nothing sent', updated_at = now() where ${mine}`)
+          out.failed.push({ charter: k.guard, step: 'stopped_before_revoke', error: 'stop requested: nothing sent' })
+          break
+        }
         const session = k.session ? sessionForV2(x.master, x.chainId, KIND_BY_CODE[k.kind]!, k.guard, k.session) : derived.publicKey
         const r = await x.altana.revokeSession({ wallet: { address: admin.address }, signer: signerFromPrivateKey(admin.key), session, chainId: x.chainId })
         tx = r.transactionHash ?? null
         x.log('v2_session_revoke_sent', { chainId: x.chainId, charter: k.guard, status: r.status, statusCode: r.statusCode ?? null, callsId: r.callsId })
       }
       const after = await valid(admin.address, k.key_id as Hex)
-      await db().execute(sql`update charter_watch_key set status = ${after ? 'revoking' : 'revoked'}, revoke_tx = coalesce(${tx}, revoke_tx),
+      const recorded = rowsOf(await db().execute(sql`update charter_watch_key set status = ${after ? 'revoking' : 'revoked'}, revoke_tx = coalesce(${tx}, revoke_tx),
           error = ${after ? 'revocation sent, KeyStore still shows the key' : null}, updated_at = now(), last_checked_at = now()
-        where chain_id = ${x.chainId} and guard = ${k.guard}`)
+        where ${mine} returning guard`)).length === 1
+      if (!recorded) x.log('v2_session_revoke_not_recorded', { chainId: x.chainId, charter: k.guard, tx, confirmed: !after })
       // Containment counts only when KeyStore no longer shows the key; anything less is a failed revoke for the outcome.
       if (!after) out.revoked += 1
       else out.failed.push({ charter: k.guard, step: 'revoke_unconfirmed', error: 'KeyStore still shows the key' })
       x.log('v2_session_revoked', { chainId: x.chainId, charter: k.guard, tx, confirmed: !after })
     } catch (e) {
       const error = e instanceof Error ? e.message.slice(0, 300) : String(e)
-      await db().execute(sql`update charter_watch_key set error = ${error}, updated_at = now() where chain_id = ${x.chainId} and guard = ${k.guard}`)
+      await db().execute(sql`update charter_watch_key set error = ${error}, updated_at = now() where ${mine}`)
       out.failed.push({ charter: k.guard, step: 'revoke', error })
       if (e instanceof OperatorLockLost) throw e
     }

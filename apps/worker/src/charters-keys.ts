@@ -26,7 +26,8 @@
  * The operator lock (charters/operator-lock.ts): every pass that is not a dry run takes it before it reads a
  * reconciliation record or a queue, and holds it to the end: preflight, keystores, relay wallets, claims, relay calls,
  * KeyStore checks, status. If another procedure holds it the pass does nothing and exits 4. Holding it, the pass first
- * marks 'held' any v2 row left 'granting' by a pass that ended mid-grant. SIGTERM or SIGINT stops it before its next
+ * marks 'held' any v2 row of a Charter in its CHARTERS_ACT_ONLY scope left 'granting' by a pass that ended mid-grant
+ * (rows outside its scope are counted, never changed). SIGTERM or SIGINT stops it before its next
  * claim or relay call (exit 2); a lost lock stops it before its next relay call (exit 2).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -97,8 +98,10 @@ async function main() {
       return
     }
     unhook = stopOnSignals(lock)
-    const interrupted = await holdInterrupted(lock, CHAINS)
-    if (interrupted.length) log('keys_interrupted_held', { charters: interrupted })
+    // Only Charters in this pass's own CHARTERS_ACT_ONLY scope; a granting row outside it is reported, never changed.
+    const interrupted = await holdInterrupted(lock, CHAINS, only)
+    if (interrupted.held.length) log('keys_interrupted_held', { charters: interrupted.held })
+    if (interrupted.outsideScope) log('keys_interrupted_outside_scope', { count: interrupted.outsideScope, changed: 0 })
   }
   // Unlocking a keystore is the costly part of a pass (scrypt, by design), and most minutes there is nothing
   // to grant or revoke. Read the pass's own queues first, without any key, and stop here when all are empty. The
@@ -174,7 +177,7 @@ async function main() {
       if (expect === 'grant') await assertTestnetChain(client)
       const altanaKeel = await altanaFor([c], keel)
       if (keelAdmin) await lock!.assertHeld('v1 sessions')
-      const v1 = keelAdmin ? await sessionsOnce(client, altanaKeel, c, keel, { dryRun: false, log }) : { granted: 0, revoked: 0, failed: [], grantedCharters: [], notLoaded: true }
+      const v1 = keelAdmin ? await sessionsOnce(client, altanaKeel, c, keel, { dryRun: false, log, lock: lock! }) : { granted: 0, revoked: 0, failed: [], grantedCharters: [], notLoaded: true }
       let v2: unknown = null
       if (V2[c].fromBlock !== null) {
         // Each agent account is registered with the chain's relay once (counterfactual, no transaction) before its

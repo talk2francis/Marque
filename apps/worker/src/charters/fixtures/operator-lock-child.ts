@@ -8,7 +8,7 @@ const lock = await acquireOperatorLock('test')
 if (!lock) { console.log('busy'); process.exit(4) }
 if (mode === 'claim') {
   const ok = await claimV2Grant({ chainId: 97, charter: process.argv[3]!, wallet: `0x${'b'.repeat(40)}`, expiresAt: new Date('2027-01-09T00:00:00Z'), kindCode: 4, agent: 'bound', reconciled: [] })
-  console.log(ok ? 'claimed' : 'claim-lost')
+  console.log(ok !== null ? 'claimed' : 'claim-lost')
 } else if (mode === 'steps') {
   // A procedure of five steps, each checked against the lock; SIGTERM lets the current step finish, then stops.
   stopOnSignals(lock)

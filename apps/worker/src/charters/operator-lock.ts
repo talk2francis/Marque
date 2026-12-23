@@ -21,16 +21,23 @@ import { chartersDb } from '@marque/db'
  *
  * Restart: while the lock is held, no other grant pass can be in its procedure, so any v2 key row still marked
  * 'granting' belongs to a pass that ended (killed, crashed, or lost the lock) between its claim and its result. Such a
- * row is ambiguous (its relay request may still land): the new holder marks it 'held' (heldInterrupted), never
- * 'failed' and never removed, so no grant queue takes it again and it stays revocable through its derived key.
- * Rows in any other state (the 11 Dec failed record included) are not touched.
+ * row is ambiguous (its relay request may still land): the new holder marks it 'held' (holdInterrupted), never
+ * 'failed' and never removed, so no grant queue takes it again and it stays revocable through its derived key. Only
+ * rows of Charters in the holder's own CHARTERS_ACT_ONLY scope are held; others are counted, never modified. Rows in
+ * any other state (the 11 Dec failed record included) are not touched.
  *
- * Termination: requestStop() (SIGTERM, SIGINT) lets the step in progress finish, then the pass starts no new claim.
+ * Fenced results: a process can lose the lock while a relay request is in flight, and a new holder may then hold its
+ * row. So every write that records a result names the exact row state its own claim made (status and updated_at, to
+ * the microsecond) and changes nothing when the row has moved on: a stale process never overwrites a newer held,
+ * revoked or reconciled state. What it could not record is logged (transaction hash and key id, never a key).
+ *
+ * Termination: requestStop() (SIGTERM, SIGINT) lets the step in progress finish, then the pass starts no new claim and
+ * makes no further relay submission (maySend checks the stop flag after each lock check, right before the call).
  */
 export const OPERATOR_LOCK_NAME = 'marque-charters-operator:grant-procedure'
 const LOCK_KEY = sql`hashtextextended(${OPERATOR_LOCK_NAME}::text, 0)`
 
-export type Procedure = 'charters-keys' | 'charters-reconcile' | 'test'
+export type Procedure = 'charters-keys' | 'charters-reconcile' | 'charters-revoke' | 'test'
 type LockSql = ReturnType<typeof chartersDb>['$client']
 // The same PostgreSQL client @marque/db uses, loaded through @marque/db's own dependency (as ops/signer/db-check.mjs
 // does), so the worker declares no new package and the lockfile (inside the MCS code anchor) does not change.
@@ -117,18 +124,37 @@ export async function acquireOperatorLock(procedure: Procedure, opts: { log?: (e
 }
 
 /**
- * Marks every v2 'granting' row on these chains 'held': under the lock, each is a grant interrupted between its claim
- * and its result, whose relay request may still land. Returns the Charters it held. Nothing else is touched.
+ * Re-checks the lock, then the stop flag, and answers whether the caller may make its next external submission.
+ * Nothing is awaited between this answer and the call that follows it, so a stop requested while the lock check was
+ * in flight is seen here and the submission is not made. Throws OperatorLockLost when the lock is gone.
  */
-export async function holdInterrupted(lock: OperatorLock, chains: readonly number[]): Promise<Array<{ chainId: number; charter: string }>> {
-  if (!chains.length) return []
+export async function maySend(lock: Pick<OperatorLock, 'assertHeld' | 'stopping'>, step: string): Promise<boolean> {
+  if (lock.stopping()) return false
+  await lock.assertHeld(step)
+  return !lock.stopping()
+}
+
+/**
+ * Marks 'held' every v2 'granting' row on these chains whose Charter is in this procedure's authorized scope (its
+ * CHARTERS_ACT_ONLY list): under the lock, each is a grant interrupted between its claim and its result, whose relay
+ * request may still land. A 'granting' row outside the scope is never modified: it is only counted, so the operator
+ * sees it. An empty scope (CHARTERS_ACT_ONLY=none) holds nothing. No row in any other state is touched.
+ */
+export async function holdInterrupted(lock: OperatorLock, chains: readonly number[], scope: ReadonlySet<string>): Promise<{ held: Array<{ chainId: number; charter: string }>; outsideScope: number }> {
+  if (!chains.length) return { held: [], outsideScope: 0 }
   await lock.assertHeld('holding interrupted grants')
-  const rows = await chartersDb().execute(sql`update charter_watch_key set status = 'held',
+  const onChains = sql`version = 2 and status = 'granting' and chain_id in (${sql.join(chains.map((c) => sql`${c}`), sql`, `)})`
+  const inScope = scope.size === 0 ? sql`false` : sql`lower(guard) in (${sql.join([...scope].map((a) => sql`${a.toLowerCase()}`), sql`, `)})`
+  const rows = scope.size === 0 ? [] : await chartersDb().execute(sql`update charter_watch_key set status = 'held',
       error = left('a grant pass ended or lost the operator lock between its claim and its result: ambiguous, held for review' || coalesce(' (' || error || ')', ''), 500),
       updated_at = now()
-    where version = 2 and status = 'granting' and chain_id in (${sql.join(chains.map((c) => sql`${c}`), sql`, `)})
+    where ${onChains} and ${inScope}
     returning chain_id, guard`)
-  return (rows as unknown as Array<{ chain_id: number; guard: string }>).map((r) => ({ chainId: Number(r.chain_id), charter: r.guard.toLowerCase() }))
+  const [outside] = (await chartersDb().execute(sql`select count(*)::int as n from charter_watch_key where ${onChains} and not (${inScope})`)) as unknown as Array<{ n: number }>
+  return {
+    held: (rows as unknown as Array<{ chain_id: number; guard: string }>).map((r) => ({ chainId: Number(r.chain_id), charter: r.guard.toLowerCase() })),
+    outsideScope: Number(outside?.n ?? 0),
+  }
 }
 
 /** SIGTERM and SIGINT ask the holder to stop after the current step; a second signal exits at once. */

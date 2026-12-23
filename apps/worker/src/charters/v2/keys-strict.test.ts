@@ -19,7 +19,10 @@ vi.mock('@marque/db', () => ({
       if (text.startsWith('select k.guard')) return { rows: m.revokeRows }
       m.writes.push({ sql: text, params })
       // The atomic claim returns the row it took; another pass that took it first leaves none.
-      if (text.includes('returning guard')) return { rows: m.claimLost ? [] : [{ guard: RANGE }] }
+      if (text.startsWith('insert') && text.includes(' as stamp')) return { rows: m.claimLost ? [] : [{ stamp: '2026-12-23T10:00:00.000001Z' }] }
+      // A fenced write (a result, or a revocation mark) finds the row as its own claim or mark left it.
+      if (text.includes(' as stamp')) return { rows: [{ stamp: '2026-12-23T10:00:00.000002Z' }] }
+      if (text.includes('returning guard')) return { rows: [{ guard: RANGE }] }
       return { rows: [] }
     },
   }),
@@ -125,7 +128,7 @@ describe('an ambiguous grant stays held until it is conclusively resolved (orche
     const out = await x.pass
     expect(out).toMatchObject({ granted: 0, held: 1, failed: [expect.objectContaining({ step: 'key_already_valid' })] })
     expect(x.altana.grantSession).not.toHaveBeenCalled()
-    expect(m.writes.some((w) => w.sql.includes('returning guard'))).toBe(false)
+    expect(m.writes.some((w) => (w.sql.startsWith('insert') && w.sql.includes(' as stamp')))).toBe(false)
     expect(m.writes[0]?.sql).toMatch(/^insert into charter_watch_key .* on conflict \(chain_id, guard\) do update set status = 'held'/)
   })
 
@@ -135,7 +138,7 @@ describe('an ambiguous grant stays held until it is conclusively resolved (orche
     const out = await x.pass
     expect(x.altana.revokeSession).not.toHaveBeenCalled()
     expect(out).toMatchObject({ revoked: 0, held: 1 })
-    expect(m.writes.map((w) => w.sql)).toEqual(['update charter_watch_key set last_checked_at = now() where chain_id = $1 and guard = $2'])
+    expect(m.writes.map((w) => w.sql)).toEqual(["update charter_watch_key set last_checked_at = now() where chain_id = $1 and guard = $2 and version = 2 and status = 'held'"])
   })
 
   it('another pass claimed the row first: this pass grants nothing', async () => {
@@ -149,7 +152,7 @@ describe('an ambiguous grant stays held until it is conclusively resolved (orche
   it('the claim takes only a new row or a failed row reconciled at exactly its recorded updated_at', async () => {
     const at = '2026-12-11T16:40:02.123456Z'
     await run({ strict: true, grant: grantOf(derived.publicKey), keyStore: [false, true], reconciled: [{ charter: RANGE, at }] }).pass
-    const claim = m.writes.find((w) => w.sql.includes('returning guard'))!
+    const claim = m.writes.find((w) => (w.sql.startsWith('insert') && w.sql.includes(' as stamp')))!
     expect(claim.sql).toContain("where charter_watch_key.status = 'failed' and (lower(charter_watch_key.guard), to_char(charter_watch_key.updated_at at time zone 'UTC'")
     expect(claim.params).toEqual(expect.arrayContaining([RANGE, at]))
     expect(m.grantQuery!.sql).toContain("k.status = 'failed' and (lower(k.guard), to_char(k.updated_at at time zone 'UTC'")
@@ -157,6 +160,6 @@ describe('an ambiguous grant stays held until it is conclusively resolved (orche
     await run({ strict: true, grant: grantOf(derived.publicKey), keyStore: [false, true] }).pass
     // No record: a failed row can neither enter the queue nor be claimed.
     expect(m.grantQuery!.sql).toContain("(k.status = 'failed' and false)")
-    expect(m.writes.find((w) => w.sql.includes('returning guard'))!.sql).toContain("where charter_watch_key.status = 'failed' and false")
+    expect(m.writes.find((w) => (w.sql.startsWith('insert') && w.sql.includes(' as stamp')))!.sql).toContain("where charter_watch_key.status = 'failed' and false")
   })
 })

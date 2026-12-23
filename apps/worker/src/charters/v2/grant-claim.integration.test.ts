@@ -11,8 +11,13 @@ const enabled = !!url && /^marque_vnext_fixture_/.test(new URL(url).pathname.sli
 const CHARTER = '0x7d1817bd605cfd4c51a943d2fe8e72c38600ed57'
 const BOUND = `0x${'b'.repeat(40)}`
 const AT = '2026-12-11T16:40:02.123456Z'
-const claim = (reconciled: Array<{ charter: string; at: string }> = []) =>
-  claimV2Grant({ chainId: 97, charter: CHARTER, wallet: BOUND, expiresAt: new Date('2027-01-09T00:00:00Z'), kindCode: 4, agent: 'bound', reconciled })
+// The claim answers with its own stamp (the row's new updated_at, which fences every later write of that grant) or null.
+const stamps: string[] = []
+const claim = async (reconciled: Array<{ charter: string; at: string }> = []) => {
+  const stamp = await claimV2Grant({ chainId: 97, charter: CHARTER, wallet: BOUND, expiresAt: new Date('2027-01-09T00:00:00Z'), kindCode: 4, agent: 'bound', reconciled })
+  if (stamp !== null) stamps.push(stamp)
+  return stamp !== null
+}
 const row = async () => ((await chartersDb().execute(sql`select status, error, to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at from charter_watch_key where chain_id = 97 and guard = ${CHARTER}`)) as unknown as Array<{ status: string; error: string | null; at: string }>)[0]
 const seed = (status: string) => chartersDb().execute(sql`insert into charter_watch_key (chain_id, guard, wallet_address, expiry, status, kind, agent, version, error, updated_at)
   values (97, ${CHARTER}, ${BOUND}, '2027-01-09T00:00:00Z', ${status}, 4, 'bound', 2, 'relay code 300 (the 11 Dec attempt)', ${AT}::timestamptz)`)
@@ -52,5 +57,12 @@ describe.skipIf(!enabled)('a grant is claimed once, atomically, in PostgreSQL', 
     await seed(status)
     expect(await claim([{ charter: CHARTER, at: AT }])).toBe(false)
     expect((await row())!.status).toBe(status)
+  })
+
+  it('the stamp a claim answers with is exactly the claimed row\'s updated_at', async () => {
+    stamps.length = 0
+    expect(await claim()).toBe(true)
+    expect(stamps).toHaveLength(1)
+    expect((await row())!.at).toBe(stamps[0])
   })
 })

@@ -19,8 +19,8 @@ describe('a v2 key pass asks for exactly one act() session', () => {
     dbx.execute.mockImplementation(async () => {
       dbx.calls += 1
       if (dbx.calls === 1) return { rows: [{ address: charter, kind: loanCode, executors: [], created_tx: `0x${'a'.repeat(64)}`, expires_at: expires }] }
-      if (dbx.calls === 2) return { rows: [{ guard: charter }] } // the atomic claim took the row
-      return { rows: [] }
+      if (dbx.calls === 2) return { rows: [{ stamp: '2026-12-23T10:00:00.000001Z' }] } // the atomic claim took the row
+      return { rows: [{ guard: charter }] } // the fenced result write found the row as the claim left it
     })
     // The relay must register the session key derived for this charter (a different key is held, never registered).
     const publicKey = derivedSessionKey(`0x${'6'.repeat(64)}`, 97, 'loan', charter).publicKey
