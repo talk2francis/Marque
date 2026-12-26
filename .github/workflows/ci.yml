@@ -104,6 +104,8 @@ jobs:
           packages/commerce/src/terms-read.integration.test.ts
           packages/commerce/src/latest-quote.integration.test.ts
           packages/commerce/src/seller-current-probe.integration.test.ts
+          apps/worker/src/charters/v2/grant-claim.integration.test.ts
+          apps/worker/src/charters/operator-lock.integration.test.ts
           --maxWorkers=1 --minWorkers=1
       - name: Build the web app
         run: pnpm --filter @marque/web build
