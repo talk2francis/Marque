@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isAddress } from 'viem'
+import { PROOF_MAX_AGE_MS, protocolProofProblems, type ProtocolProof } from './protocol-proof.js'
 
 /**
  * Reconciliation of an earlier failed grant (orchestrator item 4, 22 Dec 2026). A v2 key row whose grant failed is
@@ -14,41 +15,8 @@ import { isAddress } from 'viem'
  * recorded one, so one record allows exactly one new attempt.
  */
 export const RECONCILE_DIR = 'reconciliations'
-/** The Altana testnet relay (SDK config, 0.9.0 and 1.2.0) and the account proxy its EIP-7702 authorizations delegate to. */
-export const ALTANA_TESTNET_RELAY = 'https://testnet-relay.altana.network'
-export const ALTANA_TESTNET_PROXY = '0x4f4dde38da9f8abbb96c48ca520b992d4badc3d6'
-/** How old the chain and relay readings in a protocol proof may be when the record is written. */
-export const PROOF_MAX_AGE_MS = 2 * 60 * 60 * 1000
-
-/**
- * Protocol-level proof that an earlier failed grant is final (orchestrator, 26 Dec 2026), the alternative to Altana's
- * written confirmation. Every field is read by charters-reconcile itself, never typed in: the wallet's chain state at
- * one block, and the relay's own answers to its read methods (wallet_getCallsHistory, wallet_getCallsStatus,
- * wallet_getAuthorization), of which only a sha256 and the facts below are kept (never a signature). It is accepted
- * only when all of these hold, and refused as incomplete otherwise:
- *   - the row's own error is the relay's code 300 (rejected before inclusion, never broadcast: SDK 0.9.0 and 1.2.0);
- *   - the relay reports at least one request for the wallet, no later than the failed row, with status 300; every
- *     request it reports is terminal (300 to 699), so none is in flight or confirmed;
- *   - every signed request (intent) in those requests has a deadline, and every deadline had passed when it was read:
- *     an intent past its deadline cannot be executed by the orchestrator, whoever submits it;
- *   - the wallet has no code, no KeyStore key, and the same latest and pending nonce on chain 97: nothing landed and
- *     nothing is waiting;
- *   - an EIP-7702 authorization the relay kept (wallet set-up, separate from the signed requests: chain id and the
- *     wallet's transaction nonce only, no deadline) delegates to the Altana proxy on chain 0 or 97. It grants no session
- *     and carries no session key; whether it can still be applied is recorded as read.
- */
-export interface ProtocolProof {
-  relayCode: 300
-  chain: { block: string; nonce: number; pendingNonce: number; code: string; keyStoreKeys: number }
-  relay: {
-    url: string
-    readAt: string
-    /** sha256 of the relay's exact answers (history, statuses, authorization), which hold signatures and are not kept. */
-    answersSha256: string
-    requests: Array<{ id: string; status: number; at: number; signed: Array<{ nonce: string; deadline: number }> }>
-    authorization: { chainId: number; nonce: number; delegate: string; applicable: boolean } | null
-  }
-}
+// The protocol proof lives in ./protocol-proof.ts (revised 26 Dec 2026 to fail closed); re-exported for the command.
+export { ALTANA_TESTNET_PROXY, ALTANA_TESTNET_RELAY, PROOF_MAX_AGE_MS, protocolProofProblems, type ProtocolProof } from './protocol-proof.js'
 export const STAMP_SQL_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
 
 export interface ReconciliationRecord {
@@ -72,37 +40,10 @@ export interface ReconciliationRecord {
 }
 
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/
-const int = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
 
-/** Why a protocol proof does not establish that the failed row's attempt is final; empty when it does. */
-export function protocolProofProblems(p: ProtocolProof | undefined, ctx: { error: unknown; priorUpdatedAt: string; recordedAt: string }): string[] {
-  if (!p || typeof p !== 'object') return ['no protocol proof']
-  const out: string[] = []
-  const recorded = Date.parse(ctx.recordedAt), prior = Date.parse(ctx.priorUpdatedAt)
-  if (p.relayCode !== 300 || typeof ctx.error !== 'string' || !/\brelay code 300\b/.test(ctx.error)) out.push('the failed row does not record the relay\'s code 300')
-  const c = p.chain
-  if (!c || !/^\d+$/.test(String(c.block)) || !int(c.nonce) || !int(c.pendingNonce) || !int(c.keyStoreKeys) || typeof c.code !== 'string') out.push('the chain reading is incomplete')
-  else {
-    if (c.pendingNonce !== c.nonce) out.push('the wallet has a transaction waiting (pending nonce differs)')
-    if (c.code !== '0x') out.push('the wallet has code on chain 97')
-    if (c.keyStoreKeys !== 0) out.push('the wallet has a KeyStore key')
-  }
-  const r = p.relay
-  if (!r || r.url !== ALTANA_TESTNET_RELAY || typeof r.readAt !== 'string' || !ISO.test(r.readAt) || !/^[0-9a-f]{64}$/.test(String(r.answersSha256)) || !Array.isArray(r.requests)) { out.push('the relay reading is incomplete'); return out }
-  const read = Date.parse(r.readAt)
-  if (!(read <= recorded && recorded - read <= PROOF_MAX_AGE_MS)) out.push('the readings are more than two hours older than the record, or newer than it')
-  if (!r.requests.length) out.push('the relay reports no request for the wallet, so no deadline can be shown')
-  if (!r.requests.some((q) => q.status === 300 && int(q.at) && q.at * 1000 <= prior)) out.push('no request with status 300 precedes the failed row')
-  for (const q of r.requests) {
-    if (!(int(q.status) && q.status >= 300 && q.status < 700)) out.push(`request ${String(q.id).slice(0, 12)} is not terminal (status ${String(q.status)})`)
-    if (!Array.isArray(q.signed) || !q.signed.length) out.push(`request ${String(q.id).slice(0, 12)} carries no signed request`)
-    else for (const i of q.signed) if (!(int(i.deadline) && i.deadline > 0 && i.deadline * 1000 < read)) out.push(`a signed request of ${String(q.id).slice(0, 12)} has no deadline or one not yet passed`)
-  }
-  const a = r.authorization
-  if (a !== null && (typeof a !== 'object' || !(a.chainId === 0 || a.chainId === 97) || !int(a.nonce) || String(a.delegate).toLowerCase() !== ALTANA_TESTNET_PROXY || typeof a.applicable !== 'boolean')) out.push('the kept authorization is not the Altana proxy\'s on chain 0 or 97')
-  return out
-}
+/** The facts a protocol proof was checked against, from the record itself: the row's error and wallet, the Charter. */
+const proofContext = (r: Pick<ReconciliationRecord, 'charter' | 'snapshot' | 'priorUpdatedAt'>, recordedAt: string) =>
+  ({ error: r.snapshot['error'], charter: r.charter, wallet: String(r.snapshot['wallet_address'] ?? ''), priorUpdatedAt: r.priorUpdatedAt, recordedAt })
 
 export function parseRecord(raw: unknown): ReconciliationRecord | null {
   const r = raw as Partial<ReconciliationRecord> | null
@@ -112,23 +53,51 @@ export function parseRecord(raw: unknown): ReconciliationRecord | null {
   const confirmed = r.evidence.altanaConfirmation !== undefined, proved = r.evidence.protocolProof !== undefined
   if (confirmed === proved) return null // exactly one kind of evidence
   if (confirmed && (typeof r.evidence.altanaConfirmation !== 'string' || r.evidence.altanaConfirmation.trim().length < 10)) return null
-  if (proved && protocolProofProblems(r.evidence.protocolProof, { error: r.snapshot['error'], priorUpdatedAt: r.priorUpdatedAt, recordedAt: r.recordedAt }).length) return null
+  if (proved && protocolProofProblems(r.evidence.protocolProof, proofContext(r as ReconciliationRecord, r.recordedAt)).length) return null
   if (r.evidence.keyStore && r.evidence.keyStore.valid !== false) return null
   return { ...r, charter: r.charter.toLowerCase() } as ReconciliationRecord
 }
 
+/** A reconciled row: the Charter and the row's recorded updated_at; with a protocol proof, what revalidation needs. */
+export interface ReconciledRow { charter: string; at: string; proof?: { wallet: string; error: unknown }; validUntil?: string }
+
 /** The reconciled (charter, priorUpdatedAt) pairs for chain 97, read key-free from the Charters folder. */
-export function readReconciled(dir: string): Array<{ charter: string; at: string }> {
+export function readReconciled(dir: string): ReconciledRow[] {
   let names: string[] = []
   try { names = readdirSync(join(dir, RECONCILE_DIR)).filter((n) => n.endsWith('.json')) } catch { return [] }
-  const out: Array<{ charter: string; at: string }> = []
+  const out: ReconciledRow[] = []
   for (const n of names.sort()) {
     try {
       const rec = parseRecord(JSON.parse(readFileSync(join(dir, RECONCILE_DIR, n), 'utf8')))
-      if (rec) out.push({ charter: rec.charter, at: rec.priorUpdatedAt })
+      if (rec) out.push({ charter: rec.charter, at: rec.priorUpdatedAt, ...(rec.evidence.protocolProof ? { proof: { wallet: String(rec.snapshot['wallet_address']), error: rec.snapshot['error'] } } : {}) })
     } catch { /* an unreadable record reconciles nothing */ }
   }
   return out
+}
+
+/**
+ * Before a grant may claim a row on a protocol proof, the proof is read again, fresh, and must still hold in full
+ * (orchestrator, 26 Dec 2026): a record proved at one time is not taken as proof later. A record whose fresh proof
+ * cannot be read or has any problem reconciles nothing in this pass; the record file is kept as written.
+ */
+export async function revalidateReconciled(rows: readonly ReconciledRow[], collect: ((wallet: string, charter: string) => Promise<ProtocolProof>) | null, log: (event: string, data: Record<string, unknown>) => void, now: () => Date = () => new Date()): Promise<ReconciledRow[]> {
+  const kept: ReconciledRow[] = []
+  for (const r of rows) {
+    if (!r.proof) { kept.push(r); continue }
+    let problems: string[]
+    try {
+      if (!collect) throw new Error('no relay reader in this pass')
+      const fresh = await collect(r.proof.wallet, r.charter)
+      problems = protocolProofProblems(fresh, { error: r.proof.error, charter: r.charter, wallet: r.proof.wallet, priorUpdatedAt: r.at, recordedAt: now().toISOString() })
+    } catch (e) { problems = [`the fresh proof could not be read: ${e instanceof Error ? e.message.slice(0, 120) : 'error'}`] }
+    if (problems.length) log('reconciliation_not_revalidated', { charter: r.charter, at: r.at, problems })
+    else {
+      const validUntil = new Date(now().getTime() + PROOF_MAX_AGE_MS).toISOString()
+      log('reconciliation_revalidated', { charter: r.charter, at: r.at, validUntil })
+      kept.push({ ...r, validUntil })
+    }
+  }
+  return kept
 }
 
 /** Writes the record once (O_EXCL): refuses if a record for this exact row state already exists. Returns path and sha256. */

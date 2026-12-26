@@ -41,7 +41,8 @@ import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
 import { keysOnceV2, previewV2, wantsSession, type AgentAdmin } from './charters/v2/keys.js'
 import { agentsNeeded, anyKeyWork, liveQueues, pendingKeyWork } from './charters/pending.js'
-import { readReconciled } from './charters/reconcile.js'
+import { readReconciled, revalidateReconciled } from './charters/reconcile.js'
+import { proofCollector } from './charters/proof-sources.js'
 import { exitCodeFor, expectGrantRefusal, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
 import { assertTestnetChain, assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
@@ -107,8 +108,11 @@ async function main() {
   // to grant or revoke. Read the pass's own queues first, without any key, and stop here when all are empty. The
   // If the queues cannot be read, stop before unlocking anything. The next scheduled pass can retry.
   // Operator reconciliation records (charters/reconcile.ts): read key-free; each lets one failed grant be tried once more.
-  const reconciled = readReconciled(DIR)
-  if (reconciled.length) log('keys_reconciled', { records: reconciled })
+  // A record on a protocol proof is read again, fresh, and must still hold before any claim can use it.
+  const records = readReconciled(DIR)
+  const collect = records.some((r) => r.proof) && CHAINS.includes(97) ? await proofCollector(testnet).catch((e: unknown) => { log('keys_proof_sources_unavailable', { error: e instanceof Error ? e.message.slice(0, 160) : 'error' }); return null }) : null
+  const reconciled = await revalidateReconciled(records, collect, log)
+  if (reconciled.length) log('keys_reconciled', { records: reconciled.map(({ charter, at, validUntil }) => ({ charter, at, validUntil: validUntil ?? null })) })
   const pending = await pendingKeyWork(CHAINS, undefined, liveQueues(reconciled)).catch(() => { throw new Error('Charter key queues could not be read') })
   if (!anyKeyWork(pending)) {
     // A dry run writes nothing, idle included.
