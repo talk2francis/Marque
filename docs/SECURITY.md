@@ -337,7 +337,17 @@ the second worker's claim completes; fifty concurrent claimers closing at once; 
 - **A failed v2 grant is never retried on its own.** It re-enters the grant queue, or the expected-grant preflight, only through a reconciliation record written by `charters-reconcile.ts` (`charters/reconcile.ts`). The record is:
   - created once, never overwritten (O_EXCL), mode 600, in the Charters folder's `reconciliations/`;
   - a full snapshot of the row at its exact `updated_at`, to the microsecond;
-  - Altana's confirmation that the earlier request is final;
+  - Altana's confirmation that the earlier request is final, or (since 26 Dec 2026, failing closed) a protocol proof
+    the command reads itself (`charters/protocol-proof.ts`). Bound is read at one pinned block by two RPCs that must
+    agree, and the relay through its read methods only. The proof is refused unless all of these hold:
+    - the history is complete and contains this row's own code 300 attempt for this Charter's `act()`;
+    - every request is final, with a deadline the pinned block's time has passed, and none is cross-chain;
+    - the wallet is untouched;
+    - the kept EIP-7702 set-up is known and can no longer be applied on chain 97.
+
+    An unavailable or malformed answer refuses the proof, and an authorization lookup error is never read as "none".
+    Unknowns are kept in the record. Only a sha256 of the relay's answers is kept, never a signature, and the two
+    kinds of evidence never combine. A key pass reads the proof again, fresh, before a claim may use it;
   - a KeyStore reading of any recorded key id.
   The tool is secret-free and changes no database row. The procedure is in `docs/operations/CHARTERS_RANGE_RECONCILIATION.md`.
 - **One claim per grant.** A grant claims its row with one atomic statement (`claimV2Grant`): a new row, or a failed row reconciled at exactly its current `updated_at`, which the claim moves, so a record allows one attempt. Concurrent passes on any host cannot both reach the relay for one Charter, and held, granting and registered rows are never claimed.
@@ -347,6 +357,20 @@ the second worker's claim completes; fifty concurrent claimers closing at once; 
   - `v2/keys-strict.test.ts`;
   - `charters/revoke-one.test.ts`;
   - `charters/reconcile.test.ts`;
+  - `charters/reconcile-proof.test.ts` (70 tests). A complete protocol proof is recorded with what the command read
+    itself, and no relay signature is kept. 41 missing, stale, partial or inconsistent conditions are each refused
+    with their reason. Among them:
+    - an unrelated earlier 300, or a 300 outside the failed row's time;
+    - a full or continuing history page;
+    - a deadline passed by the host clock but not by the chain;
+    - a cross-chain nonce, or a deadline in milliseconds;
+    - an applicable kept set-up, or a dropped unknown.
+
+    Further cases:
+    - nine unavailable or malformed relay and chain answers each throw rather than fill in, including a failed status
+      lookup and RPCs that disagree;
+    - an authorization lookup error is recorded as unknown;
+    - revalidation drops a record whose fresh proof fails, and a claim past the window does not take the row;
   - `v2/grant-claim.integration.test.ts`: real PostgreSQL, 30 concurrent claims on a new row and on a reconciled row; stale, missing and held cases.
   Mutation-checked: removing the claim condition, the idle dry-run guard or the held rule fails them.
 

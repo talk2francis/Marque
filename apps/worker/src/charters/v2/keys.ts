@@ -47,7 +47,9 @@ export interface KeysPass {
   held: number; claimLost: number
 }
 /** A failed grant reconciled by an operator record (../reconcile.ts): the Charter and the row's recorded updated_at. */
-export type Reconciled = ReadonlyArray<{ charter: string; at: string }>
+export type Reconciled = ReadonlyArray<{ charter: string; at: string; validUntil?: string }>
+/** A reconciliation on a protocol proof counts for a claim only until its revalidation's window ends (../reconcile.ts). */
+export const stillValid = (reconciled: Reconciled, now = Date.now()): Reconciled => reconciled.filter((r) => r.validUntil === undefined || Date.parse(r.validUntil) > now)
 const keyStamp = sql.raw(`to_char(k.updated_at at time zone 'UTC', '${STAMP_SQL_FORMAT}')`)
 const rowStamp = sql.raw(`to_char(charter_watch_key.updated_at at time zone 'UTC', '${STAMP_SQL_FORMAT}')`)
 const reconciledSql = (stamp: typeof keyStamp, guard: ReturnType<typeof sql>, reconciled: Reconciled) => reconciled.length === 0
@@ -185,7 +187,8 @@ export async function keysOnceV2(x: {
     await lock.assertHeld('claim')
     // One claim per row, atomic across concurrent passes on any host: a new row, or a failed row an operator
     // reconciled at exactly this updated_at. A second pass finds the row granting (or its stamp moved) and gets none.
-    const stamp = await claimV2Grant({ chainId: x.chainId, charter: c.address, wallet: admin.address, expiresAt: new Date(expiry * 1000), kindCode: c.kind, agent: admin.agent, reconciled })
+    // A protocol-proof reconciliation counts only within its revalidation window: past it, the row is not taken.
+    const stamp = await claimV2Grant({ chainId: x.chainId, charter: c.address, wallet: admin.address, expiresAt: new Date(expiry * 1000), kindCode: c.kind, agent: admin.agent, reconciled: stillValid(reconciled) })
     if (stamp === null) {
       out.claimLost += 1
       x.log('v2_session_claim_lost', { chainId: x.chainId, charter: c.address })
