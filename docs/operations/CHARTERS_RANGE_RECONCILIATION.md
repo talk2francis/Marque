@@ -34,7 +34,7 @@ With the record present, exactly one expected-grant pass may claim the row. The 
    - a recorded key id reads valid on KeyStore;
    - the Charter is not a final, live Range Keeper;
    - a master is in the environment.
-2. **Record.** The same command with `--altana-confirmation "<who at Altana, date, what they confirmed>" --write`. Expected exit 0. It prints the record's path and sha256.
+2. **Record.** The same command with `--altana-confirmation "<who at Altana, date, what they confirmed>" --write`. Expected exit 0. It prints the record's path and sha256. It holds the operator lock (`charters/operator-lock.ts`) from before it reads the key row until the record is written. If a key pass or another procedure holds the lock, it reads and writes nothing and exits 4: wait until that procedure has ended, then run it again.
 3. **Evidence.** Send the record, its sha256 and the preview output to the evidence store through a `notes/` PR. The old-server Claude files it.
 4. **Secret-free check.** Run `charters-keys --dry-run` with `CHARTERS_KEYS_EXPECT=grant` and `CHARTERS_ACT_ONLY` naming the Range Keeper. Expected:
    - `keys_reconciled` lists the record;

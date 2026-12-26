@@ -349,3 +349,57 @@ the second worker's claim completes; fifty concurrent claimers closing at once; 
   - `charters/reconcile.test.ts`;
   - `v2/grant-claim.integration.test.ts`: real PostgreSQL, 30 concurrent claims on a new row and on a reconciled row; stale, missing and held cases.
   Mutation-checked: removing the claim condition, the idle dry-run guard or the held rule fails them.
+
+**The operator lock across the whole grant procedure (23 Dec 2026, orchestrator item 5).** The per-row claim stops two passes from granting one Charter. This lock stops two operator procedures from overlapping at all. Code: `charters/operator-lock.ts`.
+- **What it covers.** A real `charters-keys` pass takes the lock before it reads any reconciliation record or queue, and holds it to its last status write. That span covers:
+  - the expected-grant preflight;
+  - unlocking the agent keystores;
+  - creating the relay wallets;
+  - each claim;
+  - every relay submission (grant, fallback registration, revocation);
+  - the KeyStore checks.
+
+  `charters-reconcile --write` takes the same lock before it reads the key row and holds it until its record is written. A record therefore cannot appear in the middle of a pass. `charters-revoke` (early revocation of one session) takes it too, before it reads the row (see below). A dry run or a preview takes no lock and writes nothing.
+- **Busy means nothing happens.** A procedure that finds the lock held reads, unlocks, creates and sends nothing. It reports who holds the lock (application name, process id and start time, never query text) and exits 4.
+- **The mechanism.** The lock is a PostgreSQL session advisory lock in the Charters database, the same database each grant claims its row in.
+  - It lives on a client of its own with exactly one connection. A connection borrowed from the pool was tried first: once its backend was killed, a query on it hung instead of failing, and the integration test caught this.
+  - When the process dies, PostgreSQL drops the lock, so a lock is never left stale.
+  - Before each claim and each relay call, and in a heartbeat every 5 s, the holder checks (within 5 s) that its own connection still holds the lock. A check that fails, times out, or runs on a new connection marks the lock lost for good. Nothing further is sent, and the pass exits non-zero.
+  - Scope: the lock covers procedures that use the same Charters database. Agent keys exist only on the signing host, so every grant procedure runs there against one database.
+- **Lost between the claim and the relay call.** If the lock is lost after a claim but before any relay call, the row is marked `failed` with "no request sent". It is not retried without a reconciliation record.
+- **Restart, within the authorized scope only.** A new holder first marks `held` every v2 row still in `granting` whose Charter is in its own `CHARTERS_ACT_ONLY` list. Under the lock, such a row can only come from a pass that ended between its claim and its result (killed, crashed, or lost the lock), so its relay request may still land. Like any held row, it is never granted again and stays revocable through its derived key. A `granting` row of a Charter outside the list is never modified: it is only counted and logged (`keys_interrupted_outside_scope`). `CHARTERS_ACT_ONLY=none` holds nothing. No row in any other state is touched, so the 11 Dec failed record stays as it was.
+- **Fenced results (23 Dec 2026 review).** A process can lose the lock while a relay request is in flight, and a new holder may then hold its row. So:
+  - each claim (v2 and v1) answers with its own stamp, the row's new `updated_at` to the microsecond;
+  - each revocation first marks its row `revoking` only from the exact state its queue read, and that mark has its own stamp;
+  - every later write of that grant or revocation (result, ambiguous hold, error, "no request sent") names the status and stamp. If the row has moved on, the write changes nothing. A stale process therefore never overwrites a newer held, revoked or reconciled state;
+  - what it could not record is logged (`v2_session_result_not_recorded`: transaction hash, key id, whether KeyStore showed it; never a key) and reported as a failed step, never as a grant.
+- **Termination.** The first SIGTERM or SIGINT lets the current step finish. After that the pass claims nothing new and sends nothing new, reports the stop, releases the lock and exits 2. A second signal exits at once. Right before each relay request (each relay wallet registration, grant, fallback registration and revocation, in v2, v1 and `charters-revoke`), `maySend` re-checks the lock and then the stop flag, with nothing awaited between that answer and the call. A stop that arrives while the lock check is in flight is therefore seen, and the submission is not made. A grant claimed but not sent for that reason is recorded `failed` with "a stop was requested before the relay was called: no request sent".
+- **Standalone revocation is inside the lock (changed 23 Dec 2026).** Until this review `charters-revoke` did not wait for the lock, so that containment would work while a grant pass hung. It now holds the lock like every other procedure that can reach the relay:
+  - a real run takes it before it reads the row, holds interrupted grants of its one Charter, and releases it at the end;
+  - busy: nothing read or sent, exit 4. A lost lock, a stop before the send, or a row that changed meanwhile exits 2 with nothing overwritten;
+  - `revokeOne` refuses a real run without the lock;
+  - a failed, held or granting row that is revoked keeps its own status and error in the row's text ("the row was failed: ..."), so a historical failed record is never lost to a revocation.
+
+  Containment while a grant pass hangs (accepted by the orchestrator, 26 Dec 2026): stop that pass first (SIGTERM, then a second signal or a kill) and confirm its process has ended. PostgreSQL frees the lock the moment it does, and the revocation can then run under the lock. Ending the process never cancels a relay request it already submitted: such a request may still land, so its row stays `granting` or `held` (the restarted holder marks it `held`), it is never granted again, and KeyStore decides whether its key is live.
+- **Relay wallet registration (26 Dec 2026).** `createWallet` registers an agent account with the chain's relay (counterfactual, no transaction), so it is a relay request like the others. In `charters-keys` (agent wallets), in `revokeOne` and in `altanaFor` (the watcher wallet), `maySend` runs right before it: a stop that arrives during that check means no registration, no grant and no revocation, and a lost lock means the same. `altanaFor` refuses to register the watcher wallet without the lock; a session-only client (no watcher key) registers nothing. The long-running worker's client is always session-only.
+- **Legacy session paths.** The v1 (Keel) session pass (`sessionsOnce`) runs only under the lock: it refuses a real pass without it, re-checks it before each claim and relay call, and uses the same fenced writes. Its queues, claim and writes name `version = 1`, so it can never take, change or revoke a v2 row such as a Range Keeper's. `CHARTERS_KEYS_IN_WORKER=1` is refused in the long-running worker outside a dry run, because that worker never holds the lock.
+- **Tests:**
+  - `charters/operator-lock.integration.test.ts` (real PostgreSQL, child processes killed with SIGKILL and SIGTERM):
+    - exclusive, and free again once released;
+    - 20 concurrent procedures, exactly one holder;
+    - refused while another process holds the lock, free once that process is killed;
+    - a cut connection detected by heartbeat and before the next relay step, and never regained;
+    - a grant killed between claim and result is held by the restarted pass and never regranted, with the 11 Dec record unchanged;
+    - an ambiguous relay answer followed by a restart is sent once only;
+    - SIGTERM finishes the current step and starts no further step;
+    - restart recovery holds only Charters in its own scope, and counts others without changing them;
+    - the lock lost after a relay request started and before its result: a new holder holds the row, and the stale result is never written over it (the 11 Dec record unchanged);
+    - a newer state recorded while a stale request was in flight is never overwritten, by a result or by an error;
+    - a stop arriving while a real lock check is in flight: the next relay submission is not made.
+  - `v2/grant-claim.integration.test.ts`: the stamp a claim answers with is exactly the claimed row's `updated_at`.
+  - `v2/keys-lock.test.ts`: where a grant pass checks the lock, and what it writes and sends when the lock is lost at the claim, before the relay call or before a fallback registration, or when a stop arrives (before the claim, or during the check before the relay call, a fallback registration or a revocation); a result whose row moved on is not written.
+  - `charters/sessions-lock.test.ts`: the v1 pass refuses to run without the lock, reads and writes only v1 rows, honours a stop during a lock check, and never writes a result over a row that moved on.
+  - `charters/revoke-one.test.ts` and `charters-revoke.test.ts`: early revocation refused without the lock, takes it before it reads the row, exits 4 when busy, sends nothing on a stop during the check (before the wallet registration or the revocation), a lost lock before the wallet registration, or when the row changed, and keeps a failed row's own record in its text.
+  - `charters-keys.test.ts`: the order of a pass under the lock (lock, interrupted rows held, queues, keys, wallets, pass, release); busy (exit 4, nothing read); dry run (no lock); stop; a stop during the check before the wallet registration (no wallet, no pass, exit 2); the relay client built with the lock; lost.
+  - `charters/wallet-lock.test.ts`: the watcher wallet is registered only with the lock held, checked right before; refused without the lock; not made on a stop during the check or a lost lock; a session-only client contacts no relay.
+  - `charters/reconcile.test.ts`: `--write` refused without the lock, and no record written once the lock is lost.

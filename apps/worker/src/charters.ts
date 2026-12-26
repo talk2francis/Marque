@@ -127,6 +127,9 @@ async function main() {
   if (ALTANA_ON) {
     if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
     if (KEYS_IN_WORKER) {
+      // The long-running worker never holds the operator lock, so it may never grant or revoke a session itself: the
+      // legacy in-worker key path is refused (only its dry run, which sends nothing, is left).
+      if (!DRY) throw new Error('CHARTERS_KEYS_IN_WORKER=1 is refused: sessions are granted and revoked only by charters-keys, under the operator lock')
       const key = loadKeystore(`${DIR}/keel-watcher`)
       const address = privateKeyToAccount(key).address
       if (address.toLowerCase() !== executors.keel.toLowerCase()) throw new Error('Keel watcher does not match the configured address')
@@ -134,7 +137,9 @@ async function main() {
     } else {
       keel = { address: executors.keel, master }
     }
-    altana = await altanaFor(CHAINS, keel)
+    // The worker never registers a relay wallet (only charters-keys does, under the operator lock): its client is
+    // session-only, and the in-worker key path that is left is a dry run, which sends nothing.
+    altana = await altanaFor(CHAINS, { address: keel.address, master: keel.master })
   }
   const backupAccount = BACKUP_ON ? privateKeyToAccount(loadKeystore(`${DIR}/backup-watcher`)) : null
   if (scopedTestnet && backupAccount && backupAccount.address.toLowerCase() !== executors.backup.toLowerCase()) {

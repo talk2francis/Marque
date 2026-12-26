@@ -10,6 +10,27 @@ const m = vi.hoisted(() => ({
   pending: [] as unknown[], v2Result: {} as Record<string, unknown>, loaded: [] as string[], wallets: [] as string[],
   altanaKeelKey: [] as Array<string | undefined>, sessionsOnce: 0, keysOnceV2: [] as Array<Record<string, unknown>>,
   previews: 0, wants: true, chainChecks: 0, fileReads: [] as string[], fileWrites: [] as string[],
+  order: [] as string[], lockBusy: false, lockStopping: false, lockLost: false, lockTaken: 0, lockReleased: 0, stopAt: '' as string,
+  altanaLock: [] as boolean[],
+}))
+// The operator lock is a stub here (operator-lock.integration.test.ts runs it in PostgreSQL); what is tested is where
+// charters-keys takes it, what it does when it is busy, stopping or lost, and that every relay step checks it.
+vi.mock('./charters/operator-lock.js', async (original) => ({
+  maySend: (await original<typeof import('./charters/operator-lock.js')>()).maySend, // the real check: lock, then the stop flag
+  acquireOperatorLock: vi.fn(async () => {
+    m.order.push('lock')
+    if (m.lockBusy) return null
+    m.lockTaken += 1
+    return {
+      procedure: 'charters-keys',
+      // stopAt: SIGTERM arrives while this check is in flight (the check itself still finds the lock held).
+      assertHeld: vi.fn(async (step: string) => { m.order.push(`assert:${step}`); if (step === m.stopAt) { await Promise.resolve(); m.lockStopping = true } if (m.lockLost) throw new Error(`the operator lock is no longer held (before ${step})`) }),
+      lost: () => m.lockLost, stopping: () => m.lockStopping, requestStop: () => { m.lockStopping = true },
+      release: vi.fn(async () => { m.lockReleased += 1; m.order.push('release') }),
+    }
+  }),
+  holdInterrupted: vi.fn(async () => { m.order.push('hold-interrupted'); return { held: [], outsideScope: 0 } }),
+  stopOnSignals: () => () => undefined,
 }))
 // Every read of charters.env (which also holds the master) and every file write is recorded.
 vi.mock('node:fs', async (original) => {
@@ -30,9 +51,10 @@ vi.mock('./charters/signing-scope.js', () => ({
 }))
 vi.mock('./charters/sessions.js', () => ({
   networkOf: () => ({ publicRpcUrl: 'https://example.invalid' }),
-  altanaFor: vi.fn(async (_c: unknown, keel: { key?: string }) => {
+  altanaFor: vi.fn(async (_c: unknown, keel: { key?: string }, opts?: { lock?: unknown }) => {
     m.altanaKeelKey.push(keel.key)
-    return { createWallet: vi.fn(async ({ signer }: { signer: { key: `0x${string}` } }) => { const a = privateKeyToAccount(signer.key).address; m.wallets.push(a); return { address: a } }) }
+    m.altanaLock.push(!!opts?.lock)
+    return { createWallet: vi.fn(async ({ signer }: { signer: { key: `0x${string}` } }) => { const a = privateKeyToAccount(signer.key).address; m.wallets.push(a); m.order.push('wallet'); return { address: a } }) }
   }),
   sessionsOnce: vi.fn(async () => { m.sessionsOnce += 1; return { granted: 0, revoked: 0, failed: [], grantedCharters: [] } }),
   sessionGrantQueue: vi.fn(), sessionRevokeQueue: vi.fn(),
@@ -40,8 +62,8 @@ vi.mock('./charters/sessions.js', () => ({
 vi.mock('./charters/v2/keys.js', () => ({
   v2GrantQueue: vi.fn(), v2RevokeQueue: vi.fn(), wantsSession: () => m.wants,
   previewV2: vi.fn(async () => { m.previews += 1; return { wouldGrant: [RANGE], wouldRecordNoSession: [], refused: [], wouldRevoke: [] } }),
-  keysOnceV2: vi.fn(async (x: Record<string, unknown>) => { m.keysOnceV2.push(x); return m.v2Result }) }))
-vi.mock('./charters/pending.js', async (original) => ({ ...(await original<typeof import('./charters/pending.js')>()), pendingKeyWork: vi.fn(async () => m.pending) }))
+  keysOnceV2: vi.fn(async (x: Record<string, unknown>) => { m.keysOnceV2.push(x); m.order.push('v2-pass'); return m.v2Result }) }))
+vi.mock('./charters/pending.js', async (original) => ({ ...(await original<typeof import('./charters/pending.js')>()), pendingKeyWork: vi.fn(async () => { m.order.push('queues'); return m.pending }) }))
 
 const work = (agents: string[], v1 = 0, grants = agents.map(() => ({ address: RANGE, kind: 4, executors: [], keyStatus: null as string | null }))) =>
   [{ chainId: 97, v1Grants: v1, v1Revokes: 0, v2Grants: grants.length, v2Revokes: 0, agents, grants }]
@@ -66,7 +88,7 @@ async function pass(env: Record<string, string> = {}, argv: string[] = []) {
 }
 
 describe('charters-keys unlocks only the admin keys its queued work needs', () => {
-  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0, fileReads: [], fileWrites: [] }); process.exitCode = undefined })
+  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0, fileReads: [], fileWrites: [], order: [], lockBusy: false, lockStopping: false, lockLost: false, lockTaken: 0, lockReleased: 0, stopAt: '', altanaLock: [] }); process.exitCode = undefined })
   afterEach(() => { for (const k of ['CHARTERS_ACT_ONLY', 'CHARTERS_KEYS_EXPECT', 'CHARTERS_SESSION_MASTER', 'CHARTERS_CHAINS', 'CHARTERS_DIR', 'CHARTERS_DATABASE_URL']) delete process.env[k]; process.exitCode = undefined })
 
   it('a Range-only pass loads and registers Bound alone: no Keel, Lattice or Sluicegate keystore, no v1 pass', async () => {
@@ -194,5 +216,70 @@ describe('charters-keys unlocks only the admin keys its queued work needs', () =
     const r = await pass({ CHARTERS_KEYS_EXPECT: 'grants' })
     expect(r.lines.some((l) => l['event'] === 'process_exit' && l['code'] === 1)).toBe(true)
     expect(m.loaded).toEqual([])
+  })
+
+  it('the operator lock covers the whole pass: taken before any queue or record is read, checked before keys, wallets and the pass, released last', async () => {
+    m.pending = work(['bound'])
+    m.v2Result = granted([RANGE])
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(m.order).toEqual(['lock', 'hold-interrupted', 'queues', 'assert:unlocking agent keys', 'assert:wallet creation', 'wallet', 'v2-pass', 'release'])
+    expect(m.keysOnceV2[0]!['lock']).toBeDefined() // the pass itself checks it before each claim and relay call
+    expect(r.exitCode).toBeUndefined()
+  })
+
+  it('another procedure holds the lock: nothing is read, unlocked, created or sent, and the pass exits 4', async () => {
+    m.pending = work(['bound'])
+    m.lockBusy = true
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(m.order).toEqual(['lock'])
+    expect(m.loaded).toEqual([])
+    expect(m.wallets).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(m.fileWrites).toEqual([])
+    expect(r.outcome).toMatchObject({ ok: false, exit: 4 })
+    expect(r.exitCode).toBe(4)
+  })
+
+  it('a dry run takes no lock', async () => {
+    m.pending = work(['bound'])
+    await pass({ CHARTERS_SESSION_MASTER: '' }, ['--dry-run'])
+    expect(m.order).toEqual(['queues'])
+  })
+
+  it('a stop request (SIGTERM) before the chain: no wallet, no pass, exit 2, lock released', async () => {
+    m.pending = work(['bound'])
+    m.lockStopping = true
+    const r = await pass()
+    expect(m.wallets).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(r.outcome).toMatchObject({ ok: false, exit: 2 })
+    expect(m.lockReleased).toBe(1)
+  })
+
+  it('a stop arriving during the lock check before the relay wallet registration: no wallet, no pass, exit 2, lock released', async () => {
+    m.pending = work(['bound'])
+    m.stopAt = 'wallet creation'
+    const r = await pass({ CHARTERS_KEYS_EXPECT: 'grant' })
+    expect(m.order).toEqual(['lock', 'hold-interrupted', 'queues', 'assert:unlocking agent keys', 'assert:wallet creation', 'release'])
+    expect(m.wallets).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(r.outcome).toMatchObject({ ok: false, exit: 2 })
+    expect(m.lockReleased).toBe(1)
+  })
+
+  it('the relay client is built with the operator lock, so a watcher wallet is registered only under it', async () => {
+    m.pending = work([], 1).map((p) => ({ ...p, agents: ['keel'] }))
+    await pass()
+    expect(m.altanaLock).toEqual([true])
+  })
+
+  it('the lock lost after the queue read: no key unlocked, no wallet, no pass, the process exits 1', async () => {
+    m.pending = work(['bound'])
+    m.lockLost = true
+    const r = await pass()
+    expect(m.loaded).toEqual([])
+    expect(m.wallets).toEqual([])
+    expect(m.keysOnceV2).toHaveLength(0)
+    expect(r.lines.some((l) => l['event'] === 'process_exit' && l['code'] === 1)).toBe(true) // the pass stops; PostgreSQL frees the lock as the process ends
   })
 })

@@ -19,8 +19,8 @@ describe('a v2 key pass asks for exactly one act() session', () => {
     dbx.execute.mockImplementation(async () => {
       dbx.calls += 1
       if (dbx.calls === 1) return { rows: [{ address: charter, kind: loanCode, executors: [], created_tx: `0x${'a'.repeat(64)}`, expires_at: expires }] }
-      if (dbx.calls === 2) return { rows: [{ guard: charter }] } // the atomic claim took the row
-      return { rows: [] }
+      if (dbx.calls === 2) return { rows: [{ stamp: '2026-12-23T10:00:00.000001Z' }] } // the atomic claim took the row
+      return { rows: [{ guard: charter }] } // the fenced result write found the row as the claim left it
     })
     // The relay must register the session key derived for this charter (a different key is held, never registered).
     const publicKey = derivedSessionKey(`0x${'6'.repeat(64)}`, 97, 'loan', charter).publicKey
@@ -34,7 +34,7 @@ describe('a v2 key pass asks for exactly one act() session', () => {
     const admin = { agent: AGENT_FOR_KIND[kind], key: `0x${'4'.repeat(64)}` as const, address: `0x${'5'.repeat(40)}` as const }
     const out = await keysOnceV2({
       client: client as never, altana: altana as never, chainId: 97, master: `0x${'6'.repeat(64)}`,
-      admins: new Map([[admin.agent, admin]]), altanaKinds: new Set<CharterKind>([kind]), dryRun: false, log: () => undefined,
+      admins: new Map([[admin.agent, admin]]), altanaKinds: new Set<CharterKind>([kind]), dryRun: false, lock: { assertHeld: async () => undefined, stopping: () => false }, log: () => undefined,
     })
     expect(out.granted).toBe(1)
     expect(altana.grantSession).toHaveBeenCalledTimes(1)

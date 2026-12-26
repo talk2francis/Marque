@@ -7,6 +7,8 @@ import { AGENT_FOR_KIND, KIND_BY_CODE, type CharterKind, type ReferenceAgent } f
 import { networkOf, type AltanaClient } from './sessions.js'
 import { deriveSessionKeyV2 } from '@marque/charters/session-key'
 import { assertTestnetChain } from './signing-scope.js'
+import { STAMP_SQL_FORMAT } from './reconcile.js'
+import { maySend, type OperatorLock } from './operator-lock.js'
 
 /**
  * Early revocation of ONE v2 Charter's agent session (orchestrator item B2, 22 Dec 2026), for when a granted session
@@ -31,6 +33,7 @@ export function derivedKey(master: Hex, kind: CharterKind, charter: string): { p
 }
 const keyStoreAbi = parseAbi(['function isValidKey(address user, bytes32 keyId) view returns (bool)'])
 const rowsOf = <T>(r: unknown) => ((r as { rows?: unknown[] }).rows ?? (r as unknown[])) as T[]
+const rowStamp = sql.raw(`to_char(charter_watch_key.updated_at at time zone 'UTC', '${STAMP_SQL_FORMAT}')`)
 
 export interface RevokeOneDeps {
   client: Pick<PublicClient, 'readContract' | 'getChainId'>
@@ -44,6 +47,8 @@ export interface RevokeOneDeps {
   log: (event: string, data: Record<string, unknown>) => void
   sleep?: (ms: number) => Promise<void>
   dryRun: boolean
+  /** The operator lock (./operator-lock.ts): required for a real run, so no revocation overlaps a grant procedure. */
+  lock?: Pick<OperatorLock, 'assertHeld' | 'stopping'>
 }
 export type RevokeOneResult =
   | { outcome: 'revoked'; tx: string | null; keyId: string }
@@ -52,15 +57,19 @@ export type RevokeOneResult =
   | { outcome: 'still_valid'; tx: string | null; keyId: string }
   | { outcome: 'would_revoke'; keyId: string }
   | { outcome: 'refused'; reason: string }
+  | { outcome: 'stopped'; keyId: string }
+  | { outcome: 'row_changed'; keyId: string; tx: string | null }
 
 export async function revokeOne(charter: string, only: ReadonlySet<string> | null, d: RevokeOneDeps): Promise<RevokeOneResult> {
   const refuse = (reason: string): RevokeOneResult => { d.log('revoke_one_refused', { charter, reason }); return { outcome: 'refused', reason } }
   if (!isAddress(charter)) return refuse('not a Charter address')
   const target = charter.toLowerCase()
   if (!only || only.size !== 1 || !only.has(target)) return refuse('CHARTERS_ACT_ONLY must name exactly this Charter')
+  if (!d.dryRun && !d.lock) return refuse('a real run must hold the operator lock')
+  const lock = d.lock ?? { assertHeld: async () => undefined, stopping: () => false }
   await assertTestnetChain(d.client)
-  const [row] = rowsOf<{ guard: string; kind: number; agent: ReferenceAgent; wallet_address: string; key_id: string | null; session_public_key: string | null; session: unknown; status: string; version: number }>(await db().execute(sql`
-    select guard, kind, agent, wallet_address, key_id, session_public_key, session, status, version from charter_watch_key
+  const [row] = rowsOf<{ guard: string; kind: number; agent: ReferenceAgent; wallet_address: string; key_id: string | null; session_public_key: string | null; session: unknown; status: string; version: number; error: string | null; stamp: string }>(await db().execute(sql`
+    select guard, kind, agent, wallet_address, key_id, session_public_key, session, status, version, error, ${rowStamp} as stamp from charter_watch_key
     where chain_id = 97 and lower(guard) = ${target}`))
   if (!row) return refuse('no session row for this Charter on chain 97')
   if (row.version !== 2) return refuse('not a v2 session')
@@ -91,6 +100,10 @@ export async function revokeOne(charter: string, only: ReadonlySet<string> | nul
     if (typeof storedKey === 'string' && keccak256(storedKey as Hex).toLowerCase() !== row.key_id.toLowerCase()) return refuse('the stored session is not for the recorded key id')
     keyId = row.key_id as Hex
   }
+  // Every write names the row exactly as it was read (or as this run's own mark left it): a newer state is never
+  // overwritten. A failed, held or granting row's own status and error are kept in the record's error text.
+  const asRead = sql`chain_id = 97 and lower(guard) = ${target} and version = 2 and status = ${row.status} and ${rowStamp} = ${row.stamp}`
+  const prior = ambiguous ? ` (the row was ${row.status}${row.error ? `: ${row.error}` : ''})` : ''
   const valid = () => d.client.readContract({ address: networkOf(97).keyStore, abi: keyStoreAbi, functionName: 'isValidKey', args: [agentAddress as Address, keyId] })
   d.log('revoke_one_scope', { charter: target, kind, agent: row.agent, keyId, status: row.status, ambiguousGrant: ambiguous })
 
@@ -98,12 +111,12 @@ export async function revokeOne(charter: string, only: ReadonlySet<string> | nul
     if (ambiguous) {
       // Not proof: a relay request from the ambiguous grant may still land. Nothing sent; the row keeps its status.
       d.log('revoke_one_held_unresolved', { charter: target, keyId, status: row.status })
-      if (!d.dryRun) await db().execute(sql`update charter_watch_key set last_checked_at = now() where chain_id = 97 and lower(guard) = ${target}`)
+      if (!d.dryRun) await db().execute(sql`update charter_watch_key set last_checked_at = now() where ${asRead}`)
       return { outcome: 'held_unresolved', keyId }
     }
     d.log('revoke_one_already_invalid', { charter: target, keyId })
     if (!d.dryRun) await db().execute(sql`update charter_watch_key set status = 'revoked', key_id = ${keyId}, error = 'early revocation: KeyStore already showed the key invalid, nothing sent', updated_at = now(), last_checked_at = now()
-      where chain_id = 97 and lower(guard) = ${target}`)
+      where ${asRead}`)
     return { outcome: 'already_invalid', keyId }
   }
   if (d.dryRun) { d.log('revoke_one_would_revoke', { charter: target, keyId }); return { outcome: 'would_revoke', keyId } }
@@ -113,10 +126,24 @@ export async function revokeOne(charter: string, only: ReadonlySet<string> | nul
   if (admin.address.toLowerCase() !== agentAddress.toLowerCase()) return refuse('the unlocked key is not the agent executor')
   const altana = await d.altana()
   const signer = signerFromPrivateKey(admin.key)
+  // Registering the agent account is a relay request: the lock and then the stop flag first, as before every send.
+  if (!(await maySend(lock, 'wallet creation'))) {
+    d.log('revoke_one_stopped', { charter: target, keyId, before: 'wallet creation' })
+    return { outcome: 'stopped', keyId }
+  }
   const wallet = await altana.createWallet({ signer })
   if (wallet.address.toLowerCase() !== admin.address.toLowerCase()) return refuse('the relay wallet is not the agent executor')
-  await db().execute(sql`update charter_watch_key set status = 'revoking', error = 'early revocation in progress', updated_at = now() where chain_id = 97 and lower(guard) = ${target}`)
+  await lock.assertHeld('marking the revocation')
+  const [mark] = rowsOf<{ stamp: string }>(await db().execute(sql`update charter_watch_key set status = 'revoking', error = left(${`early revocation in progress${prior}`}, 500), updated_at = clock_timestamp()
+    where ${asRead} returning ${rowStamp} as stamp`))
+  if (!mark) return refuse('the row changed after it was read: nothing sent')
+  const mine = sql`chain_id = 97 and lower(guard) = ${target} and version = 2 and status = 'revoking' and ${rowStamp} = ${mark.stamp}`
   await assertTestnetChain(d.client)
+  if (!(await maySend(lock, 'revocation'))) {
+    await db().execute(sql`update charter_watch_key set error = left(${`stop requested before the revocation was sent: nothing sent${prior}`}, 500), updated_at = now() where ${mine}`)
+    d.log('revoke_one_stopped', { charter: target, keyId })
+    return { outcome: 'stopped', keyId }
+  }
   // The derived public key, never the stored session object: the SDK revokes by public key.
   const r = await altana.revokeSession({ wallet: { address: admin.address }, signer, session: derived.publicKey, chainId: 97 }) as { transactionHash?: string; status?: string; keyId?: string }
   const tx = r.transactionHash ?? null
@@ -125,9 +152,10 @@ export async function revokeOne(charter: string, only: ReadonlySet<string> | nul
   const sleep = d.sleep ?? ((ms: number) => new Promise((res) => setTimeout(res, ms)))
   let still = true
   for (let i = 0; i < 12 && still; i++) { if (i) await sleep(5000); still = await valid() }
-  await db().execute(sql`update charter_watch_key set status = ${still ? 'revoking' : 'revoked'}, key_id = ${keyId}, revoke_tx = coalesce(${tx}, revoke_tx),
-      error = ${still ? 'early revocation sent, KeyStore still shows the key' : 'revoked early by the operator'}, updated_at = now(), last_checked_at = now()
-    where chain_id = 97 and lower(guard) = ${target}`)
+  const recorded = rowsOf(await db().execute(sql`update charter_watch_key set status = ${still ? 'revoking' : 'revoked'}, key_id = ${keyId}, revoke_tx = coalesce(${tx}, revoke_tx),
+      error = left(${(still ? 'early revocation sent, KeyStore still shows the key' : 'revoked early by the operator') + prior}, 500), updated_at = now(), last_checked_at = now()
+    where ${mine} returning guard`)).length === 1
+  if (!recorded) { d.log('revoke_one_not_recorded', { charter: target, tx, confirmed: !still }); return { outcome: 'row_changed', keyId, tx } }
   d.log('revoke_one_result', { charter: target, tx, confirmed: !still })
   return still ? { outcome: 'still_valid', tx, keyId } : { outcome: 'revoked', tx, keyId }
 }
