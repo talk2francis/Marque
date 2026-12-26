@@ -337,7 +337,12 @@ the second worker's claim completes; fifty concurrent claimers closing at once; 
 - **A failed v2 grant is never retried on its own.** It re-enters the grant queue, or the expected-grant preflight, only through a reconciliation record written by `charters-reconcile.ts` (`charters/reconcile.ts`). The record is:
   - created once, never overwritten (O_EXCL), mode 600, in the Charters folder's `reconciliations/`;
   - a full snapshot of the row at its exact `updated_at`, to the microsecond;
-  - Altana's confirmation that the earlier request is final;
+  - Altana's confirmation that the earlier request is final, or (since 26 Dec 2026) a protocol proof the command reads
+    itself: Bound's nonce, pending nonce, code and KeyStore keys at one block, and the testnet relay's own answers to
+    its read methods. The proof is refused unless the row failed with code 300 and the relay shows a code 300 request
+    before it. Every request must be terminal, every signed request past its deadline, and the wallet untouched. A
+    kept authorization must name the Altana proxy. Only a sha256 of the relay's answers is kept, never a signature,
+    and the two kinds of evidence never combine;
   - a KeyStore reading of any recorded key id.
   The tool is secret-free and changes no database row. The procedure is in `docs/operations/CHARTERS_RANGE_RECONCILIATION.md`.
 - **One claim per grant.** A grant claims its row with one atomic statement (`claimV2Grant`): a new row, or a failed row reconciled at exactly its current `updated_at`, which the claim moves, so a record allows one attempt. Concurrent passes on any host cannot both reach the relay for one Charter, and held, granting and registered rows are never claimed.
@@ -347,6 +352,7 @@ the second worker's claim completes; fifty concurrent claimers closing at once; 
   - `v2/keys-strict.test.ts`;
   - `charters/revoke-one.test.ts`;
   - `charters/reconcile.test.ts`;
+  - `charters/reconcile-proof.test.ts`: a complete protocol proof is recorded with what the command read itself, and no relay signature is kept. Each of 16 missing or failing conditions is refused with its reason, and so is a proof combined with Altana's confirmation;
   - `v2/grant-claim.integration.test.ts`: real PostgreSQL, 30 concurrent claims on a new row and on a reconciled row; stale, missing and held cases.
   Mutation-checked: removing the claim condition, the idle dry-run guard or the held rule fails them.
 
