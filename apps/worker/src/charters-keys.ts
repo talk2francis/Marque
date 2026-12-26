@@ -45,7 +45,7 @@ import { readReconciled } from './charters/reconcile.js'
 import { exitCodeFor, expectGrantRefusal, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
 import { assertTestnetChain, assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
-import { acquireOperatorLock, holdInterrupted, stopOnSignals, type OperatorLock } from './charters/operator-lock.js'
+import { acquireOperatorLock, holdInterrupted, maySend, stopOnSignals, type OperatorLock } from './charters/operator-lock.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -175,16 +175,17 @@ async function main() {
     if (lock!.stopping()) { status[c] = { error: 'stop requested before this chain: nothing sent' }; continue }
     try {
       if (expect === 'grant') await assertTestnetChain(client)
-      const altanaKeel = await altanaFor([c], keel)
+      const altanaKeel = await altanaFor([c], keel, { lock: lock! })
       if (keelAdmin) await lock!.assertHeld('v1 sessions')
       const v1 = keelAdmin ? await sessionsOnce(client, altanaKeel, c, keel, { dryRun: false, log, lock: lock! }) : { granted: 0, revoked: 0, failed: [], grantedCharters: [], notLoaded: true }
       let v2: unknown = null
       if (V2[c].fromBlock !== null) {
         // Each agent account is registered with the chain's relay once (counterfactual, no transaction) before its
-        // first grant; grantSession and revokeSession then take the wallet and its signer per call.
+        // first grant; grantSession and revokeSession then take the wallet and its signer per call. The registration
+        // is a relay request, so the lock and then the stop flag are checked right before it, like every relay call.
         for (const [agent, a] of admins) {
           if (agent === 'keel') continue
-          await lock!.assertHeld('wallet creation')
+          if (!(await maySend(lock!, 'wallet creation'))) throw new Error('a stop was requested before the relay wallet was created: nothing sent')
           const wallet = await altanaKeel.createWallet({ signer: signerFromPrivateKey(a.key) })
           if (wallet.address.toLowerCase() !== a.address.toLowerCase()) throw new Error(`Altana wallet for ${agent} is not its executor address`)
         }

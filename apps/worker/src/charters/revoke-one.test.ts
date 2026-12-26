@@ -182,10 +182,31 @@ describe('early revocation runs only under the operator lock, and never overwrit
     const lock = { assertHeld: vi.fn(async (step: string) => { steps.push(step); if (step === 'revocation') { await Promise.resolve(); stopping = true } }), stopping: () => stopping }
     const x = deps([true], { lock })
     expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toMatchObject({ outcome: 'stopped', keyId: DERIVED.keyId })
-    expect(steps).toEqual(['marking the revocation', 'revocation'])
+    expect(steps).toEqual(['wallet creation', 'marking the revocation', 'revocation'])
     expect(x.altana.revokeSession).not.toHaveBeenCalled()
     expect(m.writes.at(-1)!.params).toEqual(expect.arrayContaining([expect.stringMatching(/stop requested before the revocation was sent: nothing sent/)]))
     expect(m.writes.at(-1)!.sql).toMatch(/status = 'revoking' and to_char\(charter_watch_key\.updated_at/) // fenced to this run's own mark
+  })
+
+  it('a stop arriving during the lock check before the wallet registration: no relay request at all, the row untouched', async () => {
+    let stopping = false
+    const steps: string[] = []
+    const lock = { assertHeld: vi.fn(async (step: string) => { steps.push(step); if (step === 'wallet creation') { await Promise.resolve(); stopping = true } }), stopping: () => stopping }
+    const x = deps([true], { lock })
+    expect(await revokeOne(RANGE, new Set([RANGE]), x.d)).toEqual({ outcome: 'stopped', keyId: DERIVED.keyId })
+    expect(steps).toEqual(['wallet creation'])
+    expect(x.altana.createWallet).not.toHaveBeenCalled()
+    expect(x.altana.revokeSession).not.toHaveBeenCalled()
+    expect(m.writes).toHaveLength(0)
+  })
+
+  it('the lock lost at the check before the wallet registration: no relay request, the row untouched', async () => {
+    const lock = { assertHeld: vi.fn(async (step: string) => { if (step === 'wallet creation') throw new Error(`the operator lock is no longer held (before ${step})`) }), stopping: () => false }
+    const x = deps([true], { lock })
+    await expect(revokeOne(RANGE, new Set([RANGE]), x.d)).rejects.toThrow(/no longer held \(before wallet creation\)/)
+    expect(x.altana.createWallet).not.toHaveBeenCalled()
+    expect(x.altana.revokeSession).not.toHaveBeenCalled()
+    expect(m.writes).toHaveLength(0)
   })
 
   it('the row changed after it was read (another procedure moved it on): nothing is sent', async () => {

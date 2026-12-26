@@ -45,8 +45,12 @@ export type AltanaClient = ReturnType<typeof createClient>
  */
 export const ALTANA_CLIENT_SAFETY = { agentIdentity: false, attribution: false } as const
 
-/** An Altana client for exactly the chains the worker runs on, with Keel's account set up on each (no transaction). */
-export async function altanaFor(chains: CharterChainId[], keel: Keel): Promise<AltanaClient> {
+/**
+ * An Altana client for exactly the chains the worker runs on, with Keel's account set up on each (no transaction).
+ * Setting the account up is a relay request, so it is made only under the operator lock, with the lock and then the
+ * stop flag checked right before it. Without the watcher key the client is session-only and contacts no relay here.
+ */
+export async function altanaFor(chains: CharterChainId[], keel: Keel, opts: { lock?: Pick<OperatorLock, 'assertHeld' | 'stopping'> } = {}): Promise<AltanaClient> {
   if (chains.some((chainId) => signingFloor(chainId) !== '0')) {
     const relay = networkOf(97).relayUrl
     if (!relay) throw new Error('the Charter Testnet relay is missing')
@@ -54,6 +58,8 @@ export async function altanaFor(chains: CharterChainId[], keel: Keel): Promise<A
   }
   const client = createClient({ chains: chains.map(networkOf), defaultChainId: chains[0], ...ALTANA_CLIENT_SAFETY })
   if (!keel.key) return client // session-only client: execute() through a session needs no admin key
+  if (!opts.lock) throw new Error('registering the watcher wallet with the relay needs the operator lock')
+  if (!(await maySend(opts.lock, 'v1 wallet creation'))) throw new Error('a stop was requested before the relay wallet was created: nothing sent')
   const w = await client.createWallet({ signer: signerFromPrivateKey(keel.key) })
   if (w.address.toLowerCase() !== keel.address.toLowerCase()) throw new Error('Altana wallet is not the watcher address')
   return client

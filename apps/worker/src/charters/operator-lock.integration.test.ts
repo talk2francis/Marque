@@ -6,6 +6,7 @@ import { chartersDb, closeDb } from '@marque/db'
 import { EXECUTORS } from '@marque/charters'
 import { acquireOperatorLock, holdInterrupted, maySend, OperatorLockLost, type OperatorLock } from './operator-lock'
 import { derivedSessionKey, keysOnceV2, v2GrantQueue, type AgentAdmin } from './v2/keys'
+import { noticeRunInCi } from './fixtures/ci-ran'
 
 // Real PostgreSQL (a fixture database whose name starts marque_vnext_fixture_, migrated): the lock, its release when a
 // process dies, its loss when a connection is cut, and what a restarted pass does with a grant interrupted mid-flight.
@@ -47,6 +48,7 @@ describe.skipIf(!enabled)('the operator lock in PostgreSQL', () => {
   const children: ChildProcess[] = []
   beforeAll(() => { process.env['CHARTERS_DATABASE_URL'] = url; process.env['CHARTERS_PGPOOL_MAX'] = '30'; process.env['CHARTERS_ACT_ONLY'] = RANGE })
   afterAll(async () => { await closeDb(); delete process.env['CHARTERS_ACT_ONLY'] })
+  noticeRunInCi('operator-lock.integration.test.ts', url)
   afterEach(async () => { for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) await killed(c) })
   beforeEach(async () => {
     await chartersDb().execute(sql`delete from charter_watch_key where guard in (${RANGE}, ${OTHER})`)

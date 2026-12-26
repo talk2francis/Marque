@@ -126,6 +126,11 @@ export async function revokeOne(charter: string, only: ReadonlySet<string> | nul
   if (admin.address.toLowerCase() !== agentAddress.toLowerCase()) return refuse('the unlocked key is not the agent executor')
   const altana = await d.altana()
   const signer = signerFromPrivateKey(admin.key)
+  // Registering the agent account is a relay request: the lock and then the stop flag first, as before every send.
+  if (!(await maySend(lock, 'wallet creation'))) {
+    d.log('revoke_one_stopped', { charter: target, keyId, before: 'wallet creation' })
+    return { outcome: 'stopped', keyId }
+  }
   const wallet = await altana.createWallet({ signer })
   if (wallet.address.toLowerCase() !== admin.address.toLowerCase()) return refuse('the relay wallet is not the agent executor')
   await lock.assertHeld('marking the revocation')

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
 import { chartersDb, closeDb } from '@marque/db'
 import { claimV2Grant } from './keys'
+import { noticeRunInCi } from '../fixtures/ci-ran'
 
 // Real PostgreSQL (a fixture database whose name starts marque_vnext_fixture_, with charter_watch_key as in
 // 0032_charters.sql plus 0033's kind, agent and version): a grant is claimed by one atomic statement, so concurrent
@@ -25,6 +26,7 @@ const seed = (status: string) => chartersDb().execute(sql`insert into charter_wa
 describe.skipIf(!enabled)('a grant is claimed once, atomically, in PostgreSQL', () => {
   beforeAll(() => { process.env['CHARTERS_DATABASE_URL'] = url; process.env['CHARTERS_PGPOOL_MAX'] = '20' })
   afterAll(async () => { await closeDb() })
+  noticeRunInCi('grant-claim.integration.test.ts', url)
   beforeEach(async () => { await chartersDb().execute(sql`delete from charter_watch_key where guard = ${CHARTER}`) })
 
   it('a new Charter: of 30 concurrent passes exactly one claims it', async () => {

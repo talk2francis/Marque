@@ -137,7 +137,9 @@ async function main() {
     } else {
       keel = { address: executors.keel, master }
     }
-    altana = await altanaFor(CHAINS, keel)
+    // The worker never registers a relay wallet (only charters-keys does, under the operator lock): its client is
+    // session-only, and the in-worker key path that is left is a dry run, which sends nothing.
+    altana = await altanaFor(CHAINS, { address: keel.address, master: keel.master })
   }
   const backupAccount = BACKUP_ON ? privateKeyToAccount(loadKeystore(`${DIR}/backup-watcher`)) : null
   if (scopedTestnet && backupAccount && backupAccount.address.toLowerCase() !== executors.backup.toLowerCase()) {
