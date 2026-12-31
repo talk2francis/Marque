@@ -18,17 +18,16 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { bscTestnet } from 'viem/chains'
 import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
-import type { ReferenceAgent } from '@marque/charters'
 import { requireActAllowlist } from './charters/act-allowlist.js'
 import { altanaFor, networkOf } from './charters/sessions.js'
+import { installRelayGuard } from './charters/relay-guard.js'
 import { revokeOne } from './charters/revoke-one.js'
 import { acquireOperatorLock, holdInterrupted, stopOnSignals } from './charters/operator-lock.js'
-import { assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
+import { assertTestnetEndpoints, keyDirFor, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const DRY = process.argv.includes('--dry-run')
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : undefined }
-const KEYSTORE: Record<ReferenceAgent, string> = { keel: 'keel-watcher', lattice: 'lattice-executor', bound: 'bound-executor', sluicegate: 'sluicegate-executor' }
 const RPC97 = ['https://bsc-testnet-rpc.publicnode.com', 'https://data-seed-prebsc-1-s1.bnbchain.org:8545', 'https://data-seed-prebsc-2-s1.bnbchain.org:8545']
 const log = (event: string, data: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), worker: 'charters-revoke', event, ...data }))
 const readEnv = (name: string) => { try { return readFileSync(`${DIR}/charters.env`, 'utf8').match(new RegExp(`^${name}=(.+)$`, 'm'))?.[1]?.trim() } catch { return undefined } }
@@ -52,6 +51,8 @@ async function main() {
     process.env['CHARTERS_DATABASE_URL'] ??= readEnv('CHARTERS_DATABASE_URL')
     master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
     if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
+    // Every relay answer the admin key would sign is checked first (charters/relay-guard.ts): only this one revocation.
+    if (floor !== '0') installRelayGuard({ relayUrl: networkOf(97).relayUrl ?? '', nonceOf: (wallet) => client.getTransactionCount({ address: wallet }), onReport: (r) => log('relay_guard', { method: r.method, step: r.step, ok: r.ok, problems: r.problems }) })
   }
   // A real run holds the operator lock from before it reads the row to its last write, so it can never overlap a
   // grant pass, a reconciliation record or another revocation. Busy: nothing is read or sent (exit 4).
@@ -73,7 +74,7 @@ async function main() {
     client, master, executors, log, dryRun: DRY, ...(lock ? { lock } : {}),
     loadAdmin: (agent) => {
       if (++loaded > 1) throw new Error('only one admin key may be unlocked')
-      const key = loadKeystore(`${DIR}/${KEYSTORE[agent]}`)
+      const key = loadKeystore(`${DIR}/${keyDirFor(floor, agent)}`)
       log('revoke_one_loaded', { agent })
       return { key, address: privateKeyToAccount(key).address as Address }
     },

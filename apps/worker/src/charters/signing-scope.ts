@@ -4,16 +4,50 @@ import {
 } from '@marque/charters'
 import { createPublicClient, getAbiItem, http, isAddress, padHex, parseAbi, toEventSelector, type Address, type Hex, type PublicClient, type Transport } from 'viem'
 
+/**
+ * Server 02's testnet executors. Each is a new key in its own folder, made on Server 02 for path P-B (orchestrator, 31
+ * Dec 2026), because reuse of the 11 Dec executors cannot be shown safe (their relay set-up was signed without checking
+ * what it committed to, and it has no expiry). The 11 Dec Keel, Lattice and Bound are quarantined: their key folders are
+ * never opened by any process here (QUARANTINED_TESTNET_KEY_DIRS), so they can neither sign nor be registered again.
+ * A new key that is not made yet is the zero address: its agent's work is deferred and its folder is never opened.
+ */
+export const NEW_TESTNET_RANGE_EXECUTOR = '0xEbF76237C0285caF66d02787629398C22963BEa2' // Server 02 keygen paste, 31 Dec 2026 07:49 UTC (bound-executor-2)
+export const NEW_TESTNET_LOAN_WATCHER = '0xC3D7A95Ce2fC1f12E93Da47410c7BA5f902EfC3b' // keel-watcher-2, Server 02 keygen 31 Dec 2026 09:15 UTC
+export const NEW_TESTNET_GRID_EXECUTOR = '0x87262938E94b17a9144d9Df1D38B13a8a15dC765' // lattice-executor-2, Server 02 keygen 31 Dec 2026 09:15 UTC
 const SERVER02_TESTNET_EXECUTORS = {
+  keel: NEW_TESTNET_LOAN_WATCHER,
+  lattice: NEW_TESTNET_GRID_EXECUTOR,
+  bound: NEW_TESTNET_RANGE_EXECUTOR,
+  sluicegate: '0x6D9B2CEF7A97457eC820c0b246E5568741F71231',
+  backup: '0x6aB2263D86019a7c79Ce4aBc7ebe7cbE04F07c9b',
+} as const satisfies Record<keyof typeof EXECUTORS, string>
+/** The 11 Dec testnet executors: never an executor for a new Charter, never loaded. */
+export const QUARANTINED_TESTNET_EXECUTORS = {
   keel: '0x0700786a37d54114F4632e84885E0c60a685c075',
   lattice: '0x2cE832635747D72967325C3a80E6436e05556692',
   bound: '0x788aB81E9EBEAcAa6e9a3FE5db072d0D692eAc5D',
-  sluicegate: '0x6D9B2CEF7A97457eC820c0b246E5568741F71231',
-  backup: '0x6aB2263D86019a7c79Ce4aBc7ebe7cbE04F07c9b',
-} as const satisfies typeof EXECUTORS
+} as const
+const unset = (a: string) => /^0x0{40}$/.test(a)
 
 export function signingExecutors(floor: string): Readonly<typeof EXECUTORS> {
-  return floor === '0' ? EXECUTORS : SERVER02_TESTNET_EXECUTORS
+  if (floor === '0') return EXECUTORS
+  if (unset(SERVER02_TESTNET_EXECUTORS.bound)) throw new Error('the new testnet Range executor is not set yet (Server 02 keygen paste)')
+  return SERVER02_TESTNET_EXECUTORS as unknown as Readonly<typeof EXECUTORS>
+}
+
+/** The keystore folder of each agent under CHARTERS_DIR. On Server 02's testnet each is the new folder. */
+const KEY_DIRS = { keel: 'keel-watcher', lattice: 'lattice-executor', bound: 'bound-executor', sluicegate: 'sluicegate-executor' } as const
+const SERVER02_TESTNET_KEY_DIRS = { ...KEY_DIRS, keel: 'keel-watcher-2', lattice: 'lattice-executor-2', bound: 'bound-executor-2' } as const
+export const QUARANTINED_TESTNET_KEY_DIRS: ReadonlySet<string> = new Set(['keel-watcher', 'lattice-executor', 'bound-executor'])
+/** On Server 02's testnet: whether this agent has a new key at all (Sluicegate has none there). */
+export function testnetAgentReady(agent: keyof typeof KEY_DIRS): boolean {
+  return agent !== 'sluicegate' && !unset(SERVER02_TESTNET_EXECUTORS[agent])
+}
+export function keyDirFor(floor: string, agent: keyof typeof KEY_DIRS): string {
+  const dir = (floor === '0' ? KEY_DIRS : SERVER02_TESTNET_KEY_DIRS)[agent]
+  if (floor !== '0' && QUARANTINED_TESTNET_KEY_DIRS.has(dir)) throw new Error(`the ${agent} key is quarantined on Server 02's testnet (an 11 Dec executor): it is never loaded`)
+  if (floor !== '0' && !testnetAgentReady(agent)) throw new Error(`the ${agent} key on Server 02's testnet is not made yet: its folder is never opened`)
+  return dir
 }
 
 export async function assertTestnetChain(client: { getChainId(): Promise<number> }) {

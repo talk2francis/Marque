@@ -10,6 +10,7 @@ import { assertTestnetChain, checkTestnetCharter, signingExecutors, signingFloor
 import { allowlistSql } from '../act-allowlist.js'
 import { STAMP_SQL_FORMAT } from '../reconcile.js'
 import { maySend, OperatorLockLost, type OperatorLock } from '../operator-lock.js'
+import { relayGuardInspects } from '../relay-guard.js'
 
 /**
  * v2 Altana sessions (AGENTS.md C9): for every final, armed charter of a kind that uses Altana, one session key
@@ -39,6 +40,15 @@ export function wantsSession(kind: CharterKind, namedExecutors: string[], altana
   if (!altanaKinds.has(kind)) return false
   if (OPEN_KINDS.has(kind)) return true
   return namedExecutors.map((e) => e.toLowerCase()).includes(executors[AGENT_FOR_KIND[kind]].toLowerCase())
+}
+
+/** The one grant request for a v2 Charter: shared by the grant pass and the relay check, so both ask for the same thing. */
+export function grantRequestV2(x: { chainId: CharterChainId; master: Hex }, charter: string, kind: CharterKind, admin: AgentAdmin, expiry: number): Parameters<AltanaClient['grantSession']>[0] & { signer: ReturnType<typeof signerFromPrivateKey>; wallet: { address: Address } } {
+  return {
+    wallet: { address: admin.address }, signer: signerFromPrivateKey(admin.key), chainId: x.chainId,
+    permissions: { calls: [{ to: charter as Address, signature: 'act()' }], spend: [{ limit: FEE_CAP_PER_DAY, period: 'day' as const }] },
+    expiry, sessionSigner: signerFromPrivateKey(deriveSessionKeyV2(x.master, x.chainId, kind, charter)), register: true,
+  }
 }
 
 export interface KeysPass {
@@ -205,13 +215,9 @@ export async function keysOnceV2(x: {
       break
     }
     try {
-      const signer = signerFromPrivateKey(admin.key)
-      const wallet = { address: admin.address }
-      const granted = await x.altana.grantSession({
-        wallet, signer, chainId: x.chainId,
-        permissions: { calls: [{ to: c.address as Address, signature: 'act()' }], spend: [{ limit: FEE_CAP_PER_DAY, period: 'day' }] },
-        expiry, sessionSigner: signerFromPrivateKey(deriveSessionKeyV2(x.master, x.chainId, kind, c.address)), register: true,
-      })
+      const request = grantRequestV2(x, c.address, kind, admin, expiry)
+      const { signer, wallet } = request
+      const granted = await x.altana.grantSession(request)
       const keyId = keccak256(granted.publicKey)
       const sameKey = granted.publicKey.toLowerCase() === derived.publicKey.toLowerCase()
       let ok = sameKey && await valid(admin.address, keyId)
@@ -341,5 +347,43 @@ export async function previewV2(x: { client: PublicClient; chainId: CharterChain
     x.log('v2_session_would_grant', { chainId: x.chainId, charter: c.address, kind, retry: c.key_status !== null })
   }
   for (const k of await v2RevokeQueue(x.chainId)) { out.wouldRevoke.push(k.guard.toLowerCase()); x.log('v2_session_would_revoke', { chainId: x.chainId, charter: k.guard }) }
+  return out
+}
+
+/**
+ * The relay check (CHARTERS_KEYS_EXPECT=relay-check; orchestrator, 31 Dec 2026): before any real grant, ask the live
+ * relay to prepare exactly the grant the pass would make, for each allowlisted Charter, and have the relay guard check
+ * the answer (../relay-guard.ts): digest, chain binding, executor, session permissions, expiry, fees, preCalls. The
+ * guard refuses every grant answer in this mode, passed or not, so nothing is signed, nothing is submitted and no row
+ * is claimed or written. Refuses to run unless the guard is installed and inspecting grants.
+ */
+export async function relayCheckV2(x: {
+  client: PublicClient; altana: AltanaClient; chainId: CharterChainId; master: Hex
+  admins: Map<ReferenceAgent, AgentAdmin>; altanaKinds: ReadonlySet<CharterKind>
+  log: (e: string, d: Record<string, unknown>) => void; reconciled?: Reconciled; lock: Pick<OperatorLock, 'assertHeld' | 'stopping'>
+}): Promise<{ checked: number; passed: number; failed: Array<{ charter: string; error: string }> }> {
+  if (!relayGuardInspects('grant')) throw new Error('the relay check needs the relay guard installed and inspecting grants: nothing was asked')
+  const out = { checked: 0, passed: 0, failed: [] as Array<{ charter: string; error: string }> }
+  const floor = signingFloor(x.chainId)
+  const executors = signingExecutors(floor)
+  for (const c of await v2GrantQueue(x.chainId, x.reconciled ?? [])) {
+    const kind = KIND_BY_CODE[c.kind]!
+    const admin = x.admins.get(AGENT_FOR_KIND[kind])
+    if (!admin || !wantsSession(kind, c.executors, x.altanaKinds, executors)) continue
+    const expiry = Math.floor(new Date(c.expires_at).getTime() / 1000)
+    try { await checkTestnetCharter(x.client, { floor, kind, charter: c.address, createdTx: c.created_tx, executor: admin.address, expiry }) }
+    catch { out.failed.push({ charter: c.address, error: 'the Charter did not verify on chain 97' }); continue }
+    if (!(await maySend(x.lock, 'relay check'))) break
+    out.checked += 1
+    try {
+      await x.altana.grantSession(grantRequestV2(x, c.address, kind, admin, expiry))
+      out.failed.push({ charter: c.address, error: 'the grant was not refused: a relay check must never grant (stop and report)' })
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      if (/relay check only: the answer passed/.test(m)) out.passed += 1
+      else out.failed.push({ charter: c.address, error: m.replace(/https?:\/\/\S+/g, '<url>').slice(0, 400) })
+    }
+    x.log('v2_relay_check', { chainId: x.chainId, charter: c.address, kind, agent: admin.agent })
+  }
   return out
 }

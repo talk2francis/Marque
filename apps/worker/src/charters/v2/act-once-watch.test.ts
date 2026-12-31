@@ -53,11 +53,10 @@ vi.mock('../signing-scope.js', async (original) => ({
   checkTestnetCharter: vi.fn(async () => undefined), assertTestnetChain: vi.fn(async () => undefined),
 }))
 
-const wouldAct = [...WOULD_ACT.range][0]!
 let clock = Date.parse(SINCE) + 60_000
 let chainActions = 0n
 let sendFails = false
-async function pass(addresses: string[], opts: { restart?: boolean } = {}) {
+async function pass(addresses: string[], opts: { restart?: boolean; kind?: CharterKind } = {}) {
   if (opts.restart) vi.resetModules() // module state (cadence, degraded, samples) is lost; the table and chain are not
   const { watchOnceV2 } = await import('./watch')
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -69,12 +68,12 @@ async function pass(addresses: string[], opts: { restart?: boolean } = {}) {
   const sendTransaction = vi.fn(async () => `0x${'c'.repeat(64)}`)
   const client = {
     getBlockNumber: vi.fn(async () => 1n),
-    multicall: vi.fn(async ({ contracts }: { contracts: unknown[] }) => contracts.map(() => ({ status: 'success', result: [wouldAct, 0, 0, 0, 0] }))),
+    multicall: vi.fn(async ({ contracts }: { contracts: unknown[] }) => contracts.map(() => ({ status: 'success', result: [[...WOULD_ACT[opts.kind ?? 'range']][0]!, 0, 0, 0, 0] }))),
     readContract: vi.fn(async ({ functionName }: { functionName: string }) => { if (functionName !== 'actions') throw new Error(functionName); return chainActions }),
     simulateContract: vi.fn(async () => ({})), estimateGas: vi.fn(async () => 1n), getGasPrice: vi.fn(async () => 1n),
     getTransactionReceipt: vi.fn(async () => null),
   }
-  const kinds = new Set<CharterKind>(['range'])
+  const kinds = new Set<CharterKind>([opts.kind ?? 'range'])
   await watchOnceV2({
     chainId: 97, client: client as never, master: `0x${'6'.repeat(64)}`, altana: altana as never, altanaKinds: kinds,
     direct: {}, backup: { account: { address: `0x${'b'.repeat(40)}` }, chain: { id: 97 }, sendTransaction } as never, privateSend: null, graceMs: 0, dryRun: false,
@@ -129,6 +128,18 @@ describe('CHARTERS_ACT_ONCE: one action, persistently', () => {
     expect(p.logs).toContain('v2_act_once_refused')
   })
 
+  for (const kind of ['loan', 'grid'] as const) {
+    it(`${kind}: the same one-action budget holds for a ${kind === 'loan' ? 'Loan Guard' : 'Grid Band'} run`, async () => {
+      expect((await pass([RANGE], { kind })).sends).toBe(1)
+      close('failed')
+      expect((await pass([RANGE], { kind })).sends).toBe(0)
+      expect((await pass([RANGE], { kind, restart: true })).sends).toBe(0)
+      db.attempts = []; chainActions = 1n
+      expect((await pass([RANGE], { kind })).sends).toBe(0)
+      expect(db.attempts).toHaveLength(0)
+    })
+  }
+
   it('without CHARTERS_ACT_ONCE a closed attempt is followed by a new one, as before', async () => {
     delete process.env['CHARTERS_ACT_ONCE']
     expect((await pass([RANGE])).sends).toBe(1)
@@ -146,23 +157,34 @@ describe('CHARTERS_ACT_ONCE: one action, persistently', () => {
     expect((await pass([RANGE], { restart: true })).sends).toBe(0)
   })
 
-  it('scope: chain 97 and the Range Keeper kind only, CHARTERS_ACT_ONLY exactly that Charter, V2 kinds exactly range', () => {
+  it('scope: chain 97, exactly one kind of loan, grid or range (never yield), CHARTERS_ACT_ONLY exactly that Charter', () => {
     const once = parseActOnce(`${RANGE}@0@${SINCE}`)
-    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set(['range']) })).not.toThrow()
+    for (const k of ['range', 'loan', 'grid']) expect(assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set([k]) })).toBe(k)
+    expect(assertActOnceScope(null, null, { chains: [56], v2Kinds: new Set(['yield']) })).toBeNull()
     expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [56, 97], v2Kinds: new Set(['range']) })).toThrow(/chain 97/)
-    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set(['range', 'grid']) })).toThrow(/V2_KINDS=range/)
+    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set(['range', 'grid']) })).toThrow(/exactly one of loan, grid or range/)
+    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set(['yield']) })).toThrow(/exactly one of loan, grid or range/)
+    expect(() => assertActOnceScope(once, new Set([RANGE]), { chains: [97], v2Kinds: new Set() })).toThrow(/exactly one of loan, grid or range/)
     expect(() => assertActOnceScope(once, new Set([RANGE, OTHER]), { chains: [97], v2Kinds: new Set(['range']) })).toThrow(/exactly the same Charter/)
   })
 
-  it('reads the Charter: a Range Keeper on chain 97 only, before the worker starts and before every attempt', async () => {
+  it('reads the Charter: the configured kind on chain 97 only, before the worker starts and before every attempt', async () => {
     const once = parseActOnce(`${RANGE}@0@${SINCE}`)!
-    const chain = (id: number, kind: number) => ({ getChainId: async () => id, readContract: async ({ functionName }: { functionName: string }) => (functionName === 'kind' ? kind : functionName === 'KIND_RANGE_KEEPER' ? 4 : 0n) })
-    expect(await actOnceKindRefusal(chain(97, 4) as never, once)).toBeNull()
-    expect(await actOnceKindRefusal(chain(97, 3) as never, once)).toMatch(/not a Range Keeper/)
-    expect(await actOnceKindRefusal(chain(56, 4) as never, once)).toMatch(/chain 97/)
-    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 56, 'range')).toMatch(/chain 97/)
-    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'grid')).toMatch(/Range Keeper/)
-    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'range')).toBeNull()
+    const consts: Record<string, number> = { KIND_LOAN_GUARD: 1, KIND_YIELD_SWEEP: 2, KIND_GRID_BAND: 3, KIND_RANGE_KEEPER: 4 }
+    const chain = (id: number, kind: number) => ({ getChainId: async () => id, readContract: async ({ functionName }: { functionName: string }) => (functionName === 'kind' ? kind : consts[functionName] ?? 0n) })
+    expect(await actOnceKindRefusal(chain(97, 4) as never, once, 'range')).toBeNull()
+    expect(await actOnceKindRefusal(chain(97, 1) as never, once, 'loan')).toBeNull()
+    expect(await actOnceKindRefusal(chain(97, 3) as never, once, 'grid')).toBeNull()
+    expect(await actOnceKindRefusal(chain(97, 3) as never, once, 'range')).toMatch(/not a Range Keeper/)
+    expect(await actOnceKindRefusal(chain(97, 2) as never, once, 'loan')).toMatch(/not a Loan Guard/)
+    expect(await actOnceKindRefusal(chain(97, 4) as never, once, 'grid')).toMatch(/not a Grid Band/)
+    expect(await actOnceKindRefusal(chain(97, 2) as never, once, 'yield' as never)).toMatch(/not loan, grid or range/)
+    expect(await actOnceKindRefusal(chain(56, 4) as never, once, 'range')).toMatch(/chain 97/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 56, 'range', 'range')).toMatch(/chain 97/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'grid', 'range')).toMatch(/Range Keeper/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'loan', 'grid')).toMatch(/Grid Band/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'yield', 'yield')).toMatch(/exactly one of loan, grid or range/)
+    expect(await actOnceChainRefusal(chain(97, 4) as never, once, RANGE, 97, 'range', undefined)).toMatch(/exactly one of loan, grid or range/)
   })
 
   it('refuses a budget that starts in the future', () => {

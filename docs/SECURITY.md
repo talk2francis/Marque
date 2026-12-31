@@ -296,6 +296,46 @@ from the master. Every grant, in any mode, must register the session key derived
 revoked by its derived public key when its Charter ends. Tests: `charters-keys.test.ts`, `pending.test.ts`,
 `v2/keys-defer.test.ts`, `v2/keys-strict.test.ts`, `v2/grant-scope.test.ts`, `act-allowlist.test.ts`.
 
+**Relay answers are checked before an admin key signs; the 11 Dec executors are quarantined (31 Dec 2026).** On
+Server 02's testnet signing scope, `charters-keys` and `charters-revoke` install `charters/relay-guard.ts` before any
+admin key is unlocked. It wraps every request to the chain 97 relay: read methods pass; every prepare answer
+(`wallet_prepareCalls`, `wallet_prepareUpgradeAccount`) is decoded and checked against what the caller asked for
+before the SDK may sign its digest, and every submission is accepted only when the digests recomputed from what is
+being sent are ones the guard accepted, once each; any other method is refused. A grant answer must hold, for this
+Charter only: one `authorize` of the session key derived for it, one `setCanExecute` for the Charter's `act()` (plus the
+orchestrator permission the SDK adds), spend limits at or under the fee cap, one KeyStore registration of that key
+with the Charter's expiry and a fee of at most 0.002 tBNB; chain 97, the pinned orchestrator, account implementation,
+KeyStore and KeyStoreController (`ALTANA_97`), no multichain nonce, an expiry within 30 minutes, the account as payer in
+native tBNB with a fee of at most 0.003, no fund transfer, settler or funder, and the digest recomputed from the
+pinned EIP-712 types (their typehashes are tested against the deployed orchestrator). A wallet set-up answer must be
+exactly the EIP-7702 authorization (chain 97 only, never chain 0; the pinned proxy; the account's current nonce) and
+the set-up pre-call, both digests recomputed. A revocation answer may only revoke that session key. Anything else is
+refused before signing. `CHARTERS_KEYS_EXPECT=relay-check` asks the relay for each allowlisted Charter's grant with
+the guard inspecting it, then refuses it: nothing is granted or recorded, and the exit status is 0 only when every
+answer passed. It does sign the verified wallet set-up, which sends no transaction. The 11 Dec testnet executors
+(Keel, Lattice and the first Range executor) are quarantined: `keyDirFor` refuses their key folders on Server 02. Each
+agent there has a new key in a new folder: Range `bound-executor-2` (`NEW_TESTNET_RANGE_EXECUTOR`; scoped execution
+refuses to start while it is unset), the Loan Guard watcher `keel-watcher-2` and the Grid Band executor
+`lattice-executor-2` (`NEW_TESTNET_LOAN_WATCHER`, `NEW_TESTNET_GRID_EXECUTOR`). Until a new key's address is set, its
+folder is never opened and its agent's work is deferred and logged as `keys_deferred_agents`. Tests: `relay-guard.test.ts`,
+`charters-keys.test.ts`, `charters-revoke.test.ts`, `signing-scope.test.ts`, `v2/v2.test.ts`.
+
+**Chain 97 history the public nodes refuse (31 Dec 2026).** Public testnet nodes refuse an eth_getLogs range holding a
+block whose receipts they pruned, and refuse all old state. With `CHARTERS_ARCHIVE_RPC_97` set (Server 02's own testnet
+endpoint, which serves that history in log ranges of at most 5 blocks), both indexers read logs from the public node
+as before and split a refused range until each refused block stands alone (`charters/history.ts`). A refused block is
+read from the archive endpoint and from the BNB dataseeds' receipts (block receipts, or one receipt per transaction of
+the header), and accepted only when both give exactly the same logs, every log names the public header's block hash,
+and the receipts cover every transaction of the block; otherwise the pass throws and the cursor does not move. A
+refusal is split at once; any other error is retried at most three times and then thrown. The v2 indexer reads a new
+Charter's four immutable base facts from the archive endpoint at its creation block. Only chain 97 and only with the
+setting; mainnet and the web server's worker (no such setting) keep their paths. Trust left: two independent providers
+must agree on each refused block; the receipts root is not recomputed. The archive URL holds the provider's key, and
+viem writes the request URL into its error messages, which the worker copies to its status file and log: every error
+from the archive transport is therefore replaced by one naming only the HTTP status, RPC code or error class
+(`hiddenUrl`), with the original dropped. Tests: `history.test.ts` (the 18 measured holes, disagreement, incomplete
+receipts, wrong block hash, missing archive, transient errors, no archive URL in any error, mutation-checked).
+
 **Early revocation of one session (22 Dec 2026).** `charters-revoke.ts --charter <address> [--dry-run]` revokes one v2
 Charter's agent session before the Charter ends or expires (`charters/revoke-one.ts`). It requires `CHARTERS_ACT_ONLY`
 to name exactly that Charter, runs on chain 97 only, and refuses before unlocking anything unless that Charter's
@@ -319,10 +359,12 @@ a lone INSERT uses a snapshot taken when that statement began, so a first attemp
 closed while a second worker's INSERT runs is invisible to it, and the open-attempt index no longer stops it (the
 integration test reproduces this). Second, before every attempt the Charter's own `actions()` counter must still equal
 `<actions before>`, so an action that landed late, by any sender, ends the budget even if the row was lost. A budget
-starting in the future is refused. It runs on chain 97 only, with `CHARTERS_V2_KINDS=range`, on a Charter that reads as
-a Range Keeper on chain, and `CHARTERS_ACT_ONLY` naming exactly that Charter; under it a backup never supersedes, any
+starting in the future is refused. It runs on chain 97 only, with `CHARTERS_V2_KINDS` set to exactly one of `loan`, `grid` or
+`range` (never `yield`; since 31 Dec 2026, so each replacement Charter gets its own single-Charter run), on a Charter
+whose `kind()` on chain equals that kind's constant, and `CHARTERS_ACT_ONLY` naming exactly that Charter; under it a backup never supersedes, any
 other Charter is refused and the v1 watch never acts. A restart re-reads both stops. Tests: `v2/act-once-watch.test.ts`
-(duplicate, delayed receipt, restart, failed send, chain count, scope, future start; mutation-checked) and
+(duplicate, delayed receipt, restart, failed send, chain count, scope, future start, the same budget for Loan Guard
+and Grid Band; mutation-checked) and
 `act-once.integration.test.ts` (real PostgreSQL: one attempt after each closing status; a first attempt closing before
 the second worker's claim completes; fifty concurrent claimers closing at once; the unlocked race shown).
 

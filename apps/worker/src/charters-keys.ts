@@ -39,13 +39,14 @@ import { loadKeystore } from '@marque/commerce'
 import { KIND_BY_CODE, V2, isCharterChain, type CharterKind, type ReferenceAgent } from '@marque/charters'
 import { signerFromPrivateKey } from '@altananetwork/sdk'
 import { altanaFor, networkOf, sessionsOnce } from './charters/sessions.js'
-import { keysOnceV2, previewV2, wantsSession, type AgentAdmin } from './charters/v2/keys.js'
+import { keysOnceV2, previewV2, relayCheckV2, wantsSession, type AgentAdmin } from './charters/v2/keys.js'
 import { agentsNeeded, anyKeyWork, liveQueues, pendingKeyWork } from './charters/pending.js'
 import { readReconciled } from './charters/reconcile.js'
 import { exitCodeFor, expectGrantRefusal, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
-import { assertTestnetChain, assertTestnetEndpoints, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
+import { assertTestnetChain, assertTestnetEndpoints, keyDirFor, signingExecutors, signingFloor, testnetAgentReady, testnetReceiptTransport } from './charters/signing-scope.js'
 import { acquireOperatorLock, holdInterrupted, maySend, stopOnSignals, type OperatorLock } from './charters/operator-lock.js'
+import { installRelayGuard, relayGuardInstalled } from './charters/relay-guard.js'
 
 const DIR = process.env['CHARTERS_DIR'] ?? '/root/.marque/charters'
 const CHAINS = (process.env['CHARTERS_CHAINS'] ?? '97').split(',').map(Number).filter(isCharterChain)
@@ -62,7 +63,9 @@ async function main() {
   if (!CHAINS.length) throw new Error('CHARTERS_CHAINS names no supported chain')
   const only = requireActAllowlist('charters-keys grants and revokes sessions')
   const expect = process.env['CHARTERS_KEYS_EXPECT']
-  if (expect !== undefined && expect !== 'grant') throw new Error('CHARTERS_KEYS_EXPECT must be grant or unset')
+  if (expect !== undefined && expect !== 'grant' && expect !== 'relay-check') throw new Error('CHARTERS_KEYS_EXPECT must be grant, relay-check or unset')
+  const relayCheck = expect === 'relay-check'
+  if (relayCheck && DRY) throw new Error('a relay check is not a dry run: it asks the relay (and signs only a verified wallet set-up)')
   log('keys_scope', { actOnly: [...only], expect: expect ?? null, dryRun: DRY })
   let lock: OperatorLock | null = null
   const finish = (status: Record<string, unknown>, idle: boolean) => {
@@ -125,7 +128,7 @@ async function main() {
     const transports = (c === 97 ? testnet : RPC[56]).map((url) => scopedTestnet ? testnetReceiptTransport(url) : http(url, { timeout: 20_000, retryCount: 1 }))
     return createPublicClient({ chain: c === 56 ? bsc : bscTestnet, transport: fallback(transports) }) as PublicClient
   }
-  if (expect === 'grant') {
+  if (expect === 'grant' || relayCheck) {
     // Decided from the key-free read, before any key, relay or write: exactly a first grant of the allowlisted Charters.
     const refusal = expectGrantRefusal({ chains: CHAINS, only, pending: pending.map((p) => ({ ...p, grants: p.grants.map((g) => {
       const kind = KIND_BY_CODE[g.kind]
@@ -153,13 +156,30 @@ async function main() {
   }
   const master = (process.env['CHARTERS_SESSION_MASTER'] ?? readEnv('CHARTERS_SESSION_MASTER')) as Hex | undefined
   if (!master) throw new Error('CHARTERS_SESSION_MASTER is not set')
+  // Server 02's testnet: every relay answer an admin key would sign is checked first (charters/relay-guard.ts). In a
+  // relay check the grant answers are checked and refused, so no grant is signed.
+  if (scopedTestnet) {
+    if (relayGuardInstalled()) throw new Error('the relay guard is already installed')
+    const nonceClient = clientFor(97)
+    installRelayGuard({
+      relayUrl: networkOf(97).relayUrl ?? '', inspect: relayCheck ? ['grant', 'revoke'] : [],
+      nonceOf: (wallet) => nonceClient.getTransactionCount({ address: wallet }),
+      onReport: (r) => log('relay_guard', { method: r.method, step: r.step, ok: r.ok, problems: r.problems }),
+    })
+  } else if (relayCheck) throw new Error('the relay check runs only for Server 02\'s testnet signing scope')
   await lock!.assertHeld('unlocking agent keys')
   const needed = agentsNeeded(pending)
-  if (scopedTestnet) needed.delete('sluicegate')
+  if (scopedTestnet) {
+    // Only agents with a new Server 02 key (testnetAgentReady). The 11 Dec keys are quarantined and Sluicegate has none
+    // there: work for those agents is deferred and named, never a reason to open a key or to fail the pass.
+    const deferred = (['keel', 'lattice', 'bound', 'sluicegate'] as const).filter((a) => needed.has(a) && !testnetAgentReady(a))
+    if (deferred.length) log('keys_deferred_agents', { agents: deferred, note: 'no new Server 02 key for these agents yet: their work waits; no key is loaded' })
+    for (const a of deferred) needed.delete(a)
+  }
   const admins = new Map<ReferenceAgent, AgentAdmin>()
-  for (const [agent, dir] of [['keel', 'keel-watcher'], ['lattice', 'lattice-executor'], ['bound', 'bound-executor'], ['sluicegate', 'sluicegate-executor']] as const) {
+  for (const agent of ['keel', 'lattice', 'bound', 'sluicegate'] as const) {
     if (!needed.has(agent)) continue
-    const key = loadKeystore(`${DIR}/${dir}`)
+    const key = loadKeystore(`${DIR}/${keyDirFor(floor, agent)}`)
     const address = privateKeyToAccount(key).address
     if (address.toLowerCase() !== executors[agent].toLowerCase()) throw new Error(`${agent} ${agent === 'keel' ? 'watcher' : 'executor'} does not match the configured address`)
     admins.set(agent, { agent, key, address })
@@ -189,7 +209,9 @@ async function main() {
           const wallet = await altanaKeel.createWallet({ signer: signerFromPrivateKey(a.key) })
           if (wallet.address.toLowerCase() !== a.address.toLowerCase()) throw new Error(`Altana wallet for ${agent} is not its executor address`)
         }
-        v2 = await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: false, log, deferAgents, strict: expect === 'grant', reconciled, lock: lock! })
+        v2 = relayCheck
+          ? { relayCheck: await relayCheckV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, log, reconciled, lock: lock! }) }
+          : await keysOnceV2({ client, altana: altanaKeel, chainId: c, master, admins, altanaKinds: ALTANA_KINDS, dryRun: false, log, deferAgents, strict: expect === 'grant', reconciled, lock: lock! })
       }
       status[c] = { v1, v2 }
     } catch (e) {
@@ -200,6 +222,14 @@ async function main() {
   if (lock!.lost()) status['operatorLock'] = 'lost during the pass'
   try { writeFileSync(`${DIR}/keys-status.json`, JSON.stringify(status, null, 2)) } catch { /* best effort */ }
   await closeAll()
+  if (relayCheck) {
+    // Its own outcome: 0 only when every allowlisted Charter's grant answer passed the guard (and nothing was granted).
+    const r = CHAINS.map((c) => ((status[c] as { v2?: { relayCheck?: { checked: number; passed: number; failed: unknown[] } } } | undefined)?.v2?.relayCheck) ?? null)
+    const ok = !lock!.lost() && r.every((x) => x !== null && x.checked > 0 && x.passed === x.checked && x.failed.length === 0)
+    log('keys_outcome', { ok, relayCheck: r, granted: 0, exit: ok ? 0 : 2, reason: ok ? 'relay check passed: the relay prepared exactly the grant, nothing was signed or sent for it' : 'relay check did not pass: see relay_guard lines' })
+    if (!ok) process.exitCode = 2
+    return
+  }
   finish(status, false)
 }
 

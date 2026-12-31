@@ -6,6 +6,7 @@ import {
   loanGuardV2Abi, loanGuardFactoryV2Abi, yieldSweepAbi, yieldSweepFactoryAbi, gridBandAbi, gridBandFactoryAbi, rangeKeeperAbi, rangeKeeperFactoryAbi,
   type CharterChainId, type CharterKind,
 } from '@marque/charters'
+import { historyLogs, stateClient, type History } from '../history.js'
 
 /**
  * The Charters v2 indexer (derived state, rebuildable from chain). Follows Created from the four factories and
@@ -135,7 +136,7 @@ async function logsIn(client: PublicClient, address: Address | Address[], from: 
   }
 }
 
-export async function indexOnceV2(client: PublicClient, chainId: CharterChainId): Promise<{ from: bigint; to: bigint; head: bigint; events: number; reorgFrom: bigint | null }> {
+export async function indexOnceV2(client: PublicClient, chainId: CharterChainId, history?: History): Promise<{ from: bigint; to: bigint; head: bigint; events: number; reorgFrom: bigint | null }> {
   const fs = factories(chainId)
   if (!fs.length) throw new Error(`no v2 factories on chain ${chainId}`)
   const reorgFrom = await unwindIfReorged(client, chainId)
@@ -148,12 +149,13 @@ export async function indexOnceV2(client: PublicClient, chainId: CharterChainId)
   const factoryKinds = new Map(fs.map((f) => [f.address.toLowerCase(), f.kind]))
   const charterKinds = new Map(rowsOf<{ address: string; kind: number }>(await db().execute(sql`select address, kind from charter_v2 where chain_id = ${chainId}`))
     .map((r) => [r.address.toLowerCase(), KIND_BY_CODE[r.kind]!] as const))
-  const createdLogs = await logsIn(client, fs.map((f) => f.address), from, to)
+  const logsOf = (address: Address | Address[]) => history ? historyLogs(client, history, address, from, to) : logsIn(client, address, from, to)
+  const createdLogs = await logsOf(fs.map((f) => f.address))
   const created = createdLogs.map((l) => decodeLog(l, factoryKinds, charterKinds)).filter((d): d is Decoded => d?.event === 'Created')
   for (const c of created) charterKinds.set(c.charter.toLowerCase(), c.kind)
   const addrs = [...charterKinds.keys()] as Address[]
   const logs: Log[] = []
-  for (let i = 0; i < addrs.length; i += BATCH) logs.push(...await logsIn(client, addrs.slice(i, i + BATCH), from, to))
+  for (let i = 0; i < addrs.length; i += BATCH) logs.push(...await logsOf(addrs.slice(i, i + BATCH)))
   const decoded = [...created, ...logs.map((l) => decodeLog(l, factoryKinds, charterKinds)).filter((d): d is Decoded => d !== null && d.event !== 'Created')]
   decoded.sort((a, b) => Number(a.log.blockNumber! - b.log.blockNumber!) || a.log.logIndex! - b.log.logIndex!)
 
@@ -162,7 +164,8 @@ export async function indexOnceV2(client: PublicClient, chainId: CharterChainId)
   // Base facts of new charters, read from the charters themselves (one shape for every kind).
   const base = new Map<string, { expiresAt: bigint; tipToken: string; tipPerAction: bigint; tipBudget: bigint }>()
   for (const c of created) {
-    const r = await client.multicall({ allowFailure: false, blockNumber: c.log.blockNumber!, contracts: (['expiresAt', 'tipToken', 'tipPerAction', 'tipBudget'] as const).map((fn) => ({ address: c.charter, abi: baseReads, functionName: fn })) })
+    // Old state: public testnet nodes refuse it, so chain 97 reads it from the archive endpoint when one is configured.
+    const r = await stateClient(client, history).multicall({ allowFailure: false, blockNumber: c.log.blockNumber!, contracts: (['expiresAt', 'tipToken', 'tipPerAction', 'tipBudget'] as const).map((fn) => ({ address: c.charter, abi: baseReads, functionName: fn })) })
     base.set(c.charter.toLowerCase(), { expiresAt: r[0] as bigint, tipToken: String(r[1]), tipPerAction: r[2] as bigint, tipBudget: r[3] as bigint })
   }
 

@@ -23,7 +23,7 @@ import { isAddress, parseAbi, type Address, type PublicClient } from 'viem'
  * Every other Charter is refused outright, and so is the v1 watch's acting path.
  */
 export interface ActOnce { charter: string; baseline: bigint; since: string }
-/** The chain a one-action budget may run on (the Range recovery is testnet only). */
+/** The chain a one-action budget may run on (the Charter recovery is testnet only). */
 export const ACT_ONCE_CHAIN = 97
 const actionsAbi = parseAbi(['function actions() view returns (uint256)'])
 
@@ -48,30 +48,44 @@ export function actOnce(): ActOnce | null {
 }
 
 /**
- * With a one-action budget the worker runs on chain 97 only, acts on the Range Keeper kind only, and
- * CHARTERS_ACT_ONLY names that one Charter and nothing else.
+ * The kinds a one-action budget may act on (31 Dec 2026: one action on each replacement Charter, one run per Charter).
+ * Yield Sweep is never one of them: it is left untouched.
  */
-export function assertActOnceScope(once: ActOnce | null, only: ReadonlySet<string> | null, scope?: { chains: readonly number[]; v2Kinds: ReadonlySet<string> }): void {
-  if (!once) return
+export const ACT_ONCE_KINDS = { loan: 'KIND_LOAN_GUARD', grid: 'KIND_GRID_BAND', range: 'KIND_RANGE_KEEPER' } as const
+export type ActOnceKind = keyof typeof ACT_ONCE_KINDS
+const KIND_LABEL: Record<ActOnceKind, string> = { loan: 'Loan Guard', grid: 'Grid Band', range: 'Range Keeper' }
+const isActOnceKind = (k: string): k is ActOnceKind => Object.prototype.hasOwnProperty.call(ACT_ONCE_KINDS, k)
+
+/**
+ * With a one-action budget the worker runs on chain 97 only, acts on exactly one kind (Loan Guard, Grid Band or Range
+ * Keeper, never Yield Sweep), and CHARTERS_ACT_ONLY names that one Charter and nothing else. Returns the kind.
+ */
+export function assertActOnceScope(once: ActOnce | null, only: ReadonlySet<string> | null, scope?: { chains: readonly number[]; v2Kinds: ReadonlySet<string> }): ActOnceKind | null {
+  if (!once) return null
   if (!only || only.size !== 1 || !only.has(once.charter)) throw new Error('CHARTERS_ACT_ONCE needs CHARTERS_ACT_ONLY to name exactly the same Charter')
-  if (scope && (scope.chains.length !== 1 || scope.chains[0] !== ACT_ONCE_CHAIN)) throw new Error('CHARTERS_ACT_ONCE runs on chain 97 only')
-  if (scope && (scope.v2Kinds.size !== 1 || !scope.v2Kinds.has('range'))) throw new Error('CHARTERS_ACT_ONCE needs CHARTERS_V2_KINDS=range')
+  if (!scope) return null
+  if (scope.chains.length !== 1 || scope.chains[0] !== ACT_ONCE_CHAIN) throw new Error('CHARTERS_ACT_ONCE runs on chain 97 only')
+  const [kind] = [...scope.v2Kinds]
+  if (scope.v2Kinds.size !== 1 || kind === undefined || !isActOnceKind(kind)) throw new Error('CHARTERS_ACT_ONCE needs CHARTERS_V2_KINDS set to exactly one of loan, grid or range')
+  return kind
 }
 
-const kindAbi = parseAbi(['function kind() view returns (uint8)', 'function KIND_RANGE_KEEPER() view returns (uint8)'])
-/** Null when the budget's Charter is a Range Keeper on chain 97, read from the Charter itself. */
-export async function actOnceKindRefusal(client: Pick<PublicClient, 'readContract' | 'getChainId'>, once: ActOnce): Promise<string | null> {
+const kindAbi = parseAbi(['function kind() view returns (uint8)', 'function KIND_LOAN_GUARD() view returns (uint8)', 'function KIND_GRID_BAND() view returns (uint8)', 'function KIND_RANGE_KEEPER() view returns (uint8)'])
+/** Null when the budget's Charter is of the configured kind on chain 97, read from the Charter itself. */
+export async function actOnceKindRefusal(client: Pick<PublicClient, 'readContract' | 'getChainId'>, once: ActOnce, kind: ActOnceKind): Promise<string | null> {
+  if (!isActOnceKind(kind)) return 'the one-action budget kind is not loan, grid or range'
   if ((await client.getChainId().catch(() => null)) !== ACT_ONCE_CHAIN) return 'the RPC is not chain 97'
-  const read = (fn: 'kind' | 'KIND_RANGE_KEEPER') => client.readContract({ address: once.charter as Address, abi: kindAbi, functionName: fn }).catch(() => null)
-  const [kind, range] = await Promise.all([read('kind'), read('KIND_RANGE_KEEPER')])
-  if (kind === null || range === null) return 'the Charter kind could not be read'
-  return kind === range ? null : 'the budget Charter is not a Range Keeper'
+  const read = (fn: 'kind' | (typeof ACT_ONCE_KINDS)[ActOnceKind]) => client.readContract({ address: once.charter as Address, abi: kindAbi, functionName: fn }).catch(() => null)
+  const [onChain, expected] = await Promise.all([read('kind'), read(ACT_ONCE_KINDS[kind])])
+  if (onChain === null || expected === null) return 'the Charter kind could not be read'
+  return onChain === expected ? null : `the budget Charter is not a ${KIND_LABEL[kind]}`
 }
 
 /** Null when the chain still shows the stated action count; otherwise why the budget is spent or unknown. */
-export async function actOnceChainRefusal(client: Pick<PublicClient, 'readContract'>, once: ActOnce, charter: string, chainId: number, kind: string): Promise<string | null> {
+export async function actOnceChainRefusal(client: Pick<PublicClient, 'readContract'>, once: ActOnce, charter: string, chainId: number, kind: string, allowed: string | undefined): Promise<string | null> {
   if (chainId !== ACT_ONCE_CHAIN) return 'not chain 97'
-  if (kind !== 'range') return 'not a Range Keeper'
+  if (allowed === undefined || !isActOnceKind(allowed)) return 'the worker does not act on exactly one of loan, grid or range'
+  if (kind !== allowed) return `not a ${KIND_LABEL[allowed]}`
   if (charter.toLowerCase() !== once.charter) return 'not the Charter of the one-action budget'
   const n = await client.readContract({ address: charter as Address, abi: actionsAbi, functionName: 'actions' }).catch(() => null)
   if (n === null) return 'the Charter action count could not be read'
