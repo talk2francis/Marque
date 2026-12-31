@@ -118,8 +118,8 @@ async function main() {
   const canAct = ALTANA_ON || BACKUP_ON || (V2_ON && V2_KINDS.has('yield'))
   const only = canAct ? requireActAllowlist('this worker has an acting path on') : actAllowlist()
   const once = actOnce()
-  assertActOnceScope(once, only, { chains: CHAINS, v2Kinds: V2_KINDS })
-  if (once) { const refusal = await actOnceKindRefusal(client(97), once); if (refusal) throw new Error(`CHARTERS_ACT_ONCE refused: ${refusal}`) }
+  const onceKind = assertActOnceScope(once, only, { chains: CHAINS, v2Kinds: V2_KINDS })
+  if (once) { const refusal = onceKind ? await actOnceKindRefusal(client(97), once, onceKind) : 'no kind'; if (refusal) throw new Error(`CHARTERS_ACT_ONCE refused: ${refusal}`) }
   mkdirSync(DIR, { recursive: true })
   // Before launch the worker writes to its own dark database (chartersDb); the URL lives beside the master. An
   // index-only worker never opens that file: its refusals above require the URL in its own environment.
@@ -157,7 +157,7 @@ async function main() {
     throw new Error('Sluicegate executor does not match the configured address')
   }
   const sluices = new Map<CharterChainId, WalletClient>()
-  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE, actOnly: only === null ? 'all' : [...only], indexOnly: INDEX_ONLY, master: master !== undefined, actOnce: once ? { charter: once.charter, actionsBefore: once.baseline, since: once.since } : null })
+  log('start', { chains: CHAINS, keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, altana: ALTANA_ON, backup: BACKUP_ON, dryRun: DRY, tick: TICK, grace: GRACE, actOnly: only === null ? 'all' : [...only], indexOnly: INDEX_ONLY, master: master !== undefined, actOnce: once ? { charter: once.charter, kind: onceKind, actionsBefore: once.baseline, since: once.since } : null })
 
   const next = new Map<CharterChainId, number>(CHAINS.map((c) => [c, 0]))
   const status: Record<string, unknown> = { startedAt: new Date().toISOString(), keelWatcher: keel?.address ?? null, backupWatcher: backupAccount?.address ?? null, chains: {} }

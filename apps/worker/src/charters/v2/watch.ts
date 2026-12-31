@@ -242,7 +242,7 @@ export async function watchOnceV2(ctx: WatchV2Context): Promise<WatchV2Pass> {
       const once = actOnce()
       if (once) {
         if (choice.supersede) { ctx.log('v2_act_once_no_supersede', { chainId: ctx.chainId, charter, kind }); continue }
-        const refusal = await actOnceChainRefusal(ctx.client, once, charter, ctx.chainId, kind)
+        const refusal = await actOnceChainRefusal(ctx.client, once, charter, ctx.chainId, kind, ctx.kinds.size === 1 ? [...ctx.kinds][0] : undefined)
         if (refusal) { ctx.log('v2_act_once_refused', { chainId: ctx.chainId, charter, kind, reason: refusal }); continue }
       }
       if (choice.supersede && openRow) await close(openRow.id, 'superseded', { error: 'the agent had not landed within the grace window; the backup acts' })

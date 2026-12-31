@@ -356,10 +356,12 @@ a lone INSERT uses a snapshot taken when that statement began, so a first attemp
 closed while a second worker's INSERT runs is invisible to it, and the open-attempt index no longer stops it (the
 integration test reproduces this). Second, before every attempt the Charter's own `actions()` counter must still equal
 `<actions before>`, so an action that landed late, by any sender, ends the budget even if the row was lost. A budget
-starting in the future is refused. It runs on chain 97 only, with `CHARTERS_V2_KINDS=range`, on a Charter that reads as
-a Range Keeper on chain, and `CHARTERS_ACT_ONLY` naming exactly that Charter; under it a backup never supersedes, any
+starting in the future is refused. It runs on chain 97 only, with `CHARTERS_V2_KINDS` set to exactly one of `loan`, `grid` or
+`range` (never `yield`; since 31 Dec 2026, so each replacement Charter gets its own single-Charter run), on a Charter
+whose `kind()` on chain equals that kind's constant, and `CHARTERS_ACT_ONLY` naming exactly that Charter; under it a backup never supersedes, any
 other Charter is refused and the v1 watch never acts. A restart re-reads both stops. Tests: `v2/act-once-watch.test.ts`
-(duplicate, delayed receipt, restart, failed send, chain count, scope, future start; mutation-checked) and
+(duplicate, delayed receipt, restart, failed send, chain count, scope, future start, the same budget for Loan Guard
+and Grid Band; mutation-checked) and
 `act-once.integration.test.ts` (real PostgreSQL: one attempt after each closing status; a first attempt closing before
 the second worker's claim completes; fifty concurrent claimers closing at once; the unlocked race shown).
 
