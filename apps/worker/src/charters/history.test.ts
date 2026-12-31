@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { PublicClient } from 'viem'
-import { historyFor, historyLogs, type History } from './history'
+import { createPublicClient, custom, http } from 'viem'
+import { bscTestnet } from 'viem/chains'
+import { hiddenUrl, historyFor, historyLogs, type History } from './history'
 
 // The 18 blocks the public testnet nodes refuse for the v1 factory's log filter (measured 30 Dec 2026, handover #31
 // fixtures/charters-index-history-2026-12-30.txt). The mocks below behave as measured on 30 and 31 Dec: the public
@@ -128,5 +130,26 @@ describe('chain 97 history the public nodes refuse', () => {
     expect(historyFor(97, {})).toBeUndefined()
     expect(() => historyFor(97, { CHARTERS_ARCHIVE_RPC_97: 'http://archive.example' })).toThrow(/https/)
     expect(historyFor(97, { CHARTERS_ARCHIVE_RPC_97: 'https://archive.example' })?.receipts.length).toBe(2)
+  })
+
+  it('never lets the archive URL (it holds the provider key) into an error message', async () => {
+    const secret = 'https://archive.example/SECRETKEY123/'
+    const errs = [
+      Object.assign(new Error(`HTTP request failed.\n\nStatus: 413\nURL: ${secret}`), { status: 413 }),
+      Object.assign(new Error(`The request took too long to respond.\n\nURL: ${secret}`), { name: 'TimeoutError' }),
+      Object.assign(new Error(`execution reverted\nURL: ${secret}`), { code: -32000 }),
+      new Error(`fetch failed ${secret}`),
+    ]
+    for (const err of errs) {
+      const c = createPublicClient({ chain: bscTestnet, transport: hiddenUrl(secret, custom({ request: async () => { throw err } }, { retryCount: 0 })) })
+      const e = await c.getLogs({ fromBlock: 1n, toBlock: 1n }).catch((x: unknown) => x)
+      const text = `${(e as Error).message} ${JSON.stringify(e, Object.getOwnPropertyNames(e as object))} ${String((e as Error).stack)}`
+      expect(text).not.toContain('SECRETKEY123')
+      expect((e as Error).message).toMatch(/^archive endpoint: [A-Za-z0-9 -]{1,40}$/)
+    }
+    // A real http transport to an unreachable host: still no URL in the message.
+    const c = createPublicClient({ chain: bscTestnet, transport: hiddenUrl('https://127.0.0.1:1/SECRETKEY123/', http('https://127.0.0.1:1/SECRETKEY123/', { retryCount: 0, timeout: 2000 })) })
+    const e = await c.getBlockNumber().catch((x: unknown) => x) as Error
+    expect(`${e.message} ${String(e.stack)} ${JSON.stringify(e, Object.getOwnPropertyNames(e))}`).not.toContain('SECRETKEY123')
   })
 })

@@ -1,4 +1,4 @@
-import { createPublicClient, http, toHex, type Address, type Hex, type Log, type PublicClient } from 'viem'
+import { createPublicClient, http, toHex, type Address, type Hex, type Log, type PublicClient, type Transport } from 'viem'
 import { bscTestnet } from 'viem/chains'
 
 /**
@@ -36,8 +36,34 @@ export function historyFor(chainId: number, env: Readonly<Record<string, string 
   const url = env['CHARTERS_ARCHIVE_RPC_97']?.trim()
   if (chainId !== 97 || !url) return undefined
   if (!/^https:\/\//.test(url)) throw new Error('CHARTERS_ARCHIVE_RPC_97 must be an https URL')
-  const mk = (u: string) => createPublicClient({ chain: bscTestnet, transport: http(u, { timeout: 20_000, retryCount: 0 }) }) as PublicClient
-  return { logs: mk(PUBLIC_LOGS_97), archive: mk(url), receipts: DATASEEDS_97.map(mk), stats: { refusedRanges: 0, holeBlocks: 0, verifiedLogs: 0 } }
+  const mk = (t: Transport) => createPublicClient({ chain: bscTestnet, transport: t }) as PublicClient
+  const pub = (u: string) => mk(http(u, { timeout: 20_000, retryCount: 0 }))
+  return { logs: pub(PUBLIC_LOGS_97), archive: mk(hiddenUrl(url)), receipts: DATASEEDS_97.map(pub), stats: { refusedRanges: 0, holeBlocks: 0, verifiedLogs: 0 } }
+}
+
+/**
+ * The archive URL holds the provider's key. viem puts the request URL into its error messages, and the worker writes
+ * error text to its status file and log, so every error from this transport is replaced by one that names only the
+ * HTTP status or the error class. The original error is dropped, not attached as a cause.
+ */
+export function hiddenUrl(url: string, inner: Transport = http(url, { timeout: 20_000, retryCount: 0 })): Transport {
+  return (args) => {
+    const t = inner(args)
+    return {
+      ...t,
+      request: (async (req: Parameters<typeof t.request>[0]) => {
+        try { return await t.request(req) } catch (e) { throw new Error(`archive endpoint: ${safeReason(e)}`) }
+      }) as typeof t.request,
+    }
+  }
+}
+export function safeReason(e: unknown): string {
+  const status = (e as { status?: unknown } | null)?.status
+  if (typeof status === 'number' && Number.isInteger(status)) return `HTTP ${status}`
+  const code = (e as { code?: unknown } | null)?.code
+  if (typeof code === 'number' && Number.isInteger(code)) return `RPC error ${code}`
+  const name = e instanceof Error && /^[A-Za-z]{1,40}$/.test(e.name) ? e.name : 'Error'
+  return name === 'TimeoutError' ? 'timed out' : name
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))

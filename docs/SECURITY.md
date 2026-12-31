@@ -330,8 +330,11 @@ and the receipts cover every transaction of the block; otherwise the pass throws
 refusal is split at once; any other error is retried at most three times and then thrown. The v2 indexer reads a new
 Charter's four immutable base facts from the archive endpoint at its creation block. Only chain 97 and only with the
 setting; mainnet and the web server's worker (no such setting) keep their paths. Trust left: two independent providers
-must agree on each refused block; the receipts root is not recomputed. Tests: `history.test.ts` (the 18 measured holes,
-disagreement, incomplete receipts, wrong block hash, missing archive, transient errors).
+must agree on each refused block; the receipts root is not recomputed. The archive URL holds the provider's key, and
+viem writes the request URL into its error messages, which the worker copies to its status file and log: every error
+from the archive transport is therefore replaced by one naming only the HTTP status, RPC code or error class
+(`hiddenUrl`), with the original dropped. Tests: `history.test.ts` (the 18 measured holes, disagreement, incomplete
+receipts, wrong block hash, missing archive, transient errors, no archive URL in any error, mutation-checked).
 
 **Early revocation of one session (22 Dec 2026).** `charters-revoke.ts --charter <address> [--dry-run]` revokes one v2
 Charter's agent session before the Charter ends or expires (`charters/revoke-one.ts`). It requires `CHARTERS_ACT_ONLY`
