@@ -34,6 +34,7 @@ import { closeDb } from '@marque/db'
 import { loadKeystore } from '@marque/commerce'
 import { CHARTER_CHAINS, isCharterChain, type CharterChainId } from '@marque/charters'
 import { indexOnce } from './charters/indexer.js'
+import { historyFor, type History } from './charters/history.js'
 import { actAllowlist, requireActAllowlist } from './charters/act-allowlist.js'
 import { indexOnlyRefusals } from './charters/index-only.js'
 import { readSessionMaster } from './charters/master.js'
@@ -74,6 +75,9 @@ let stopping = false
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { stopping = true })
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// Chain 97 history the public nodes refuse (charters/history.ts): only with CHARTERS_ARCHIVE_RPC_97; mainnet never.
+const histories = new Map<CharterChainId, History | undefined>()
+const historyOf = (c: CharterChainId) => { if (!histories.has(c)) histories.set(c, historyFor(c)); return histories.get(c) }
 const clients = new Map<CharterChainId, PublicClient>()
 const client = (c: CharterChainId) => {
   let x = clients.get(c)
@@ -166,11 +170,11 @@ async function main() {
       const chainStatus: Record<string, unknown> = { at: new Date().toISOString() }
       try {
         // Behind (after a restart), a tick indexes up to ten chunks, so a new guard is seen within a tick or two.
-        let idx = await indexOnce(pub, c)
+        let idx = await indexOnce(pub, c, historyOf(c))
         let events = idx.events
         for (let n = 1; n < 10 && idx.head - idx.to > 0n && !stopping; n++) {
           if (idx.reorgFrom !== null) log('reorg', { chainId: c, from: idx.reorgFrom })
-          idx = await indexOnce(pub, c)
+          idx = await indexOnce(pub, c, historyOf(c))
           events += idx.events
         }
         chainStatus['index'] = { head: idx.head, cursor: idx.to, behind: Number(idx.head - idx.to), events, reorgFrom: idx.reorgFrom }
@@ -201,11 +205,13 @@ async function main() {
         })
         chainStatus['watch'] = w
         if (V2_ON && V2[c].fromBlock !== null) {
-          let i2 = await indexOnceV2(pub, c)
+          let i2 = await indexOnceV2(pub, c, historyOf(c))
           let ev2 = i2.events
-          for (let n = 1; n < 10 && i2.head - i2.to > 0n && !stopping; n++) { i2 = await indexOnceV2(pub, c); ev2 += i2.events }
+          for (let n = 1; n < 10 && i2.head - i2.to > 0n && !stopping; n++) { i2 = await indexOnceV2(pub, c, historyOf(c)); ev2 += i2.events }
           if (i2.reorgFrom !== null) log('reorg_v2', { chainId: c, from: i2.reorgFrom })
           chainStatus['indexV2'] = { head: i2.head, cursor: i2.to, behind: Number(i2.head - i2.to), events: ev2 }
+          const h = historyOf(c)
+          if (h) chainStatus['history'] = { ...h.stats }
           if (sluice && !sluices.has(c)) sluices.set(c, createWalletClient({ account: sluice, chain: c === 56 ? bsc : bscTestnet, transport: http(RPC[c][0], { timeout: 20_000 }) }))
           const priv = process.env[`CHARTERS_PRIVATE_RPC_${c}`]
           chainStatus['watchV2'] = INDEX_ONLY ? { skipped: 'index-only' } : await watchOnceV2({

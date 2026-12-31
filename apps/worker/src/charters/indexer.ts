@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { decodeEventLog, getAddress, type Address, type Log, type PublicClient } from 'viem'
 import { chartersDb as db } from '@marque/db'
 import { CHARTER_CHAINS, charterFactoryAbi, loanGuardAbi, type CharterChainId } from '@marque/charters'
+import { historyLogs, type History } from './history.js'
 
 /**
  * The Charters indexer (derived state, rebuildable from chain). Follows GuardCreated from the factory and Acted,
@@ -66,7 +67,7 @@ function decode(log: Log, factory: Address): Decoded | null {
 const json = (args: Record<string, unknown>) => JSON.parse(JSON.stringify(args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)))
 
 /** One indexing pass. Returns how far it got and what it found. */
-export async function indexOnce(client: PublicClient, chainId: CharterChainId): Promise<{ from: bigint; to: bigint; head: bigint; events: number; reorgFrom: bigint | null }> {
+export async function indexOnce(client: PublicClient, chainId: CharterChainId, history?: History): Promise<{ from: bigint; to: bigint; head: bigint; events: number; reorgFrom: bigint | null }> {
   const chain = CHARTER_CHAINS[chainId]
   if (!chain.factory) throw new Error(`no factory on chain ${chainId}`)
   const factory = chain.factory
@@ -79,12 +80,14 @@ export async function indexOnce(client: PublicClient, chainId: CharterChainId): 
 
   // Guards known before this range, plus any created inside it (their own events can share the range).
   const known = rowsOf<{ address: string }>(await db().execute(sql`select address from charter_guard where chain_id = ${chainId}`)).map((r) => getAddress(r.address))
-  const created = await client.getLogs({ address: factory, fromBlock: from, toBlock: to })
+  // On chain 97 with an archive endpoint, a range the public nodes refuse is read block by block and verified (history.ts).
+  const logsOf = (address: Address | Address[]) => history ? historyLogs(client, history, address, from, to) : client.getLogs({ address, fromBlock: from, toBlock: to })
+  const created = await logsOf(factory)
   const decodedCreated = created.map((l) => decode(l, factory)).filter((d): d is Decoded => d?.kind === 'GuardCreated')
   const guards = [...new Set([...known, ...decodedCreated.map((d) => getAddress(String(d.args['guard'])))])]
   const guardLogs: Log[] = []
   for (let i = 0; i < guards.length; i += GUARD_BATCH) {
-    guardLogs.push(...await client.getLogs({ address: guards.slice(i, i + GUARD_BATCH), fromBlock: from, toBlock: to }))
+    guardLogs.push(...await logsOf(guards.slice(i, i + GUARD_BATCH)))
   }
   const decoded = [...decodedCreated, ...guardLogs.map((l) => decode(l, factory)).filter((d): d is Decoded => d !== null && d.kind !== 'GuardCreated')]
   const times = new Map<bigint, Date>()

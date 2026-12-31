@@ -12,8 +12,8 @@ import { createPublicClient, getAbiItem, http, isAddress, padHex, parseAbi, toEv
  * A new key that is not made yet is the zero address: its agent's work is deferred and its folder is never opened.
  */
 export const NEW_TESTNET_RANGE_EXECUTOR = '0xEbF76237C0285caF66d02787629398C22963BEa2' // Server 02 keygen paste, 31 Dec 2026 07:49 UTC (bound-executor-2)
-export const NEW_TESTNET_LOAN_WATCHER = '0x0000000000000000000000000000000000000000' // keel-watcher-2: set from the Loan/Grid keygen paste
-export const NEW_TESTNET_GRID_EXECUTOR = '0x0000000000000000000000000000000000000000' // lattice-executor-2: set from the Loan/Grid keygen paste
+export const NEW_TESTNET_LOAN_WATCHER = '0xC3D7A95Ce2fC1f12E93Da47410c7BA5f902EfC3b' // keel-watcher-2, Server 02 keygen 31 Dec 2026 09:15 UTC
+export const NEW_TESTNET_GRID_EXECUTOR = '0x87262938E94b17a9144d9Df1D38B13a8a15dC765' // lattice-executor-2, Server 02 keygen 31 Dec 2026 09:15 UTC
 const SERVER02_TESTNET_EXECUTORS = {
   keel: NEW_TESTNET_LOAN_WATCHER,
   lattice: NEW_TESTNET_GRID_EXECUTOR,

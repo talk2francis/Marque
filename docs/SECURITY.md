@@ -320,6 +320,19 @@ refuses to start while it is unset), the Loan Guard watcher `keel-watcher-2` and
 folder is never opened and its agent's work is deferred and logged as `keys_deferred_agents`. Tests: `relay-guard.test.ts`,
 `charters-keys.test.ts`, `charters-revoke.test.ts`, `signing-scope.test.ts`, `v2/v2.test.ts`.
 
+**Chain 97 history the public nodes refuse (31 Dec 2026).** Public testnet nodes refuse an eth_getLogs range holding a
+block whose receipts they pruned, and refuse all old state. With `CHARTERS_ARCHIVE_RPC_97` set (Server 02's own testnet
+endpoint, which serves that history in log ranges of at most 5 blocks), both indexers read logs from the public node
+as before and split a refused range until each refused block stands alone (`charters/history.ts`). A refused block is
+read from the archive endpoint and from the BNB dataseeds' receipts (block receipts, or one receipt per transaction of
+the header), and accepted only when both give exactly the same logs, every log names the public header's block hash,
+and the receipts cover every transaction of the block; otherwise the pass throws and the cursor does not move. A
+refusal is split at once; any other error is retried at most three times and then thrown. The v2 indexer reads a new
+Charter's four immutable base facts from the archive endpoint at its creation block. Only chain 97 and only with the
+setting; mainnet and the web server's worker (no such setting) keep their paths. Trust left: two independent providers
+must agree on each refused block; the receipts root is not recomputed. Tests: `history.test.ts` (the 18 measured holes,
+disagreement, incomplete receipts, wrong block hash, missing archive, transient errors).
+
 **Early revocation of one session (22 Dec 2026).** `charters-revoke.ts --charter <address> [--dry-run]` revokes one v2
 Charter's agent session before the Charter ends or expires (`charters/revoke-one.ts`). It requires `CHARTERS_ACT_ONLY`
 to name exactly that Charter, runs on chain 97 only, and refuses before unlocking anything unless that Charter's
