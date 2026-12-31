@@ -44,7 +44,7 @@ import { agentsNeeded, anyKeyWork, liveQueues, pendingKeyWork } from './charters
 import { readReconciled } from './charters/reconcile.js'
 import { exitCodeFor, expectGrantRefusal, passOutcome } from './charters/keys-outcome.js'
 import { requireActAllowlist } from './charters/act-allowlist.js'
-import { assertTestnetChain, assertTestnetEndpoints, keyDirFor, signingExecutors, signingFloor, testnetReceiptTransport } from './charters/signing-scope.js'
+import { assertTestnetChain, assertTestnetEndpoints, keyDirFor, signingExecutors, signingFloor, testnetAgentReady, testnetReceiptTransport } from './charters/signing-scope.js'
 import { acquireOperatorLock, holdInterrupted, maySend, stopOnSignals, type OperatorLock } from './charters/operator-lock.js'
 import { installRelayGuard, relayGuardInstalled } from './charters/relay-guard.js'
 
@@ -170,11 +170,11 @@ async function main() {
   await lock!.assertHeld('unlocking agent keys')
   const needed = agentsNeeded(pending)
   if (scopedTestnet) {
-    // Sluicegate has no Server 02 key; Keel and Lattice are the quarantined 11 Dec executors (keyDirFor refuses their
-    // folders). Their work is deferred and named, never a reason to open a quarantined key or to fail the Range pass.
-    const quarantined = (['keel', 'lattice'] as const).filter((a) => needed.has(a))
-    if (quarantined.length) log('keys_quarantined', { agents: quarantined, note: 'work for these executors is deferred; their keys are never loaded' })
-    for (const a of ['sluicegate', 'keel', 'lattice'] as const) needed.delete(a)
+    // Only agents with a new Server 02 key (testnetAgentReady). The 11 Dec keys are quarantined and Sluicegate has none
+    // there: work for those agents is deferred and named, never a reason to open a key or to fail the pass.
+    const deferred = (['keel', 'lattice', 'bound', 'sluicegate'] as const).filter((a) => needed.has(a) && !testnetAgentReady(a))
+    if (deferred.length) log('keys_deferred_agents', { agents: deferred, note: 'no new Server 02 key for these agents yet: their work waits; no key is loaded' })
+    for (const a of deferred) needed.delete(a)
   }
   const admins = new Map<ReferenceAgent, AgentAdmin>()
   for (const agent of ['keel', 'lattice', 'bound', 'sluicegate'] as const) {

@@ -313,9 +313,11 @@ the set-up pre-call, both digests recomputed. A revocation answer may only revok
 refused before signing. `CHARTERS_KEYS_EXPECT=relay-check` asks the relay for each allowlisted Charter's grant with
 the guard inspecting it, then refuses it: nothing is granted or recorded, and the exit status is 0 only when every
 answer passed. It does sign the verified wallet set-up, which sends no transaction. The 11 Dec testnet executors
-(Keel, Lattice and the first Range executor) are quarantined: `keyDirFor` refuses their key folders on Server 02, their
-work is deferred and logged as `keys_quarantined`, and the Range executor is a new key in `bound-executor-2`
-(`NEW_TESTNET_RANGE_EXECUTOR`; scoped execution refuses to start while it is unset). Tests: `relay-guard.test.ts`,
+(Keel, Lattice and the first Range executor) are quarantined: `keyDirFor` refuses their key folders on Server 02. Each
+agent there has a new key in a new folder: Range `bound-executor-2` (`NEW_TESTNET_RANGE_EXECUTOR`; scoped execution
+refuses to start while it is unset), the Loan Guard watcher `keel-watcher-2` and the Grid Band executor
+`lattice-executor-2` (`NEW_TESTNET_LOAN_WATCHER`, `NEW_TESTNET_GRID_EXECUTOR`). Until a new key's address is set, its
+folder is never opened and its agent's work is deferred and logged as `keys_deferred_agents`. Tests: `relay-guard.test.ts`,
 `charters-keys.test.ts`, `charters-revoke.test.ts`, `signing-scope.test.ts`, `v2/v2.test.ts`.
 
 **Early revocation of one session (22 Dec 2026).** `charters-revoke.ts --charter <address> [--dry-run]` revokes one v2

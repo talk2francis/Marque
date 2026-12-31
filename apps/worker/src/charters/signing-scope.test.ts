@@ -102,10 +102,20 @@ describe('Server 02 Charter scope', () => {
 })
 
 describe('the 11 Dec testnet executors are quarantined on Server 02', () => {
-  it('never opens keel-watcher, lattice-executor or bound-executor there; Range uses bound-executor-2', async () => {
-    const { keyDirFor } = await import('./signing-scope')
-    for (const agent of ['keel', 'lattice'] as const) expect(() => keyDirFor('1', agent)).toThrow(/quarantined/)
+  it('never returns keel-watcher, lattice-executor or bound-executor there; each agent has its new folder or none', async () => {
+    const { keyDirFor, testnetAgentReady, QUARANTINED_TESTNET_KEY_DIRS, NEW_TESTNET_LOAN_WATCHER, NEW_TESTNET_GRID_EXECUTOR } = await import('./signing-scope')
+    for (const agent of ['keel', 'lattice', 'bound', 'sluicegate'] as const) {
+      let dir: string | null = null
+      try { dir = keyDirFor('1', agent) } catch (e) { expect(String(e)).toMatch(/quarantined|not made yet/) }
+      if (dir !== null) expect(QUARANTINED_TESTNET_KEY_DIRS.has(dir)).toBe(false)
+      expect(dir !== null).toBe(testnetAgentReady(agent))
+    }
     expect(keyDirFor('1', 'bound')).toBe('bound-executor-2')
+    if (testnetAgentReady('keel')) expect(keyDirFor('1', 'keel')).toBe('keel-watcher-2')
+    if (testnetAgentReady('lattice')) expect(keyDirFor('1', 'lattice')).toBe('lattice-executor-2')
+    expect(testnetAgentReady('keel')).toBe(!/^0x0{40}$/.test(NEW_TESTNET_LOAN_WATCHER))
+    expect(testnetAgentReady('lattice')).toBe(!/^0x0{40}$/.test(NEW_TESTNET_GRID_EXECUTOR))
+    expect(testnetAgentReady('sluicegate')).toBe(false)
     expect(keyDirFor('0', 'bound')).toBe('bound-executor') // the local (non-Server 02) map is unchanged
     expect(keyDirFor('0', 'keel')).toBe('keel-watcher')
   })

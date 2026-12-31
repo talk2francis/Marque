@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
   altanaKeelKey: [] as Array<string | undefined>, sessionsOnce: 0, keysOnceV2: [] as Array<Record<string, unknown>>,
   previews: 0, wants: true, chainChecks: 0, fileReads: [] as string[], fileWrites: [] as string[],
   order: [] as string[], lockBusy: false, lockStopping: false, lockLost: false, lockTaken: 0, lockReleased: 0, stopAt: '' as string,
-  altanaLock: [] as boolean[], guards: [] as string[][], relayCheckResult: {} as Record<string, unknown>,
+  altanaLock: [] as boolean[], guards: [] as string[][], relayCheckResult: {} as Record<string, unknown>, ready: ['bound'] as string[],
 }))
 // The operator lock is a stub here (operator-lock.integration.test.ts runs it in PostgreSQL); what is tested is where
 // charters-keys takes it, what it does when it is busy, stopping or lost, and that every relay step checks it.
@@ -48,6 +48,7 @@ vi.mock('./charters/signing-scope.js', () => ({
   signingFloor: () => '1', signingExecutors: () => ({ keel: addr('keel-watcher'), lattice: addr('lattice-executor'), bound: addr('bound-executor'), sluicegate: addr('sluicegate-executor') }),
   assertTestnetEndpoints: vi.fn(async () => undefined), testnetReceiptTransport: () => (() => ({})) as never,
   assertTestnetChain: vi.fn(async () => { m.chainChecks += 1 }),
+  testnetAgentReady: (agent: string) => m.ready.includes(agent),
   keyDirFor: (_floor: string, agent: string) => ({ keel: 'keel-watcher', lattice: 'lattice-executor', bound: 'bound-executor', sluicegate: 'sluicegate-executor' })[agent],
 }))
 vi.mock('./charters/relay-guard.js', () => ({
@@ -94,7 +95,7 @@ async function pass(env: Record<string, string> = {}, argv: string[] = []) {
 }
 
 describe('charters-keys unlocks only the admin keys its queued work needs', () => {
-  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0, fileReads: [], fileWrites: [], order: [], lockBusy: false, lockStopping: false, lockLost: false, lockTaken: 0, lockReleased: 0, stopAt: '', altanaLock: [], guards: [], relayCheckResult: {} }); process.exitCode = undefined })
+  beforeEach(() => { Object.assign(m, { pending: [], v2Result: granted([]), loaded: [], wallets: [], altanaKeelKey: [], sessionsOnce: 0, keysOnceV2: [], previews: 0, wants: true, chainChecks: 0, fileReads: [], fileWrites: [], order: [], lockBusy: false, lockStopping: false, lockLost: false, lockTaken: 0, lockReleased: 0, stopAt: '', altanaLock: [], guards: [], relayCheckResult: {}, ready: ['bound'] }); process.exitCode = undefined })
   afterEach(() => { for (const k of ['CHARTERS_ACT_ONLY', 'CHARTERS_KEYS_EXPECT', 'CHARTERS_SESSION_MASTER', 'CHARTERS_CHAINS', 'CHARTERS_DIR', 'CHARTERS_DATABASE_URL']) delete process.env[k]; process.exitCode = undefined })
 
   it('a Range-only pass loads and registers Bound alone: no Keel, Lattice or Sluicegate keystore, no v1 pass', async () => {
@@ -208,13 +209,21 @@ describe('charters-keys unlocks only the admin keys its queued work needs', () =
     expect(m.loaded).toEqual([])
   })
 
-  it('on Server 02\'s testnet, v1 work never opens the quarantined watcher key: deferred and named, the pass goes on', async () => {
+  it('on Server 02\'s testnet, work for an agent without a new key is deferred and named; no key is opened, the pass goes on', async () => {
     m.pending = work([], 1).map((p) => ({ ...p, agents: ['keel', 'lattice'] }))
     const r = await pass()
     expect(m.loaded).toEqual([])
     expect(m.altanaKeelKey).toEqual([undefined])
     expect(m.sessionsOnce).toBe(0)
-    expect(r.lines.find((l) => l['event'] === 'keys_quarantined')).toMatchObject({ agents: ['keel', 'lattice'] })
+    expect(r.lines.find((l) => l['event'] === 'keys_deferred_agents')).toMatchObject({ agents: ['keel', 'lattice'] })
+  })
+
+  it('once the new Loan Guard watcher key exists, v1 work unlocks it and nothing else', async () => {
+    m.ready = ['bound', 'keel']
+    m.pending = work([], 1).map((p) => ({ ...p, agents: ['keel'] }))
+    await pass()
+    expect(m.loaded).toEqual(['keel-watcher'])
+    expect(m.sessionsOnce).toBe(1)
   })
 
   it('installs the relay guard before any key is unlocked; a relay check inspects the grant and revoke answers', async () => {

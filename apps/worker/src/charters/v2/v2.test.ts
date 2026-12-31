@@ -17,12 +17,13 @@ describe('allowedPaths', () => {
     expect(allowedPaths('range', [], true)).toEqual({ direct: false, backup: false })
   })
 
-  it('uses the five new addresses for scoped execution and keeps the legacy map separate', () => {
+  it('uses only new addresses for scoped execution and keeps the legacy map separate', () => {
     // Until the Server 02 keygen paste gives the new Range executor, scoped execution refuses to start at all.
     if (/^0x0{40}$/.test(NEW_TESTNET_RANGE_EXECUTOR)) { expect(() => signingExecutors('100')).toThrow(/not set yet/); return }
     const staged = signingExecutors('100')
-    expect(staged.bound.toLowerCase()).not.toBe(QUARANTINED_TESTNET_EXECUTORS.bound.toLowerCase())
-    expect(new Set(Object.values(staged).map(v => v.toLowerCase())).size).toBe(5)
+    const set = Object.values(staged).filter((v) => !/^0x0{40}$/.test(v)).map((v) => v.toLowerCase())
+    expect(new Set(set).size).toBe(set.length)
+    for (const q of Object.values(QUARANTINED_TESTNET_EXECUTORS)) expect(set).not.toContain(q.toLowerCase())
     for (const address of Object.values(EXECUTORS)) expect(Object.values(staged)).not.toContain(address)
     expect(signingExecutors('0')).toBe(EXECUTORS)
     expect(allowedPaths('grid', [EXECUTORS.lattice, EXECUTORS.backup], true, staged)).toEqual({ direct: false, backup: false })
