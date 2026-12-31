@@ -11,7 +11,7 @@ import { createPublicClient, getAbiItem, http, isAddress, padHex, parseAbi, toEv
  * quarantined: their key folders are never opened by any process here (QUARANTINED_TESTNET_KEY_DIRS), so they can
  * neither sign nor be registered again. Keel and Lattice keep their addresses only so old rows still name them.
  */
-export const NEW_TESTNET_RANGE_EXECUTOR = '0x0000000000000000000000000000000000000000' // set from the Server 02 keygen paste
+export const NEW_TESTNET_RANGE_EXECUTOR = '0xEbF76237C0285caF66d02787629398C22963BEa2' // Server 02 keygen paste, 31 Dec 2026 07:49 UTC (bound-executor-2)
 const SERVER02_TESTNET_EXECUTORS = {
   keel: '0x0700786a37d54114F4632e84885E0c60a685c075',
   lattice: '0x2cE832635747D72967325C3a80E6436e05556692',
