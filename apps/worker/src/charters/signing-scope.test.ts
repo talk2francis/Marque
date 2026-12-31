@@ -100,3 +100,13 @@ describe('Server 02 Charter scope', () => {
     expect(readContract).not.toHaveBeenCalled()
   })
 })
+
+describe('the 11 Dec testnet executors are quarantined on Server 02', () => {
+  it('never opens keel-watcher, lattice-executor or bound-executor there; Range uses bound-executor-2', async () => {
+    const { keyDirFor } = await import('./signing-scope')
+    for (const agent of ['keel', 'lattice'] as const) expect(() => keyDirFor('1', agent)).toThrow(/quarantined/)
+    expect(keyDirFor('1', 'bound')).toBe('bound-executor-2')
+    expect(keyDirFor('0', 'bound')).toBe('bound-executor') // the local (non-Server 02) map is unchanged
+    expect(keyDirFor('0', 'keel')).toBe('keel-watcher')
+  })
+})

@@ -296,6 +296,28 @@ from the master. Every grant, in any mode, must register the session key derived
 revoked by its derived public key when its Charter ends. Tests: `charters-keys.test.ts`, `pending.test.ts`,
 `v2/keys-defer.test.ts`, `v2/keys-strict.test.ts`, `v2/grant-scope.test.ts`, `act-allowlist.test.ts`.
 
+**Relay answers are checked before an admin key signs; the 11 Dec executors are quarantined (31 Dec 2026).** On
+Server 02's testnet signing scope, `charters-keys` and `charters-revoke` install `charters/relay-guard.ts` before any
+admin key is unlocked. It wraps every request to the chain 97 relay: read methods pass; every prepare answer
+(`wallet_prepareCalls`, `wallet_prepareUpgradeAccount`) is decoded and checked against what the caller asked for
+before the SDK may sign its digest, and every submission is accepted only when the digests recomputed from what is
+being sent are ones the guard accepted, once each; any other method is refused. A grant answer must hold, for this
+Charter only: one `authorize` of the session key derived for it, one `setCanExecute` for the Charter's `act()` (plus the
+orchestrator permission the SDK adds), spend limits at or under the fee cap, one KeyStore registration of that key
+with the Charter's expiry and a fee of at most 0.002 tBNB; chain 97, the pinned orchestrator, account implementation,
+KeyStore and KeyStoreController (`ALTANA_97`), no multichain nonce, an expiry within 30 minutes, the account as payer in
+native tBNB with a fee of at most 0.003, no fund transfer, settler or funder, and the digest recomputed from the
+pinned EIP-712 types (their typehashes are tested against the deployed orchestrator). A wallet set-up answer must be
+exactly the EIP-7702 authorization (chain 97 only, never chain 0; the pinned proxy; the account's current nonce) and
+the set-up pre-call, both digests recomputed. A revocation answer may only revoke that session key. Anything else is
+refused before signing. `CHARTERS_KEYS_EXPECT=relay-check` asks the relay for each allowlisted Charter's grant with
+the guard inspecting it, then refuses it: nothing is granted or recorded, and the exit status is 0 only when every
+answer passed. It does sign the verified wallet set-up, which sends no transaction. The 11 Dec testnet executors
+(Keel, Lattice and the first Range executor) are quarantined: `keyDirFor` refuses their key folders on Server 02, their
+work is deferred and logged as `keys_quarantined`, and the Range executor is a new key in `bound-executor-2`
+(`NEW_TESTNET_RANGE_EXECUTOR`; scoped execution refuses to start while it is unset). Tests: `relay-guard.test.ts`,
+`charters-keys.test.ts`, `charters-revoke.test.ts`, `signing-scope.test.ts`, `v2/v2.test.ts`.
+
 **Early revocation of one session (22 Dec 2026).** `charters-revoke.ts --charter <address> [--dry-run]` revokes one v2
 Charter's agent session before the Charter ends or expires (`charters/revoke-one.ts`). It requires `CHARTERS_ACT_ONLY`
 to name exactly that Charter, runs on chain 97 only, and refuses before unlocking anything unless that Charter's

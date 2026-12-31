@@ -4,6 +4,7 @@ import { BNB, BNB_TESTNET, createClient, deserializeSession, serializeSession, s
 import { chartersDb as db } from '@marque/db'
 import type { CharterChainId } from '@marque/charters'
 import { deriveSessionKey } from '@marque/charters/session-key'
+import { guardAltana } from './relay-guard.js'
 import { assertTestnetChain, assertTestnetRelay, checkTestnetCharter, signingExecutors, signingFloor } from './signing-scope.js'
 import { allowlistSql } from './act-allowlist.js'
 import { STAMP_SQL_FORMAT } from './reconcile.js'
@@ -56,7 +57,9 @@ export async function altanaFor(chains: CharterChainId[], keel: Keel, opts: { lo
     if (!relay) throw new Error('the Charter Testnet relay is missing')
     await assertTestnetRelay(relay)
   }
-  const client = createClient({ chains: chains.map(networkOf), defaultChainId: chains[0], ...ALTANA_CLIENT_SAFETY })
+  // On Server 02's testnet the admin-key processes install the relay guard first (./relay-guard.ts); then every admin
+  // call names its step to it. Without the guard installed this is the plain client.
+  const client = guardAltana(createClient({ chains: chains.map(networkOf), defaultChainId: chains[0], ...ALTANA_CLIENT_SAFETY }))
   if (!keel.key) return client // session-only client: execute() through a session needs no admin key
   if (!opts.lock) throw new Error('registering the watcher wallet with the relay needs the operator lock')
   if (!(await maySend(opts.lock, 'v1 wallet creation'))) throw new Error('a stop was requested before the relay wallet was created: nothing sent')
